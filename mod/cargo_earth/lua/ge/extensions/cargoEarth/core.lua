@@ -6447,6 +6447,8 @@ local function dashTick(dt)
       -- the boxes found off the screen: moved with one rebuild of the car, like a nudge. Not while a move of the
       -- phone waits (the car still has the old place), not while the car is busy.
       live.tick(liveDt, pv and pv.id, pv and pv.model, function(id)
+        -- another car's rebuild still waiting: kept for when you get back in that car
+        if dashPending and dashPending.car and dashPending.car ~= id then M.dashStale[dashPending.car] = true end
         dashMoveSoon()
         dashPending.car = id -- this car only: switched to another meanwhile, it is rebuilt when you get back in
       end, function() return dashPending ~= nil or dashBusy() end)
