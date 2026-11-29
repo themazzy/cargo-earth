@@ -27,7 +27,10 @@ button's label in the cabin says what it does now (nothing is drawn over the pho
 | Map | Zoom in | Zoom out | Whole route / follow the car | Route home | Route to fuel | Clear the route |
 | Menu open | Close the menu | | | Scroll up | Scroll down | |
 
-Scroll buttons show only when something on the screen can scroll; a button with nothing to do has no label and is not drawn.
+Scroll buttons show only when something on the screen can scroll; a button with nothing to do has no label.
+
+Below the phone, a row of four buttons switches tabs like the bar at the foot of the screen: **Work**, **Map**,
+**Radio** and **Menu** (Close the menu while it is open).
 
 **Keys (optional):** Options › Controls › Gameplay lists the "Cargo Earth" actions, with no key set by default
 (`lua/ge/extensions/core/input/actions/cargoEarth.json`, run by `cargoEarth_core.hotkey`): go online / offline, accept,
@@ -70,9 +73,10 @@ runtime trigger boxes never ended up in the right place (beamng.log showed their
   first part's header when it merges parts.
 * **Hidden grid (`cargoEarth/dashlive.lua`):** the game draws every trigger box within the trigger's
   `visibleDistance` (0.15 m by default, `lua/common/jbeam/sections/events.lua`) of where you aim, on top of
-  everything, so aiming at the phone showed all 72 boxes. Once the car is in, each click box gets `visibleDistance` 0:
-  only the box you aim at shows. Each button's `label` (the text the game writes beside it) is set to what it does on
-  the screen shown, and a button with nothing to do gets no label and is not drawn.
+  everything, so aiming at the phone showed all 72 boxes. Once the car is in, each click box gets `visibleDistance`
+  2 mm: only the box you aim at shows. Not 0: the game's aim test goes by it too, and at 0 an aimed box was found
+  only now and then (the label flashed and clicks were lost). Each button's `label` (the text the game writes beside
+  it) is set to what it does on the screen shown; a button with nothing to do gets no label and the same 2 mm.
 * **Box check:** the first time you aim in the cabin (the game only moves trigger boxes while its trigger system
   runs), the game's box centres are compared with the screen's cells through the spot's three frame nodes. A plain
   shift of more than 6 mm is kept per model (`fix` in `settings/cargoEarth/dash.json`) and the car is rebuilt once

@@ -4213,7 +4213,8 @@ angular.module('beamng.apps')
       // Radio, zoom and routes on Map. The dash phone tells the game, which writes each button's meaning beside it in
       // the cabin (cargoEarth/dashlive.lua). The same six can be bound to keys or controller buttons in Options >
       // Controls (core.hotkey), for either phone; nothing needs them, every action is on the screen too.
-      var SIDE_SLOTS = ['l1', 'l2', 'l3', 'r1', 'r2', 'r3']
+      // Below the phone, b1-b4 switch tabs like the bar at the foot of the screen.
+      var SIDE_SLOTS = ['l1', 'l2', 'l3', 'r1', 'r2', 'r3', 'b1', 'b2', 'b3', 'b4']
       function sideScroller() {
         var d = typeof window !== 'undefined' && window.cargoEarthDash
         if (d && d.scroller) return d.scroller()
@@ -4241,6 +4242,10 @@ angular.module('beamng.apps')
           put('r2', 'Scroll down', function () { sideScroll(1) })
         }
         if (!scope.ready || scope.min || scope.menuOnly) return m
+        put('b1', 'Work', function () { scope.setTab('orders') })
+        put('b2', 'Map', function () { scope.setTab('map') })
+        put('b3', 'Radio', function () { scope.setTab('radio') })
+        put('b4', scope.panel ? 'Close the menu' : 'Menu', function () { scope.togglePanel() })
         if (scope.panel) {
           put('l1', 'Close the menu', function () { scope.closePanel() })
           scrolls()

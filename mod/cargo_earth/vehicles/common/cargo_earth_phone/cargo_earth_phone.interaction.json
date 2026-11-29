@@ -468,6 +468,30 @@
    "ctx": "vlua",
    "cat": "vehicle_specific",
    "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"r3\")"
+  },
+  "cargoEarthButton_b1": {
+   "title": "Phone: Work",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"b1\")"
+  },
+  "cargoEarthButton_b2": {
+   "title": "Phone: Map",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"b2\")"
+  },
+  "cargoEarthButton_b3": {
+   "title": "Phone: Radio",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"b3\")"
+  },
+  "cargoEarthButton_b4": {
+   "title": "Phone: Menu",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"b4\")"
   }
  }
 }

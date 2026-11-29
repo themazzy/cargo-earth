@@ -48,7 +48,8 @@ trailer rules are in `docs/CAREER_OWN_TRAILERS.md`.
 ## Dash phone
 - **Side buttons follow the screen.** The six buttons beside the dash phone do what fits the page shown (Accept and
   Decline on an order, Play and next station on Radio, zoom and routes on Map, Close in the Menu). Each button's label
-  in the cabin says what it does now; a button with nothing to do has no label and is not drawn.
+  in the cabin says what it does now; a button with nothing to do has no label. Four buttons below the phone switch
+  tabs: Work, Map, Radio and Menu.
 - **Optional keys** in Controls > Gameplay (no keys set by default): go online, accept, decline, route, next page,
   radio, Menu, fold, and the six phone buttons. Everything still works by clicking.
 - **Touch grid out of sight.** The game used to draw every click box near where you aim, so the whole grid showed over

@@ -783,7 +783,8 @@ console.log('Phone: navigation, active-work shortcuts, template, Unicode, folded
 // the six buttons beside the dash phone (and their keys) do what fits the screen shown
 {
   const saved = {s: scope.s, tab: scope.tab, panel: scope.panel, min: scope.min, ready: scope.ready}
-  const slots = () => Object.keys(scope.sideButtons()).sort().join(' ')
+  const slots = () => Object.keys(scope.sideButtons()).filter(k => k[0] !== 'b').sort().join(' ')
+  const bottom = () => Object.keys(scope.sideButtons()).filter(k => k[0] === 'b').sort().map(k => scope.sideButtons()[k].label).join(' ')
   const label = slot => (scope.sideButtons()[slot] || {}).label
   scope.ready = true; scope.min = false; scope.panel = null; scope.tab = 'orders'
   scope.s = {screen: 'incoming', incoming: {}}
@@ -816,12 +817,21 @@ console.log('Phone: navigation, active-work shortcuts, template, Unicode, folded
   assert.equal(slots(), 'l2 l3', 'zoomed in all the way, and no routes known')
   scope.side('l2')
   assert.equal(scope.lm.zoom, 1, 'zoomed out')
+  // the row below the phone switches tabs like the bar at the foot of the screen
+  assert.equal(bottom(), 'Work Map Radio Menu')
+  scope.side('b3')
+  assert.equal(scope.tab, 'radio')
+  assert(commands.at(-1).includes('phoneTab') || commands.some(c => c.includes('phoneTab("radio")')), 'the other phone follows')
+  scope.side('b2')
+  assert.equal(scope.tab, 'map')
   scope.panel = 'garage'
+  assert.equal(bottom(), 'Work Map Radio Close the menu')
   assert.equal(label('l1'), 'Close the menu')
   scope.side('l1')
   assert.equal(scope.panel, null)
   scope.min = true
   assert.equal(slots(), '', 'folded: nothing')
+  assert.equal(bottom(), '', 'folded: no tabs either')
   scope.min = false
   // a key bound in Controls reaches the floating phone once, however many phone apps listen
   scope.tab = 'orders'; scope.s = {screen: 'incoming', incoming: {}}
