@@ -42,3 +42,14 @@ trailer rules are in `docs/CAREER_OWN_TRAILERS.md`.
 - **A drop-off that would not count** (2 m from the stop, the phone still said Straight line): the stop's level check
   only refuses a car when that level really exists where the car is.
 - **Taxi offers** show the pickup distance rounded.
+- **No more cars for 0.** A cheap worn listing or a mod car with a placeholder value could be priced at 0 CZK. Every
+  car now costs at least 250, mod configs valued under 100 are not sold, and saved listings at 0 are lifted.
+
+## Dash phone
+- **Side buttons follow the screen.** The six buttons beside the dash phone do what fits the page shown (Accept and
+  Decline on an order, Play and next station on Radio, zoom and routes on Map, Close in the Menu). The phone marks
+  them at its edge, and the game names them when you point at them.
+- **Optional keys** in Controls > Gameplay (no keys set by default): go online, accept, decline, route, next page,
+  radio, Menu, fold, and the six phone buttons. Everything still works by clicking.
+- **Touch grid behind the glass.** The click boxes are now thin and just behind the screen, with no gaps, instead of
+  cubes in front of it.
