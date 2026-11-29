@@ -6343,6 +6343,7 @@ function M.dashFit(on, opts)
         if M.dashWhereBack then
           dash.setWhere(M.dashWhereBack)
           M.dashWhereBack = nil
+          M.dashKeepPending()
           dashPending = { rebuild = true, why = why } -- the reason stays shown after the phone is back
           M.dashCheckSoon()
         end
@@ -6386,7 +6387,12 @@ end
 local dashDoInner
 -- Moving the phone reloads the car, so presses that come close together are applied with one reload, once they stop.
 M.DASH_MOVE_S = 1.5
-local function dashMoveSoon()
+-- a box rebuild still waiting for another car is kept for when you get back in that car
+function M.dashKeepPending(id)
+  if dashPending and dashPending.car and dashPending.car ~= id then M.dashStale[dashPending.car] = true end
+end
+local function dashMoveSoon(id)
+  M.dashKeepPending(id)
   dashPending = { rebuild = true }
   dashCheckAt = dashClock + M.DASH_MOVE_S
   return true
@@ -6396,6 +6402,7 @@ function M.dashDo(a)
   local ok, why, busy = dashDoInner(a)
   if busy then
     -- kept until the car is free (being changed, or in the parts editor)
+    M.dashKeepPending()
     dashPending = { rebuild = dash.isOn() }
     M.dashCheckSoon()
   end
@@ -6454,9 +6461,7 @@ local function dashTick(dt)
       -- the boxes found off the screen: moved with one rebuild of the car, like a nudge. Not while a move of the
       -- phone waits (the car still has the old place), not while the car is busy.
       live.tick(liveDt, pv and pv.id, pv and pv.model, function(id)
-        -- another car's rebuild still waiting: kept for when you get back in that car
-        if dashPending and dashPending.car and dashPending.car ~= id then M.dashStale[dashPending.car] = true end
-        dashMoveSoon()
+        dashMoveSoon(id)
         dashPending.car = id -- this car only: switched to another meanwhile, it is rebuilt when you get back in
       end, function() return dashPending ~= nil or dashBusy() end)
     end
