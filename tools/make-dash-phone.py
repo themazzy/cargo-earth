@@ -31,7 +31,8 @@ def action(col, row): return 'cargoEarthTap_%d_%d' % (col, row)
 # the buttons beside the phone: keep the same as M.BUTTONS in dash.lua. What each does changes with the phone's screen
 # (the game shows that when you point at one); these titles are only the fallback.
 BUTTONS = [('l1', 'Phone button, left top'), ('l2', 'Phone button, left middle'), ('l3', 'Phone button, left bottom'),
-           ('r1', 'Phone button, right top'), ('r2', 'Phone button, right middle'), ('r3', 'Phone button, right bottom')]
+           ('r1', 'Phone button, right top'), ('r2', 'Phone button, right middle'), ('r3', 'Phone button, right bottom'),
+           ('b1', 'Phone: Work'), ('b2', 'Phone: Map'), ('b3', 'Phone: Radio'), ('b4', 'Phone: Menu')]
 
 
 # screen brightness: the game's own screens use 500 nits; a phone is a bit brighter so it reads in daylight

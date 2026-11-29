@@ -139,19 +139,27 @@ test('the part covers the screen with a 6 x 12 click grid and moves with the nud
   assert(near(size.x, dash.SCREEN_W / dash.COLS, 1e-9) and near(size.z, dash.SCREEN_H / dash.ROWS, 1e-9) and size.y <= 0.004)
   assert(first[11].color[4] <= 0.05, 'nearly clear')
   -- the six buttons stand beside the screen, left and right of it; the phone page decides what they do
-  local accept, up
+  local accept, up, work, menu
   for i = n - #dash.BUTTONS + 1, n do
     local row = part.triggers2[i]
     if row[1] == 'ceb_l1' then accept = row end
     if row[1] == 'ceb_r1' then up = row end
+    if row[1] == 'ceb_b1' then work = row end
+    if row[1] == 'ceb_b4' then menu = row end
     assert(row[11].label == '', 'the car sets the label to what the button does now')
   end
   assert(accept and up and part.triggerEventLinks2[n][3] == dash.buttonAction(dash.BUTTONS[#dash.BUTTONS].id))
-  assert(part.triggerEventLinks2[n][3] == 'cargoEarthButton_r3' and dash.isButton('l1') and not dash.isButton('up'))
+  assert(part.triggerEventLinks2[n][3] == 'cargoEarthButton_b4' and dash.isButton('l1') and dash.isButton('b1') and not dash.isButton('up'))
   assert(accept[6].y == dash.DEPTH, 'the buttons keep their depth')
   local pa, pu = accept[11].baseTranslationGlobal, up[11].baseTranslationGlobal
   local function side(p) return dash.vec.dot(dash.vec.sub(p, centre), { x = math.cos(math.rad(yaw)), y = math.sin(math.rad(yaw)), z = 0 }) end
   assert(side(pa) > dash.SCREEN_W / 2 and side(pu) < -dash.SCREEN_W / 2, 'left and right of the screen')
+  -- the tab row below the screen: Work on the left, Menu on the right, under the screen and the side buttons
+  local pw, pm = work[11].baseTranslationGlobal, menu[11].baseTranslationGlobal
+  assert(pw.z < centre.z - dash.SCREEN_H / 2 - dash.BOTTOM_H / 2 and near(pw.z, pm.z, 1e-4), 'below the screen')
+  assert(side(pw) > 0 and side(pm) < 0 and near(side(pw), -side(pm), 1e-4), 'left to right, centred')
+  assert(near(side(pw) + dash.BOTTOM_W / 2, side(pa) + dash.BUTTON_W / 2, 1e-4), 'as wide as the side buttons reach')
+  assert(near(work[6].x, dash.BOTTOM_W, 1e-9) and near(work[6].z, dash.BOTTOM_H, 1e-9))
   -- nudged 3 cm up: everything moves with it
   local up = dash.buildPart(spot, { x = 0, y = 0, z = 0.03 })
   assert(near(up.flexbodies[2][4].pos.z, part.flexbodies[2][4].pos.z + 0.03, 1e-4))
@@ -363,10 +371,10 @@ test('the boxes found off the screen in the car are measured and moved onto it, 
   assert(dash.cleanFix({ x = 1, y = 0, z = 0 }).x == 0, 'a wild fix is dropped')
   -- labels and the hidden grid on the trigger objects
   local trig = { cep_1_1 = {}, cep_2_1 = {}, ceb_l1 = {}, ceb_r3 = {} }
-  assert(live.hideGrid(trig) == 2 and trig.cep_1_1.visibleDistance == 0)
+  assert(live.hideGrid(trig) == 2 and trig.cep_1_1.visibleDistance == live.GRID_SEEN and live.GRID_SEEN > 0 and live.GRID_SEEN < 0.005)
   live.applyLabels(trig, { l1 = 'Accept the order' })
-  assert(trig.ceb_l1.label == 'Accept the order' and trig.ceb_l1.visibleDistance > 0)
-  assert(trig.ceb_r3.label == '' and trig.ceb_r3.visibleDistance == 0, 'nothing to do: no label, not drawn')
+  assert(trig.ceb_l1.label == 'Accept the order' and trig.ceb_l1.visibleDistance == live.BUTTON_SEEN)
+  assert(trig.ceb_r3.label == '' and trig.ceb_r3.visibleDistance == live.GRID_SEEN, "nothing to do: no label, drawn only when aimed at")
   reset(nil)
 end)
 
@@ -391,7 +399,7 @@ test('a car with the phone: grid hidden and labels set once it is in, checked on
   live.tick(1, 9, 'pigeon', nil, function() return true end)
   assert(objs.cep_1_1.visibleDistance == nil, 'waits a moment after the screen starts')
   live.tick(1, 9, 'pigeon', nil, function() return true end)
-  assert(objs.cep_1_1.visibleDistance == 0 and objs.ceb_r1.label == 'Scroll up' and objs.ceb_l1.visibleDistance == 0)
+  assert(objs.cep_1_1.visibleDistance == live.GRID_SEEN and objs.ceb_r1.label == 'Scroll up' and objs.ceb_l1.visibleDistance == live.GRID_SEEN)
   assert(checked == 0 and live.busy(9), 'the phone is about to move: no check yet')
   live.tick(0.25, 9, 'pigeon', nil, function() return false end)
   assert(checked == 1 and not live.busy(9), 'checked once')

@@ -2,7 +2,7 @@
 --
 -- * Hidden grid: the game draws every trigger box within a trigger's visibleDistance (0.15 m, set by
 --   lua/common/jbeam/sections/events.lua) of where you aim, through everything. With 72 boxes over the phone that is
---   all of them. Each click box gets visibleDistance 0, so only the box you aim at shows.
+--   all of them. Each click box gets visibleDistance GRID_SEEN (2 mm), so only the box you aim at shows.
 -- * Labels: the game writes a button's label beside it. Each button gets what it does on the screen shown (the
 --   phone page says it through core.dashSides); a button with nothing to do has no label and is not drawn.
 -- * Check: where the game put the boxes is compared with where the screen is. If they are off by more than
@@ -10,7 +10,10 @@
 --   screen. beamng.log shows 'dash phone boxes:' with what was measured.
 local M = {}
 
-M.GRID_SEEN = 0          -- visibleDistance of a click box: 0 = drawn only when aimed at
+-- visibleDistance of a click box: drawn only when the aim is this close, so only the box aimed at shows. Not 0: the
+-- game's aim test also goes by it, and at 0 an aimed box was found only now and then (its label flashed, clicks were
+-- lost)
+M.GRID_SEEN = 0.002
 M.BUTTON_SEEN = 0.15     -- the game's own default, for a button that does something
 M.FIX_MIN = 0.006        -- metres off before the boxes are moved
 M.FIX_SPREAD = 0.02      -- corners that disagree more than this are not a plain shift: logged, not moved
@@ -94,7 +97,7 @@ function M.applyLabels(trig, labels)
     if o then
       local l = type(labels) == 'table' and labels[b.id] or nil
       setField(o, 'label', l or '')
-      setField(o, 'visibleDistance', l and M.BUTTON_SEEN or 0)
+      setField(o, 'visibleDistance', l and M.BUTTON_SEEN or M.GRID_SEEN)
     end
   end
 end

@@ -413,7 +413,9 @@ function M.boxSize(w, h)
   return { x = w, y = M.DEPTH, z = h }
 end
 
--- Six buttons beside the phone, three on each side. side: 'left' or 'right' as the driver sees it; slot: 1 at the top.
+-- Six buttons beside the phone, three on each side, and four below it. side: 'left' or 'right' as the driver sees it
+-- (slot 1 at the top), or 'bottom' (slot 1 on the left): the bottom row switches the phone's tabs (Work, Map, Radio,
+-- Menu) like the bar at the foot of the screen.
 -- What each does changes with the screen the phone shows (the phone app's sideButtons: on Work Accept and Decline, on
 -- Radio Play and the next station, on Map zoom and routes), and its label in the cabin says so (dashlive). The
 -- car's controller (lua/vehicle/controller/cargoEarthPhone.lua) hands a press to the page; the game shows the button's
@@ -426,6 +428,10 @@ M.BUTTONS = {
   { id = 'r1', label = '', side = 'right', slot = 1 },
   { id = 'r2', label = '', side = 'right', slot = 2 },
   { id = 'r3', label = '', side = 'right', slot = 3 },
+  { id = 'b1', label = '', side = 'bottom', slot = 1 },
+  { id = 'b2', label = '', side = 'bottom', slot = 2 },
+  { id = 'b3', label = '', side = 'bottom', slot = 3 },
+  { id = 'b4', label = '', side = 'bottom', slot = 4 },
 }
 -- The game writes a button's label beside it in the cabin. It starts empty: the car sets each label to what the
 -- button does on the screen shown (dashlive.setLabels, from the phone page through core.dashSides).
@@ -443,9 +449,23 @@ function M.isButton(id)
   return false
 end
 M.BUTTON_W, M.BUTTON_H, M.BUTTON_GAP = 0.030, 0.045, 0.012
+M.RIM = 0.006                           -- the phone's rim around the screen
+-- the bottom row spans the phone and the side buttons, four across
+M.BOTTOM_H = 0.030
+M.BOTTOM_SPAN = M.SCREEN_W + 2 * (M.RIM + M.BUTTON_GAP + M.BUTTON_W)
+M.BOTTOM_W = (M.BOTTOM_SPAN - 3 * M.BUTTON_GAP) / 4
 function M.buttonAction(id) return 'cargoEarthButton_' .. id end
+function M.buttonSize(b)
+  if b.side == 'bottom' then return M.boxSize(M.BOTTOM_W, M.BOTTOM_H) end
+  return M.boxSize(M.BUTTON_W, M.BUTTON_H)
+end
 function M.buttonCentre(centre, yaw, b)
-  local x = M.SCREEN_W / 2 + 0.006 + M.BUTTON_GAP + M.BUTTON_W / 2   -- past the phone's rim
+  if b.side == 'bottom' then
+    local x = M.BOTTOM_SPAN / 2 - M.BOTTOM_W / 2 - (b.slot - 1) * (M.BOTTOM_W + M.BUTTON_GAP)   -- slot 1 on the left
+    local z = -(M.SCREEN_H / 2 + M.RIM + M.BUTTON_GAP + M.BOTTOM_H / 2)
+    return add(centre, turn(v3(x, 0.004, z), yaw))
+  end
+  local x = M.SCREEN_W / 2 + M.RIM + M.BUTTON_GAP + M.BUTTON_W / 2   -- past the phone's rim
   local z = M.SCREEN_H / 2 - M.BUTTON_H / 2 - (b.slot - 1) * (M.BUTTON_H + M.BUTTON_GAP)
   return add(centre, turn(v3(b.side == 'left' and x or -x, 0.004, z), yaw))
 end
@@ -480,10 +500,9 @@ function M.buildPart(spot, nudge, fix)
       links[#links + 1] = { id, 'action0', M.action(col, row) }
     end
   end
-  local bsize = M.boxSize(M.BUTTON_W, M.BUTTON_H)
   for _, b in ipairs(M.BUTTONS) do
     local id = 'ceb_' .. b.id
-    triggers[#triggers + 1] = { id, spot.ref.name, spot.x.name, spot.y.name, 'box', bsize,
+    triggers[#triggers + 1] = { id, spot.ref.name, spot.x.name, spot.y.name, 'box', M.buttonSize(b),
       rot, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 },
       { baseTranslationGlobal = at(M.buttonCentre(centre, yaw, b)), color = M.BUTTON_COLOR, label = b.label } }
     links[#links + 1] = { id, 'action0', M.buttonAction(b.id) }
