@@ -1217,15 +1217,8 @@ angular.module('beamng.apps')
     '.cep-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted)}' +
     '.cep-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}'
 
-  var DASH_CSS = '.cep-nudge{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px}.cep-nudge .cep-sm{padding:7px 4px}' +
-    // the marks for the buttons beside the dash phone (cargoEarth/dash.lua: 4.5 cm buttons, 1.2 cm apart, from the
-    // top of the 19.3 cm screen = the 290 x 560 page): in the case's rim, a little over the screen's edge. Fixed, so
-    // they sit on the phone page (phone.html's scaled .device) whatever height the app's content has.
-    '.cep-side{position:fixed;z-index:5;width:20px;height:30px;margin-top:-15px;display:flex;align-items:center;justify-content:center;' +
-    'background:var(--tomato);color:#fff;font-size:13px;font-weight:700;line-height:1;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.35)}' +
-    '.cep-side.l1,.cep-side.l2,.cep-side.l3{left:0;border-radius:0 9px 9px 0}' +
-    '.cep-side.r1,.cep-side.r2,.cep-side.r3{left:270px;border-radius:9px 0 0 9px}' +
-    '.cep-side.l1,.cep-side.r1{top:65px}.cep-side.l2,.cep-side.r2{top:231px}.cep-side.l3,.cep-side.r3{top:396px}'
+  var DASH_CSS = '.cep-nudge{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px}.cep-nudge .cep-sm{padding:7px 4px}'
+
 
   // The menu window: centred over the game, a list of sections on the left and the section on the right.
   var MENU_CSS =
@@ -2177,8 +2170,6 @@ angular.module('beamng.apps')
         '<span><span class="cep-limit" ng-if="s.limit" ng-class="{over: s.limit.over}">{{ s.limit.sign }}</span>' +
         '{{ s.online ? "● online" : "" }} {{ fmt.money(s.money) }} ▴</span></div>' +
       '<div class="cep" ng-class="{dark: dark}" ng-if="ready && !min && !menuOnly">' +
-      // on the dash: what each button beside the phone does now, at its height on the phone's edge
-      '<span class="cep-side" ng-if="dash" ng-repeat="b in sides track by b.slot" ng-class="b.slot" title="{{ b.label }}" aria-hidden="true">{{ b.icon }}</span>' +
       '<div class="cep-screen">' +
       // one slim status row for everything around the content: clock and the job's settings on the left,
       // the speed limit, the balance and online on the right (the tabs at the bottom say whether this is Work or Radio)
@@ -4219,8 +4210,8 @@ angular.module('beamng.apps')
 
       // The six buttons beside the dash phone (cargoEarth/dash.lua M.BUTTONS: l1-l3 on the left, r1-r3 on the right,
       // top first) do what fits the screen shown: Accept and Decline when an order rings, Play and the next station on
-      // Radio, zoom and routes on Map. The dash phone marks each at the screen's edge, and tells the game, which shows
-      // the meaning when you point at a button. The same six can be bound to keys or controller buttons in Options >
+      // Radio, zoom and routes on Map. The dash phone tells the game, which writes each button's meaning beside it in
+      // the cabin (cargoEarth/dashlive.lua). The same six can be bound to keys or controller buttons in Options >
       // Controls (core.hotkey), for either phone; nothing needs them, every action is on the screen too.
       var SIDE_SLOTS = ['l1', 'l2', 'l3', 'r1', 'r2', 'r3']
       function sideScroller() {
@@ -4243,65 +4234,62 @@ angular.module('beamng.apps')
       // what each button does on the screen shown now: { slot: { label, icon, run } }, a missing slot does nothing
       scope.sideButtons = function () {
         var s = scope.s || {}, m = {}
-        function put(slot, label, icon, run) { m[slot] = {slot: slot, label: label, icon: icon, run: run} }
+        function put(slot, label, run) { m[slot] = {slot: slot, label: label, run: run} }
         function scrolls() {
           if (!sideScroller()) return
-          put('r1', 'Scroll up', '▲', function () { sideScroll(-1) })
-          put('r2', 'Scroll down', '▼', function () { sideScroll(1) })
+          put('r1', 'Scroll up', function () { sideScroll(-1) })
+          put('r2', 'Scroll down', function () { sideScroll(1) })
         }
         if (!scope.ready || scope.min || scope.menuOnly) return m
         if (scope.panel) {
-          put('l1', 'Close the menu', '✕', function () { scope.closePanel() })
+          put('l1', 'Close the menu', function () { scope.closePanel() })
           scrolls()
           return m
         }
         if (scope.tab === 'map') {
           var lm = scope.lm || {}, go = lm.go
-          if (lm.zoom > 0) put('l1', 'Zoom in', '+', function () { scope.mapZoom(-1) })
-          if (lm.zoom < 2) put('l2', 'Zoom out', '−', function () { scope.mapZoom(1) })
-          put('l3', lm.overview ? 'Follow the car' : 'See the whole route', '⤢', function () { scope.mapWhole() })
-          if (go && go.home) put('r1', 'Route home', '⌂', function () { scope.mapGo('home') })
-          if (go) put('r2', 'Route to fuel', '⛽', function () { scope.mapGo('fuel') })
-          if (go) put('r3', 'Clear the route', '⊘', function () { scope.mapGo('clear') })
+          if (lm.zoom > 0) put('l1', 'Zoom in', function () { scope.mapZoom(-1) })
+          if (lm.zoom < 2) put('l2', 'Zoom out', function () { scope.mapZoom(1) })
+          put('l3', lm.overview ? 'Follow the car' : 'See the whole route', function () { scope.mapWhole() })
+          if (go && go.home) put('r1', 'Route home', function () { scope.mapGo('home') })
+          if (go) put('r2', 'Route to fuel', function () { scope.mapGo('fuel') })
+          if (go) put('r3', 'Clear the route', function () { scope.mapGo('clear') })
           return m
         }
         if (scope.tab === 'radio') {
           var r = scope.radio || {}
           if (r.station) {
             var on = r.status === 'playing' || r.status === 'loading'
-            put('l1', on ? 'Stop the radio' : 'Play the radio', on ? '■' : '▶', function () { scope.radioToggle() })
-            put('l2', 'Previous station', '⏮', function () { scope.radioSkip(-1) })
-            put('l3', 'Next station', '⏭', function () { scope.radioSkip(1) })
+            put('l1', on ? 'Stop the radio' : 'Play the radio', function () { scope.radioToggle() })
+            put('l2', 'Previous station', function () { scope.radioSkip(-1) })
+            put('l3', 'Next station', function () { scope.radioSkip(1) })
           }
           scrolls()
           return m
         }
-        if (s.screen === 'offline' && !s.parts) put('l1', 'Go online', '●', function () { scope.act('online') })
-        else if (s.screen === 'waiting') put('l1', 'Go offline', '○', function () { scope.act('offline') })
+        if (s.screen === 'offline' && !s.parts) put('l1', 'Go online', function () { scope.act('online') })
+        else if (s.screen === 'waiting') put('l1', 'Go offline', function () { scope.act('offline') })
         else if (s.screen === 'incoming') {
-          put('l1', 'Accept the order', '✓', function () { scope.act('accept') })
-          put('l2', 'Decline the order', '✕', function () { scope.act('decline') })
-        } else if (s.screen === 'active') put('l1', 'Route to the next stop', '➤', function () { scope.act('gps') })
-        else if (s.screen === 'done' || s.screen === 'failed') put('l1', 'Done', '✓', function () { scope.act('dismiss') })
-        else if (s.screen === 'company') put('l1', 'Open the contract', '▶', function () { scope.openCompany() })
+          put('l1', 'Accept the order', function () { scope.act('accept') })
+          put('l2', 'Decline the order', function () { scope.act('decline') })
+        } else if (s.screen === 'active') put('l1', 'Route to the next stop', function () { scope.act('gps') })
+        else if (s.screen === 'done' || s.screen === 'failed') put('l1', 'Done', function () { scope.act('dismiss') })
+        else if (s.screen === 'company') put('l1', 'Open the contract', function () { scope.openCompany() })
         scrolls()
         return m
       }
-      scope.sides = []
+      // the dash phone tells the game what its buttons do now (written beside each button in the cabin); said again
+      // now and then in case the game reloaded the mod
       var sidesSaid = null, sidesSaidAt = -Infinity
       function refreshSides() {
-        var m = scope.sideButtons(), list = [], labels = {}
-        SIDE_SLOTS.forEach(function (slot) {
-          if (m[slot]) { list.push({slot: slot, label: m[slot].label, icon: m[slot].icon}); labels[slot] = m[slot].label }
-        })
-        var key = JSON.stringify(list)
-        if (key !== JSON.stringify(scope.sides)) scope.$evalAsync(function () { scope.sides = list })
-        // the game shows these when you point at a button; said again now and then in case the game reloaded the mod
-        if (scope.dash && (key !== sidesSaid || Date.now() - sidesSaidAt > 10000)) {
-          sidesSaid = key
-          sidesSaidAt = Date.now()
-          bngApi.engineLua('cargoEarth_core and cargoEarth_core.dashSides(' + bngApi.serializeToLua(labels) + ') and nil', function () {})
-        }
+        if (!scope.dash) return
+        var m = scope.sideButtons(), labels = {}
+        SIDE_SLOTS.forEach(function (slot) { if (m[slot]) labels[slot] = m[slot].label })
+        var key = JSON.stringify(labels)
+        if (key === sidesSaid && Date.now() - sidesSaidAt <= 10000) return
+        sidesSaid = key
+        sidesSaidAt = Date.now()
+        bngApi.engineLua('cargoEarth_core and cargoEarth_core.dashSides(' + bngApi.serializeToLua(labels) + ') and nil', function () {})
       }
       scope.side = function (slot) {
         var b = scope.sideButtons()[slot]
@@ -4324,9 +4312,9 @@ angular.module('beamng.apps')
           if (d.name === 'fold') scope.$evalAsync(function () { scope.fold(!scope.min) })
         })
       }
-      var sideTimer = setInterval(refreshSides, 400)
+      var sideTimer = scope.dash ? setInterval(refreshSides, 400) : null
       scope.$on('$destroy', function () {
-        clearInterval(sideTimer)
+        if (sideTimer) clearInterval(sideTimer)
         if (scope.dash && typeof window !== 'undefined' && window.cargoEarthDash && window.cargoEarthDash.onSide === scope.side) window.cargoEarthDash.onSide = null
       })
 

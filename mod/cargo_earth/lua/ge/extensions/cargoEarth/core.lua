@@ -6218,6 +6218,7 @@ function M.dashSides(labels)
     if type(l) == 'string' and l ~= '' then t[b.id] = l:sub(1, 60) end
   end
   M.dashSideLabels[id] = t
+  require('cargoEarth/dashlive').setLabels(id, t)
   return true
 end
 function M.onVehicleTriggerActionLabel(data)
@@ -6234,6 +6235,25 @@ end
 function M.dashPhonePart(vehId)
   log('I', 'cargoEarth', 'dash phone holder running in car ' .. tostring(vehId))
   dash.partCar(tonumber(vehId))
+  -- the boxes' fix this car was built with (its model's, as the part was made a moment ago)
+  -- (the model as gamecar names it: the car's vdata.model)
+  local vd = M.G.vehicleData and M.G.vehicleData(tonumber(vehId))
+  local model = vd and vd.vdata and vd.vdata.model
+  if not model then
+    local veh = getObjectByID and getObjectByID(tonumber(vehId) or -1)
+    local okM, m = pcall(function() return veh and veh:getJBeamFilename() end)
+    model = okM and m or nil
+  end
+  -- the labels the page said before a respawn stay until it says them again
+  -- and where this car's phone was built, so a nudge made in another car of the model is not read as a shift
+  local place
+  local spot = model and dash.spot(model)
+  if spot then
+    local c, y = dash.placement(spot, dash.nudgeOf(model))
+    place = { centre = c, yaw = y }
+  end
+  require('cargoEarth/dashlive').started(tonumber(vehId), model and dash.fixOf(model) or nil,
+    M.dashSideLabels[tonumber(vehId) or -1], place)
 end
 
 -- The dash phone asks the same few questions over and over (its state twice a second): each is compiled once.
@@ -6323,6 +6343,7 @@ function M.dashFit(on, opts)
         if M.dashWhereBack then
           dash.setWhere(M.dashWhereBack)
           M.dashWhereBack = nil
+          M.dashKeepPending()
           dashPending = { rebuild = true, why = why } -- the reason stays shown after the phone is back
           M.dashCheckSoon()
         end
@@ -6366,7 +6387,12 @@ end
 local dashDoInner
 -- Moving the phone reloads the car, so presses that come close together are applied with one reload, once they stop.
 M.DASH_MOVE_S = 1.5
-local function dashMoveSoon()
+-- a box rebuild still waiting for another car is kept for when you get back in that car
+function M.dashKeepPending(id)
+  if dashPending and dashPending.car and dashPending.car ~= id then M.dashStale[dashPending.car] = true end
+end
+local function dashMoveSoon(id)
+  M.dashKeepPending(id)
   dashPending = { rebuild = true }
   dashCheckAt = dashClock + M.DASH_MOVE_S
   return true
@@ -6376,6 +6402,7 @@ function M.dashDo(a)
   local ok, why, busy = dashDoInner(a)
   if busy then
     -- kept until the car is free (being changed, or in the parts editor)
+    M.dashKeepPending()
     dashPending = { rebuild = dash.isOn() }
     M.dashCheckSoon()
   end
@@ -6423,6 +6450,22 @@ end
 -- every frame, even before a career is loaded: a new car gets the phone a moment after it appears
 local function dashTick(dt)
   dashClock = dashClock + (dt or 0)
+  -- the phone's boxes and buttons in a car that has just started its screen, 4 times a second
+  M.dashLiveDt = (M.dashLiveDt or 0) + (dt or 0)
+  if M.dashLiveDt >= 0.25 then
+    local live = require('cargoEarth/dashlive')
+    local liveDt = M.dashLiveDt
+    M.dashLiveDt = 0
+    if live.busy(be and be.getPlayerVehicleID and be:getPlayerVehicleID(0)) then
+      local pv = M.G.vehicle and M.G.vehicle()
+      -- the boxes found off the screen: moved with one rebuild of the car, like a nudge. Not while a move of the
+      -- phone waits (the car still has the old place), not while the car is busy.
+      live.tick(liveDt, pv and pv.id, pv and pv.model, function(id)
+        dashMoveSoon(id)
+        dashPending.car = id -- this car only: switched to another meanwhile, it is rebuilt when you get back in
+      end, function() return dashPending ~= nil or dashBusy() end)
+    end
+  end
   if not dashCheckAt or dashClock < dashCheckAt then return end
   dashCheckAt = nil
   local v = M.G.vehicle and M.G.vehicle()
@@ -6434,6 +6477,12 @@ local function dashTick(dt)
     if dashBusy() then dashCheckAt = dashClock + 2 return end
     local pending = dashPending
     dashPending = nil
+    if pending.car and pending.car ~= v.id then
+      -- the measured car is rebuilt when you get back in; this car gets its own check now
+      M.dashStale[pending.car] = true
+      M.dashCheckSoon()
+      return
+    end
     local ok, why = M.dashFit(on, { rebuild = on and pending.rebuild })
     S.dashError = (not ok and why) or pending.why or nil
     return
@@ -6692,7 +6741,7 @@ function M.onBeforeVehicleReplaced(id)
   end
 end
 
-function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
+function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil require('cargoEarth/dashlive').drop(id) dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
 -- the game is putting a car together: its nodes still carry all their groups (cargoEarth/dash.lua)
 function M.onJbeamLoadingPhase2(_, objID, vehicle) dash.captureLoading(objID, vehicle) end
 function M.onVehicleSwitched() M.dashCheckSoon() end
@@ -6749,6 +6798,7 @@ function M.onClientEndMission()
   dash.forgetLoaded()
   dash.forget()
   M.dashSideLabels = {}
+  require('cargoEarth/dashlive').forget()
   S.resumeTrip, S.busHome = nil, nil
   releaseStorage()
   clearFreight()
