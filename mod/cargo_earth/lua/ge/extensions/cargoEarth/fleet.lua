@@ -1,8 +1,8 @@
 -- Hired drivers: people with a speed, a level of care, the licences they hold, a kind of vehicle they know best and a
 -- wage, each driving one of the firm's parked vehicles. A driver only takes a vehicle their licence covers, and the
--- vehicle has to be fit for its work (a car, an SUV or a van needs cargo boxes, a tractor one of the firm's trailers).
+-- vehicle has to be fit for its work (a car, an SUV or a van needs cargo boxes, a tractor one of your parked trailers).
 -- Their runs are simulated while the career is active (10-minute shifts of play). What a shift brings in depends on
--- the vehicle (a car does small jobs, a tractor long hauls and needs one of the firm's trailers), the driver's speed
+-- the vehicle (a car does small jobs, a tractor long hauls and needs one of your parked trailers), the driver's speed
 -- and the dispatch office; the wage is paid out of it. Careless drivers wear the vehicle faster and have more
 -- incidents; an incident or a breakdown leaves the vehicle waiting for a repair at the headquarters.
 -- Pure rules: no game calls here.
@@ -165,10 +165,38 @@ function M.release(g, id)
   return true, string.format('%s has left. %s is available to drive.', name, car.name)
 end
 
-local function trailerFor(f, kind, used)
-  for _, t in ipairs(type(f) == 'table' and f.trailers or {}) do
-    if t.kind == kind and not used[t] then return t end
+-- A trailer of yours for a hired tractor driver: one parked at the headquarters or at home (the pool is shared with
+-- you, cargoEarth/trailerpool), that can haul freight and needs no repair. used: trailers already taken this round.
+-- What a shift earns with each trailer family (2026-11-27, own trailers part 3): the box trailer is the reference;
+-- a flatbed, a reefer or a tanker earns more (heavier or fussier cargo). A drawbar trailer behind a box truck about
+-- doubles what the box truck carries.
+M.FAMILY_PAY = { box = 1, reefer = 1.15, flatbed = 1.1, log = 1.05, container = 1.1, tanker = 1.2, foodtanker = 1.15 }
+M.DRAWBAR_PAY = 1.45
+local function trailerFor(career, used, pulls)
+  local pool = require('cargoEarth/trailerpool')
+  local best, bestPay
+  for _, t in ipairs(type(career) == 'table' and pool.list(career) or {}) do
+    local e = pool.entry(t)
+    if (t.place == 'hq' or t.place == 'home') and e and M.FAMILY_PAY[e.family] and e.pulls == pulls
+      and (t.repair or 0) <= 0 and not used[t] then
+      local pay = M.FAMILY_PAY[e.family]
+      if not bestPay or pay > bestPay then best, bestPay = t, pay end   -- the best-paying free trailer goes first
+    end
   end
+  return best
+end
+
+-- The pay factor of the trailer a car took this round (1 without one).
+function M.trailerPay(car, used)
+  local pool = require('cargoEarth/trailerpool')
+  for t, by in pairs(used or {}) do
+    if by == car then
+      local e = pool.entry(t)
+      if e and e.pulls == 'pintle' then return M.DRAWBAR_PAY end
+      return e and M.FAMILY_PAY[e.family] or 1
+    end
+  end
+  return 1
 end
 
 -- What a shift of this driver in a vehicle of this kind brings in after the wage (an estimate, without incidents).
@@ -180,16 +208,19 @@ end
 function M.net(driver, car, factor) return M.netFor(driver, upkeep.tier(car), factor) end
 
 -- Why a driver cannot work right now, or nil. used: trailers already taken this round.
-local function blocked(car, f, used, driver)
+local function blocked(car, career, used, driver)
   local kind = upkeep.tier(car)
   if not M.licensed(driver, kind) then return 'licence' end
   -- a car, an SUV or a van needs cargo boxes (known once you have driven it: boxCount 0 means none fitted)
   if (kind == 'car' or kind == 'suv' or kind == 'van') and car.boxCount == 0 then return 'boxes' end
   if garage.parkedRepairCost(car) > 0 then return 'repair' end
   if kind == 'semi' then
-    local t = trailerFor(f, 'dryvan', used) or trailerFor(f, 'tanker', used) or trailerFor(f, 'flatbed', used)
+    local t = trailerFor(career, used, 'semi')
     if not t then return 'trailer' end
-    used[t] = true
+    used[t] = car
+  elseif kind == 'rigid' then
+    local t = trailerFor(career, used, 'pintle')   -- a drawbar trailer when one is free (optional)
+    if t then used[t] = car end
   end
 end
 
@@ -198,23 +229,25 @@ end
 function M.advance(g, dt, factor, career, rnd)
   rnd = rnd or math.random
   local income, events, used = 0, {}, {}
-  local f = career and career.firm
   if dt <= 0 then return income, events end
   for _, car in ipairs(g.parked or {}) do
     local driver = M.restore(car.driver, upkeep.tier(car))
     if driver then
-      driver.waiting = blocked(car, f, used, driver)
+      driver.waiting = blocked(car, career, used, driver)
       if not driver.waiting then
         local elapsed = (driver.elapsed or 0) + dt
         local shifts = math.floor(elapsed / M.SHIFT_S)
         driver.elapsed = elapsed - shifts * M.SHIFT_S
         local tier = upkeep.tier(car)
         for _ = 1, shifts do
-          local net = M.net(driver, car, factor)
+          local net = M.net(driver, car, (tonumber(factor) or 1) * M.trailerPay(car, used))
           local km = M.KM[tier] * driver.speed
           driver.earned, driver.km, driver.shifts = (driver.earned or 0) + net, (driver.km or 0) + km, (driver.shifts or 0) + 1
           car.km = (car.km or 0) + km
           upkeep.wear(car, km, 2 - driver.care)
+          for t, by in pairs(used) do
+            if by == car then t.km = (t.km or 0) + km upkeep.wear(t, km, 2 - driver.care) end   -- your trailer wears too
+          end
           income = income + net
           local careless = (2 - driver.care) * (2 - driver.care)
           if rnd() < M.INCIDENT * careless then

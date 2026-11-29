@@ -2795,13 +2795,19 @@ test('the firm buys trucks and trailers; skilled drivers work them and wait for 
   s.driverTick = fleet.SHIFT_S
   advance(core, 1)
   assert(truck.driver.waiting == 'trailer' and c.money == money, 'no trailer: no shift')
-  hq = core.hqDo('buyTrailer', 'dryvan')
-  assert(#hq.trailers == 1 and firm.ownsTrailer(c, 'dryvan'), tostring(hq.msg))
+  -- your own trailers (they need a home): one parked at home or at the headquarters serves a hired driver too
+  local homeRules = require('cargoEarth/home')
+  assert(homeRules.claim(c, { lat = pose.lat, lon = pose.lon, speed = 0 }))
+  local tp = core.trailerDo('buyNew', 'box48')
+  assert(#tp.list == 1 and tp.list[1].place == 'home' and c.accounts.history[1].category == 'trailer', tostring(tp.msg))
+  hq = core.hqState()
+  assert(#hq.trailers == 0 and hq.trailerYard == 6, 'the yard lists only trailers parked there')
   money = c.money
   s.driverTick = fleet.SHIFT_S
   advance(core, 1)
   local net = fleet.net(truck.driver, truck, 1)
   assert(not truck.driver.waiting and c.money == money + net and truck.km > 0, 'a shift with the trailer')
+  assert(c.trailers.list[1].km > 0, 'the trailer wears with the driver\'s kilometres')
   -- an accident: the truck waits at the headquarters until it is repaired
   core.random = function(a, b) if a then return b and a or 1 end return 0 end
   s.driverTick = fleet.SHIFT_S
@@ -2817,34 +2823,47 @@ test('the firm buys trucks and trailers; skilled drivers work them and wait for 
   upkeep.ensure(truck).oil = 900
   hq = core.hqDo('service', truck.fleetId)
   assert(truck.service.oil == 0, tostring(hq.msg))
-  -- the trailer sells back for half
+  -- a trailer sells back by its value
   money = c.money
-  core.hqDo('sellTrailer', hq.trailers[1].id)
-  assert(c.money == money + firm.TRAILERS[1].price / 2 and #firm.trailers(c) == 0)
-  -- a tow trailer of the firm's is taken out here and goes on your hitch (Jan: how do I get my own trailer?)
+  local quote = core.trailerState().list[1].sellFor
+  tp = core.trailerDo('sell', c.trailers.list[1].id)
+  assert(c.money == money + quote and #tp.list == 0, tostring(tp.msg))
+  -- a car trailer of yours is taken out at home and goes on your hitch; it is parked there again
   local tr = require('cargoEarth/trailers')
-  local saved = { tr.takeOwn, tr.ownOut, tr.putAwayOwn }
+  local names = { 'takePool', 'poolCoupled', 'poolVid', 'parkPool', 'poolDistance', 'poolDamage' }
+  local saved = {}
+  for _, n in ipairs(names) do saved[n] = tr[n] end
   local out = nil
-  tr.takeOwn = function(kind) out = kind return true end
-  tr.ownOut = function() return out and 5 or nil end
-  tr.putAwayOwn = function() out = nil end
+  tr.takePool = function(id) out = id return true end
+  tr.poolCoupled = function(id) return out == id end
+  tr.poolVid = function(id) return out == id and 77 or nil end
+  tr.parkPool = function() out = nil end
+  tr.poolDistance = function() return 5 end
+  tr.poolDamage = function() return nil end
   local ok, err = pcall(function()
-    c.money = c.money + 5000
     vehicle.slotPartMap = { body = 'pigeon', hitch = 'pigeon_tow_hitch' }
-    hq = core.hqDo('buyTrailer', 'smalltrailer')
-    local row = hq.trailers[#hq.trailers]
-    assert(row.tow and row.canTake and not row.out, 'a tow trailer can be taken out: ' .. tostring(hq.msg) .. ' ' .. tostring(row.needs))
-    hq = core.hqDo('takeTrailer', row.id)
-    row = hq.trailers[#hq.trailers]
-    assert(out == 'smalltrailer' and row.out and not row.canTake, tostring(hq.msg))
-    hq = core.hqDo('leaveTrailer', row.id)
-    assert(out == nil and not hq.trailers[#hq.trailers].out, 'left in the yard')
+    tp = core.trailerDo('buyNew', 'smalltrailer')
+    local row = tp.list[1]
+    assert(row and row.place == 'home' and row.canTake, 'it can be taken out at home: ' .. tostring(tp.msg) .. ' ' .. tostring(row and row.needs))
+    tp = core.trailerDo('takeOut', row.id)
+    row = tp.list[1]
+    assert(out == row.id and row.place == 'out' and row.hitched and row.canPark, tostring(tp.msg))
+    tp = core.trailerDo('park', row.id)
+    assert(out == nil and tp.list[1].place == 'home', tostring(tp.msg))
+    -- a job in progress on it (after a reload it stands where it was): it may be taken again, other ones not
+    s.job, s.trailerOffersWait = { id = 'j', haul = { pool = row.id, tier = 'semi', kind = 'parcel' } }, nil
+    tp = core.trailerState()
+    assert(tp.list[1].canTake, 'the job\'s own trailer can be taken')
+    tp = core.trailerDo('takeOut', row.id)
+    assert(out == row.id and tp.list[1].place == 'out' and not s.trailerOffersWait, tostring(tp.msg))
+    s.job = nil
+    tp = core.trailerDo('park', row.id)
     -- not without a tow hitch
     vehicle.slotPartMap = { body = 'pigeon' }
-    hq = core.hqState()
-    assert(not hq.trailers[#hq.trailers].canTake and hq.trailers[#hq.trailers].needs == 'Needs a tow hitch')
+    tp = core.trailerState()
+    assert(not tp.list[1].canTake and tp.list[1].needs == 'Needs a tow hitch')
   end)
-  tr.takeOwn, tr.ownOut, tr.putAwayOwn = saved[1], saved[2], saved[3]
+  for _, n in ipairs(names) do tr[n] = saved[n] end
   assert(ok, err)
 end)
 
@@ -3041,10 +3060,29 @@ test('a tractor gets resupply offers among its freight jobs', function()
   withStation(s, 50.3, 14)
   core.setMode('trucking')
   advance(core, 2)
+  -- your own tractor work needs a trailer of yours on the hitch
+  core.generate()
+  assert(#s.offers == 0 and s.noRig, 'no trailer of yours: no freight')
+  assert(core.freightHint({}, 'semi', nil):find('home garage'), 'trailers need a home')
+  local rigs = require('cargoEarth/rigs')
+  local pool = require('cargoEarth/trailerpool')
+  local haulRig = rigs.haulRig
+  rigs.haulRig = function() return { id = 1, entry = pool.byId.box48 } end
   core.generate()
   local job
   for _, offer in ipairs(s.offers) do if offer.resupply then job = offer end end
+  assert(not job, 'a box trailer takes no fuel')
+  rigs.haulRig = function() return { id = 1, entry = pool.byId.tanker } end
+  core.generate()
+  rigs.haulRig = haulRig
+  for _, offer in ipairs(s.offers) do if offer.resupply then job = offer end end
   assert(job and job.resupplyBonus > 0 and job.to.n == 'Test pump' and not job.special, 'a resupply job is offered')
+  assert(job.haul.pool == 1 and job.haul.trailerName == pool.byId.tanker.name and job.haul.amount > haul.tiers.semi.bulk,
+    'it goes in your tanker, as much as it takes')
+  -- a smaller load: the station's per-litre bonus shrinks with it
+  local bonus, pay = job.resupplyBonus, job.pay
+  assert(haul.setSteps(job, 1) and job.litres == 1000 and job.resupplyBonus == math.floor(1000 * resupply.PER_LITRE / 5 + 0.5) * 5)
+  assert(job.resupplyBonus < bonus and job.pay < pay - (bonus - job.resupplyBonus) + 5)
 end)
 
 local tow = require('cargoEarth/tow')
@@ -5916,6 +5954,49 @@ test('experience pay grows with each job of a kind, higher for later-unlocked wo
   assert(rows.firm.exp == nil)
 end)
 
+test('your trailers: spots at home, new and used, left and fetched, old firm trailers move in', function()
+  local pool = require('cargoEarth/trailerpool')
+  local homeRules = require('cargoEarth/home')
+  local c = { money = 50000, firm = { trailers = { { id = 1, kind = 'dryvan', name = 'Box trailer' }, { id = 2, kind = 'nope' } } } }
+  pool.restore(c)
+  assert(#c.trailers.list == 1 and c.trailers.list[1].cat == 'box48' and c.trailers.list[1].place == 'hq' and #c.firm.trailers == 0)
+  c.firm, c.trailers = nil, nil
+  assert(not pool.buyNew(c, 'box28', homeRules, 0), 'no home: no trailer')
+  assert(homeRules.claim(c, { lat = 50, lon = 14, speed = 0 }))
+  assert(pool.spots(c, homeRules) == 1, 'the basic home has one trailer spot')
+  assert(pool.buyNew(c, 'box28', homeRules, 0) and c.money == 47000)
+  local ok, msg = pool.buyNew(c, 'tanker', homeRules, 0)
+  assert(not ok and msg:find('No free trailer spot'))
+  c.home.rooms.yard = true
+  assert(pool.spots(c, homeRules) == 3 and pool.buyNew(c, 'tanker', homeRules, 0))
+  -- the used market: every family listed, at the sellers given; a bought one waits at the seller
+  local n = 0
+  local rnd = function() n = n + 1 return (n % 7) / 7 end
+  pool.marketTick(c, 1, rnd, { { n = 'Yard A', g = { 50.1, 14 } } })
+  local fams = {}
+  for _, l in ipairs(c.trailerMarket.list) do fams[pool.byId[l.cat].family] = true
+    assert(l.price >= pool.byId[l.cat].price * 0.4 - 5 and l.price <= pool.byId[l.cat].price and l.seller.n == 'Yard A') end
+  for f in pairs(pool.FAMILIES) do assert(fams[f], 'listed: ' .. f) end
+  local l = c.trailerMarket.list[1]
+  local ok2, _, t = pool.buyUsed(c, l.id, homeRules, 0)
+  assert(ok2 and t.place == 'left' and t.at.n == 'Yard A' and t.paid == l.price and not pool.listing(c, l.id))
+  assert(not pool.room(c, homeRules) and not pool.buyNew(c, 'box28', homeRules, 0), 'every spot is spoken for')
+  -- selling: parked only, never more than it is worth or than you paid
+  assert(not pool.sell(c, t.id), 'not while it stands at the seller')
+  local first = c.trailers.list[1]
+  first.condition = 0.5
+  local ok3, _, price = pool.sell(c, first.id)
+  assert(ok3 and price == pool.value({ cat = 'box28', condition = 0.5, km = 0 }) * pool.SELL_SHARE)
+  assert(pool.fetchCost(1) == 50 and pool.fetchCost(100) == 390)
+  -- nothing broken survives a load
+  c.trailers.list[#c.trailers.list + 1] = { id = 99, cat = 'gone' }
+  c.trailers.list[#c.trailers.list + 1] = { id = 100, cat = 'box28', place = 'left', km = -5, condition = 0/0 }
+  pool.restore(c)
+  local last = c.trailers.list[#c.trailers.list]
+  assert(last.id == 100 and last.place == 'home' and last.km == 0 and last.condition == 1 and last.isTrailer)
+  assert(c.trailers.seq >= 100)
+end)
+
 test('freight pays the distance rate for a full load and less for a light one', function()
   local haul = require('cargoEarth/haul')
   assert(haul.fill({ tier = 'van', kind = 'parcel', amount = 96, kg = 864 }) == 1)
@@ -5928,7 +6009,38 @@ test('freight pays the distance rate for a full load and less for a light one', 
   assert(haul.prepare(full, 'van', rowsFor(96), idx) and full.pay == 150 + 18 * 10 and full.loadBonus == 0)
   local light = { cargo = 'pallets_general', km = 10, pickupKm = 1 }
   assert(haul.prepare(light, 'van', rowsFor(48), idx))
-  assert(light.loadFill == 0.5 and light.pay == math.floor(330 * 0.875 / 5 + 0.5) * 5 and light.loadBonus == light.pay - 330)
+  -- the trip part stays, the distance part follows the load: 150 + 180 x (0.4 + 0.6 x 0.5)
+  assert(light.loadFill == 0.5 and light.pay == 275 and light.loadBonus == light.pay - 330, tostring(light.pay))
+  -- your own trailer: a bigger one carries and earns more (above a full class load at half the rate, up to 1.3)
+  local pool = require('cargoEarth/trailerpool')
+  local sidx = { cargo = { pallets_general = { pay = 1 } } }
+  local function own(cat)
+    local job = { cargo = 'pallets_general', km = 100, pickupKm = 1 }
+    assert(haul.prepare(job, 'semi', nil, sidx, { id = 7, entry = pool.byId[cat] }))
+    return job
+  end
+  local small, mid, big = own('box28'), own('box48'), own('box53')
+  assert(small.haul.amount == 600 and mid.haul.amount == 1600 and big.haul.amount > 1600, big.haul.amount)   -- (by its payload)
+  assert(mid.loadFill == 1 and mid.pay == haul.loadPay('semi', 100, 1, 1) and small.pay < mid.pay and big.pay > mid.pay)
+  assert(big.loadFill <= 1.3 and small.haul.pool == 7 and small.haul.trailerName == pool.byId.box28.name)
+  -- the load picker: steps of one box; a half load pays about 70 % of the distance part
+  local st = haul.steps(mid.haul)
+  assert(st.unit == 100 and st.n == 16 and st.max == 16)
+  local before = mid.pay
+  assert(haul.setSteps(mid, 8) and mid.haul.amount == 800 and mid.loadFill == 0.5 and mid.pay < before)
+  assert(mid.pay == haul.loadPay('semi', 100, 0.5, 1), mid.pay)
+  assert(not haul.setSteps(mid, 8), 'no change')
+  assert(haul.setSteps(mid, 99) and mid.haul.amount == 1600 and mid.pay == before, 'capped at what fits, pay back')
+  -- with a reputation factor, going back and forth never drifts
+  local rep = own('box48')
+  rep.reputationPay, rep.pay = 0.9, math.floor(rep.pay * 0.9 / 5 + 0.5) * 5
+  local start = rep.pay
+  for _ = 1, 5 do haul.setSteps(rep, 5) haul.setSteps(rep, 6) end
+  local six = rep.pay
+  for _ = 1, 5 do haul.setSteps(rep, 5) haul.setSteps(rep, 6) end
+  assert(rep.pay == six, 'no drift')
+  haul.setSteps(rep, 16)
+  assert(rep.pay == start)
 end)
 
 test('Unstuck fixes the car in place for free (company vehicles too), standing still, once per five minutes', function()
@@ -6154,4 +6266,156 @@ test('insurance: bought standing in your own car, a crash is covered, a write-of
   -- a repair right after the tow is not undone by the tow's bill guard (Codex)
   advance(core, 2)
   assert(g.repair == 0 and (g.car.insCover or 0) == 0 and s.insTow == nil, 'repair stays paid')
+end)
+
+test('own trailers part 2: stock loads, chilled only in the reefer, milk only in the food tanker', function()
+  local pool = require('cargoEarth/trailerpool')
+  local haul = require('cargoEarth/haul')
+  local e = pool.byId.flatbed48
+  local coils = pool.loadOptions(e, 'steel_coils')
+  assert(#coils == 2 and coils[1].kg < coils[2].kg, 'coil loads lightest first')
+  assert(pool.carries(e, 'load', 'steel_coils') and not pool.carries(e, 'load', 'logs'), 'flatbed takes coils, not logs')
+  local rig = { id = 7, entry = e }
+  local f = haul.freight('semi', 'steel_coils', nil, rig)
+  assert(f and f.kind == 'load' and f.amount == 2 and f.kg == 20720, 'full coil load: ' .. tostring(f and f.kg))
+  local job = { cargo = 'steel_coils', cargoName = 'Steel coils', km = 100, pickupKm = 5 }
+  local idx = { cargo = { steel_coils = { pay = 1.25 } } }
+  assert(haul.prepare(job, 'semi', nil, idx, rig), 'prepared')
+  assert(job.haul.pool == 7 and job.haul.family == 'flatbed' and job.cargoName:find('big steel coils', 1, true), job.cargoName)
+  local full = job.pay
+  assert(haul.setSteps(job, 1) and job.haul.kg == 15780 and job.pay < full and job.cargoName:find('%(3 steel coils%)'), job.cargoName)
+  assert(haul.setSteps(job, 2) and job.pay == full, 'back to full pays the same')
+  -- boxes still work on the flatbed
+  assert(haul.freight('semi', 'pallets_general', nil, rig).kind == 'parcel', 'pallets in boxes')
+  -- containers: Load Weight in 2 t steps up to the payload
+  local c = pool.loadOptions(pool.byId.container40, 'containers')
+  assert(c[1].kg == 2000 and c[#c].kg == 26740 and c[1].vars['$loadWeight'] == 2000, 'container steps')
+  local model, cfg = pool.loadConfig(pool.byId.container40, c[3], function() return { parts = {}, vars = { a = 1 } } end)
+  assert(model == 'containerTrailer' and cfg.vars['$loadWeight'] == 6000 and cfg.vars.a == 1, 'load weight set')
+  -- logs: 16 logs add parts to the 12-log config
+  local logs = pool.loadOptions(pool.byId.logs40, 'logs')
+  local _, l16 = pool.loadConfig(pool.byId.logs40, logs[3], function() return { parts = { log_F1 = 'log_load' } } end)
+  assert(#logs == 3 and l16.parts.log_F8 == 'log_load', '16 logs')
+  -- chilled food: the insulated box only
+  assert(not haul.freight('semi', 'food_chilled', nil, { id = 1, entry = pool.byId.box48 }), 'no chilled in a dry box')
+  assert(not haul.freight('van', 'food_chilled', { { id = 1, cargoTypes = { 'parcel' }, capacity = 96 } }), 'no chilled in a van')
+  assert(haul.freight('semi', 'food_chilled', nil, { id = 1, entry = pool.byId.reefer }).amount == 1800, 'reefer: 18 boxes')
+  assert(haul.freight('semi', 'milk', nil, { id = 1, entry = pool.byId.foodtanker }).amount == 22500, 'food tanker: milk')
+  assert(not haul.freight('semi', 'milk', nil, { id = 1, entry = pool.byId.tanker }), 'no milk in a fuel tanker')
+  assert(not haul.freight('semi', 'fuel', nil, { id = 1, entry = pool.byId.foodtanker }), 'no fuel in a food tanker')
+  -- special cargo by trailer: no chilled on a dry box, no oversize off a flatbed
+  local special = require('cargoEarth/special')
+  local function has(list, k) for _, x in ipairs(list) do if x == k then return true end end end
+  local dry = { cargo = 'beer', haul = { kind = 'parcel', pool = 1, family = 'box' } }
+  assert(not has(special.candidates(dry, 'semi'), 'chilled') and has(special.candidates(dry, 'semi'), 'fragile'), 'dry box')
+  local cold = { cargo = 'beer', haul = { kind = 'parcel', pool = 1, family = 'reefer' } }
+  assert(has(special.candidates(cold, 'semi'), 'chilled'), 'reefer can be chilled')
+  local big = { cargo = 'furniture', haul = { kind = 'parcel', pool = 1, family = 'box' } }
+  assert(not has(special.candidates(big, 'semi'), 'oversize'), 'oversize needs a flatbed')
+  -- every catalogue entry has what the market and the phone need
+  for _, x in ipairs(pool.CATALOGUE) do
+    assert(pool.FAMILIES[x.family] and x.price > 0 and x.payload > 0 and x.size and x.len and x.pulls, x.id)
+  end
+end)
+
+test('own trailers part 2: a tilt deck behind a car, home deliveries and pay', function()
+  local pool = require('cargoEarth/trailerpool')
+  local haul = require('cargoEarth/haul')
+  local hd = require('cargoEarth/homedeliv')
+  assert(haul.allowed({}, 'trailer'), 'car trailers from the start')
+  local rig = { id = 3, entry = pool.byId.tiltdeck30 }
+  local f = haul.freight('trailer', 'hay', nil, rig)
+  assert(f and f.kind == 'load' and f.kg == 3840, 'hay on the 30 ft tilt deck')
+  assert(not haul.freight('trailer', 'pallets_general', nil, rig), 'no boxes on the tilt deck')
+  local job = { cargo = 'hay', cargoName = 'Hay bales', km = 40, pickupKm = 3 }
+  assert(haul.prepare(job, 'trailer', nil, { cargo = { hay = { pay = 0.9 } } }, rig))
+  assert(job.pay >= 400 and job.pay <= 700 and job.trailer == 'tiltdeck', 'tilt deck pay ' .. job.pay)
+  -- utility trailers: home deliveries only, not the freight board
+  local u = pool.byId.utility_large
+  assert(not pool.carries(u, 'load', 'lumber') and #pool.homeLoads(u, 'lumber') == 2, 'utility: home deliveries')
+  local stores = { { id = 's1', n = 'Furniture World', g = { 50.0, 14.0 }, t = 'ce:stream:shop' },
+    { id = 's2', n = 'Grocer', g = { 50.001, 14.0 }, t = 'ce:stream:shop' } }
+  assert(hd.isStore(stores[1]) and not hd.isStore({ t = 'ce:stream:yard' }), 'stores')
+  local addr = { { 50.03, 14.0, 50.0301, 14.0, 'Main street 1', 'Town' }, { 50.0001, 14.0, 50.0001, 14.0, 'Too near', 'Town' } }
+  local seq = 0
+  local function rnd(n) seq = seq + 1 return n and 1 or 0.5 end
+  local offers = hd.offers(stores, function() return addr end, 50.0, 14.0, function(id) return pool.homeLoads(u, id) end, rnd)
+  assert(#offers == 2 and offers[1].from.id == 's1' and offers[1].to.n == 'Main street 1', 'furniture store first')
+  local o = offers[1]
+  assert(o.home and o.pay >= hd.MIN_PAY and o.cargo == 'furniture' and o.pick == 1, 'home offer')
+  assert(haul.homeLoad(o, { id = 5, entry = u }) and o.haul.kind == 'load' and o.haul.pool == 5 and o.haul.tier == 'trailer', 'home haul')
+  assert(not haul.homeLoad({ cargo = 'furniture', pick = 1 }, { id = 5, entry = pool.byId.tiltdeck30 }), 'tilt deck has no sofa')
+end)
+
+test('own trailers part 2: Fill up the rest adds stops on the way and keeps the main drop last', function()
+  local fillup = require('cargoEarth/fillup')
+  local haul = require('cargoEarth/haul')
+  local job = { cargo = 'consumer_goods', from = { id = 'a', n = 'A', g = { 50.0, 14.0 } }, to = { id = 'b', n = 'B', g = { 50.0, 15.0 } },
+    km = 95, minutes = 120, pay = 1500, loadFactor = 1,
+    haul = { tier = 'semi', kind = 'parcel', amount = 800, most = 1600, density = 7, space = 1600, kg = 5600, pool = 1, family = 'box' } }
+  assert(fillup.can(job) and fillup.room(job) == 800, 'room for fill-ups')
+  local acc = { { id = 'c', n = 'Near the way', g = { 50.01, 14.5 } }, { id = 'd', n = 'Far off', g = { 50.6, 14.5 } },
+    { id = 'b', n = 'B', g = { 50.0, 15.0 } }, { id = 'e', n = 'Close to A', g = { 50.0, 14.2 } } }
+  local offers = fillup.offers(job, acc, haul.tiers.semi, 1.3)
+  local ids = {} for _, o in ipairs(offers) do ids[#ids + 1] = o.to.id .. ":" .. o.slots .. ":" .. o.detourKm end
+  assert(#offers == 2 and offers[1].slots == 400, "two along the way: " .. table.concat(ids, " "))
+  local before = job.pay
+  assert(fillup.add(job, offers[2]))   -- the one close to A
+  assert(fillup.add(job, offers[1]))
+  local r = job.route
+  assert(r.fill and #r.stops == 3 and r.stops[1].id == 'e' and r.stops[2].id == 'c' and r.stops[3].main, 'stops in order')
+  assert(job.haul.amount == 1600 and job.to.id == 'e' and job.pay == before + offers[1].pay + offers[2].pay, 'load and pay')
+  assert(not fillup.can(job), 'no room left')
+  -- a light main load plus fill-ups pays about what a full load would
+  local full = haul.loadPay('semi', 95, 1, 1)
+  local half = haul.loadPay('semi', 95, 0.5, 1)
+  assert(math.abs((half + offers[1].pay + offers[2].pay) - full) < full * 0.35, 'fill-ups top a half load up')
+  -- not for tankers, home deliveries or company work
+  assert(not fillup.can({ haul = { kind = 'fluid', pool = 1, family = 'tanker', amount = 1, most = 9999 } }), 'no tanker fill-ups')
+end)
+
+test('own trailers part 2: a second fill-up is measured on the booked route (Codex)', function()
+  local fillup = require('cargoEarth/fillup')
+  local haul = require('cargoEarth/haul')
+  local job = { cargo = 'consumer_goods', from = { id = 'a', n = 'A', g = { 50.0, 14.0 } }, to = { id = 'b', n = 'B', g = { 50.0, 15.4 } },
+    km = 130, minutes = 160, pay = 1500, loadFactor = 1,
+    haul = { tier = 'semi', kind = 'parcel', amount = 400, most = 1600, density = 7, space = 1600, kg = 2800, pool = 1, family = 'box' } }
+  -- 25 km north and south of the middle: each alone is within 15 %, both together are not
+  local north, south = { id = 'n', n = 'North', g = { 50.225, 14.7 } }, { id = 's', n = 'South', g = { 49.775, 14.7 } }
+  local first = fillup.offers(job, { north, south }, haul.tiers.semi, 1.3)
+  assert(#first == 2, 'each alone fits: ' .. #first)
+  fillup.add(job, first[1])
+  local second = fillup.offers(job, { north, south }, haul.tiers.semi, 1.3)
+  assert(#second == 0, 'both together go over the detour limit')
+end)
+
+test('own trailers part 3: drawbar trailers behind a box truck, drivers paid by trailer', function()
+  local pool = require('cargoEarth/trailerpool')
+  local haul = require('cargoEarth/haul')
+  local rigs = require('cargoEarth/rigs')
+  assert(rigs.hasPintle({ slotPartMap = { a = 'md_pintle_hitch' } }) and not rigs.hasPintle({ slotPartMap = { a = 'pintle_delete' } }), 'pintle')
+  assert(not haul.allowed({}, 'drawbar') and haul.allowed({ hauls = { van = 99, rigid = 0 } }, 'drawbar'), 'drawbar with the box truck')
+  local rig = { id = 4, entry = pool.byId.drawbar_box }
+  local f = haul.freight('drawbar', 'pallets_general', nil, rig)
+  assert(f and f.kind == 'parcel' and f.amount == 1000, 'drawbar box: 10 boxes')
+  local job = { cargo = 'pallets_general', cargoName = 'Pallets', km = 60, pickupKm = 2 }
+  assert(haul.prepare(job, 'drawbar', nil, { cargo = { pallets_general = { pay = 1 } } }, rig) and job.trailer == 'box')
+  local pipes = haul.freight('drawbar', 'steel_beams', nil, { id = 5, entry = pool.byId.drawbar_flatbed })
+  assert(pipes and pipes.kind == 'load' and pipes.kg == 10000, 'drawbar flatbed pipes')
+  local prog = { hauls = { van = 99, rigid = 0 } }
+  haul.complete(prog, 'drawbar')
+  assert(prog.hauls.rigid == 1 and not prog.hauls.drawbar, 'drawbar hauls count toward the tractor unlock')
+  -- hired drivers: the best-paying free trailer first, and its family sets the pay
+  local fleet = require('cargoEarth/fleet')
+  local career = { trailers = { seq = 3, list = {
+    { id = 1, cat = 'box48', place = 'hq' }, { id = 2, cat = 'tanker', place = 'hq' }, { id = 3, cat = 'drawbar_box', place = 'hq' } } } }
+  local semi, rigid = { model = 'us_semi', vclass = 'semi' }, { model = 'md_series', vclass = 'rigid' }
+  local used = {}
+  local base = fleet.netFor({ speed = 1, wage = 0 }, 'semi', 1)
+  local t2 = pool.find(career, 2)
+  used[t2] = semi
+  assert(fleet.trailerPay(semi, used) == fleet.FAMILY_PAY.tanker and fleet.FAMILY_PAY.tanker > 1, 'tanker pays more')
+  used[pool.find(career, 3)] = rigid
+  assert(fleet.trailerPay(rigid, used) == fleet.DRAWBAR_PAY, 'drawbar pay')
+  assert(fleet.trailerPay({}, used) == 1 and base > 0, 'no trailer')
 end)

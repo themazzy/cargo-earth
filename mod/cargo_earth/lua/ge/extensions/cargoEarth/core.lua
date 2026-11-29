@@ -5,7 +5,7 @@
 -- Everything is clicked on the phone (the UI app): orders, the garage and the settings. The debug window opens from
 -- the phone's settings (or the console: extensions.cargoEarth_core.toggleWindow()). No key bindings.
 local M = {}
-M.VERSION = '0.12.2'      -- the mod's version (package.json has the same; the support report shows it)
+M.VERSION = '0.12.3'      -- the mod's version (package.json has the same; the support report shows it)
 M.CAMERAS_PAUSED = true  -- temporarily suspended: no downloads, alerts, fines or lost stars
 M.dependencies = { 'ui_imgui' }
 
@@ -155,6 +155,7 @@ local function say(text, seconds)
   earth.notify(text, seconds or 6)
   log('I', 'cargoEarth', text)
 end
+M.sayText = say   -- for cargoEarth/rigs
 
 local function releaseStorage()
   local storage = S.storage
@@ -285,6 +286,8 @@ end
 
 local function freightOptions(tier)
   local o = {}
+  -- a box truck with a drawbar trailer keeps the box truck's job settings (the sliders edit that profile)
+  if tier == 'drawbar' then tier = 'rigid' end
   for k, v in pairs(S.opts) do o[k] = v end
   local range = o.freightRanges and o.freightRanges[tier] or {}
   o.minKm = range.minKm or (tier == 'semi' and o.minKm or nil)
@@ -315,16 +318,28 @@ local function clearFreight()
   end
 end
 
+-- Does the vehicle class fit the job's haul? A trailer job of your own behind a car (tier 'trailer') fits anything but a
+-- tractor; the trailer itself is checked on the hitch.
+function M.tierFits(tier, h)
+  if not tier or not h then return false end
+  if h.tier == 'trailer' then return tier ~= 'semi' end
+  if h.tier == 'drawbar' then return tier == 'rigid' end
+  return tier == h.tier
+end
+
 -- A requested bridge update is followed by a new read, so a pickup or drop-off only completes after
 -- BeamNG has moved the physical load. Numeric container IDs are only kept for the current vehicle instance.
 local function workFreight(job, unload)
   local v, tier = freightCarrier()
-  if not v or tier ~= job.haul.tier or (job.haul.model and v.model ~= job.haul.model) then
+  if not v or not M.tierFits(tier, job.haul) or (job.haul.model and v.model ~= job.haul.model) then
     S.freightStatus = 'Use the truck you accepted this haul with.'
     return false
   end
   local G, id, data = M.G, v.id, v.data
-  if tier == 'semi' then
+  if tier == 'semi' or job.haul.pool then
+    if job.haul.pool then trailers.adoptPool(job.haul.pool, 'pool') end   -- your own trailer (taken out again after a reload)
+    -- a stock load (coils, logs, planks...): the trailer is swapped to its loaded or empty config (cargoEarth/rigs)
+    if job.haul.kind == 'load' then return require('cargoEarth/rigs').loadWork(M, job, unload) end
     id = trailers.id()
     if not id or not trailers.coupled(v.id) then
       S.freightStatus = id and 'Couple the assigned trailer.' or 'Restore the assigned trailer.'
@@ -356,7 +371,7 @@ local function workFreight(job, unload)
     state.readAt = S.clock + 0.65
     G.readCargoBoxes(id, function(rows) if S.freightLoad == state then state.rows = rows end end)
   end
-  S.freightStatus = unload and (job.route and 'Unloading parcels…' or 'Unloading freight…') or 'Loading freight…'
+  S.freightStatus = unload and (job.route and not job.route.fill and 'Unloading parcels…' or 'Unloading freight…') or 'Loading freight…'
   if not state.rows then return false end
   if not state.plan then
     state.plan = haul.plan(state.rows, job.haul)
@@ -530,6 +545,7 @@ local function loadCareer(c)
   rating.restore(c)
   records.restore(c)
   firm.restore(c)
+  require('cargoEarth/rigs').onLoad(c)   -- your own trailers: migrated from the firm, the ones out are left where they were
   if type(c.garage) ~= 'table' then c.garage = garage.new() end
   garage.retireLoaners(c.garage)
   if c.employment and type(c.employment.personalGarage) == 'table' then garage.retireLoaners(c.employment.personalGarage) end
@@ -715,6 +731,7 @@ local function pauseCareer(captured)
   fuelWatch, fuelPending, gamePump = nil, nil, nil
   if earth.status() == 'ok' then earth.gpsClear() end
   trailers.remove()
+  trailers.clearPool()   -- your own trailers that are out (the save says where they stand)
   marker.reset()
   return true
 end
@@ -733,6 +750,7 @@ function M.restartCareer(word)
     clearFreight()
     releaseStorage()
     trailers.remove()
+    trailers.clearPool()   -- your own trailers that are out (the save says where they stand)
     if earth.status() == 'ok' then earth.gpsClear() end
     marker.reset()
   end
@@ -1020,6 +1038,33 @@ function M.partsOffers(p, room, range)
   return parts.offers(suppliers, workshops, p.lat, p.lon, room, M.random, roadKmFn(p), range)
 end
 
+-- Fill up the rest (cargoEarth/fillup): extra consignments for the job's free room, worked out once per load amount.
+function M.fillOffers(j)
+  local fillup = require('cargoEarth/fillup')
+  if not (j and S.idx and fillup.can(j)) then return nil end
+  local key = (j.haul.amount or 0) .. ':' .. #(j.route and j.route.stops or {})
+  if not (j.fillOffers and j.fillOffersKey == key) then
+    j.fillOffers = fillup.offers(j, S.idx.acceptors[j.cargo], haul.tiers[j.haul.tier], jobs.ROAD_FACTOR)
+    j.fillOffersKey = key
+  end
+  return #j.fillOffers > 0 and j.fillOffers or nil
+end
+
+-- Home deliveries for the utility or cargo trailer on your hitch (cargoEarth/homedeliv): from the nearest stores.
+function M.homeOffers(p, rig)
+  local hd = require('cargoEarth/homedeliv')
+  local pool = require('cargoEarth/trailerpool')
+  if not (rig and S.idx) then return {} end
+  local stores = {}
+  for _, d in ipairs(S.idx.depots or {}) do
+    if d.g and jobs.inBox(p.lat, p.lon, d.g, hd.NEAR_KM) and hd.isStore(d, S.idx.types) then stores[#stores + 1] = d end
+  end
+  local function near(lat, lon, k) return food.addressesNear(S.fidx, lat, lon, k) end
+  local function loads(id) return pool.homeLoads(rig.entry, id) end
+  local function rnd(n) return n and M.random(n) or M.random() end
+  return hd.offers(stores, near, p.lat, p.lon, loads, rnd)
+end
+
 -- specs: the vehicle's power and weight (tow.weak warns per job)
 local function towOffers(class, p, specs)
   local c = S.career
@@ -1076,17 +1121,12 @@ local function towOffers(class, p, specs)
   for _, offer in ipairs(out) do
     if factor ~= 1 then offer.pay, offer.reputationPay = math.floor(offer.pay * factor / 5 + 0.5) * 5, factor end
     if offer.tow and tow.weak(offer.tow.class, specs) then offer.tow.weak = true end
-    if offer.tow then kind = tow.CLASSES[offer.tow.class].trailer end
-    if firm.ownsTrailer(c, kind) then
-      offer.trailerBonus = math.floor(offer.pay * firm.TRAILER_BONUS / 5 + 0.5) * 5
-      offer.pay = offer.pay + offer.trailerBonus
-    end
   end
   return out
 end
 
 function M.generate()
-  -- the firm's trailer is still being hitched: no offers until it is on (M.trailerOffersTick)
+  -- your trailer is still being hitched: no offers until it is on (M.trailerOffersTick)
   if S.trailerOffersWait then S.offers, S.offerStats = {}, nil S.offeredAt = S.offeredAt or { lat = 0, lon = 0 } return end
   if not modeReady() or S.mode == 'bus' then S.offers, S.offerStats = {}, nil return end   -- bus lines: no ringing
   local p = earth.pose()
@@ -1130,11 +1170,23 @@ function M.generate()
     local store = v and refreshStorage()
     local rows = store and store.rows
     S.offers, S.offerStats = {}, nil
-    if tier and haul.allowed(S.career, tier) and (tier == 'semi' or tier == 'car' or rows) then
+    -- your own tractor work runs on your own trailer (Jan, 2026-11-27: owning trailers is the core of freight; no hiring)
+    local ownRig = tier == 'semi' and not M.freePlay() and not S.career.employment
+    local rig = ownRig and require('cargoEarth/rigs').haulRig(M) or nil
+    S.noRig = ownRig and not rig or nil
+    -- a trailer of your own behind a car, an SUV, a van or a box truck: the board is the trailer's (tilt decks: hay and
+    -- planks; utility and cargo trailers: home deliveries)
+    local vtier = tier
+    if tier and tier ~= 'semi' and not M.freePlay() and not S.career.employment then
+      local r = require('cargoEarth/rigs').haulRig(M)
+      if r and r.entry.pulls == 'hitch' then tier, rig = 'trailer', r
+      elseif r and r.entry.pulls == 'pintle' and tier == 'rigid' then tier, rig = 'drawbar', r end
+    end
+    if tier and not S.noRig and haul.allowed(S.career, tier) and (tier == 'semi' or tier == 'car' or tier == 'trailer' or tier == 'drawbar' or rows) then
       -- an ordinary car or an SUV takes no company freight board: its own small work comes below
       local offers, stats = {}, nil
       if not haul.SMALL[tier] then
-        local o = haul.options(tier, freightOptions(tier), rows)
+        local o = haul.options(tier, freightOptions(tier), rows, rig)
         offers, stats = jobs.generate(S.idx, o, p.lat, p.lon)
         S.offerSearch = { nearKm = o.nearKm, minKm = o.minKm, maxKm = o.maxKm }
       end
@@ -1142,7 +1194,7 @@ function M.generate()
       local factor = rating.freightPay(S.career)
       local ownTruck = S.career.garage.car and not S.career.garage.car.loaner
       -- tanker runs to real fuel stations
-      if tier == 'semi' and S.fuelIdx and S.opts.adr ~= false then
+      if tier == 'semi' and S.fuelIdx and S.opts.adr ~= false and (not rig or require('cargoEarth/trailerpool').carries(rig.entry, 'fluid', 'fuel')) then
         local within = function(lat, lon, a, b) return fuel.within(S.fuelIdx, lat, lon, 'fuel', a, b) end
         local range = M.jobOptions('fuel')
         for _, offer in ipairs(resupply.offers(S.idx, p.lat, p.lon, within, M.random, nil, range.nearKm, range)) do
@@ -1178,10 +1230,15 @@ function M.generate()
           end
         end
       end
+      -- home deliveries from stores to real addresses: a utility or cargo trailer of your own
+      if tier == 'trailer' and S.fidx then
+        for _, offer in ipairs(M.homeOffers(p, rig)) do offers[#offers + 1] = offer end
+      end
       for _, offer in ipairs(offers) do
-        if offer.route or offer.partsRun or offer.taxi or haul.prepare(offer, tier, rows, S.idx) then
+        if offer.route or offer.partsRun or offer.taxi or (offer.home and haul.homeLoad(offer, rig))
+          or (not offer.home and haul.prepare(offer, tier, rows, S.idx, rig)) then
           if offer.resupply then resupply.bonus(offer)
-          elseif not offer.route and not offer.taxi then special.roll(offer, tier, M.random) end
+          elseif not offer.route and not offer.taxi and not offer.home then special.roll(offer, tier, M.random) end
           if ownTruck then
             offer.fuelAllowance = math.floor(offer.km * haul.FUEL_ALLOWANCE[tier] / 5 + 0.5) * 5
             offer.pay = offer.pay + offer.fuelAllowance
@@ -1189,18 +1246,15 @@ function M.generate()
           if factor ~= 1 then
             offer.pay, offer.reputationPay = math.floor(offer.pay * factor / 5 + 0.5) * 5, factor
           end
-          -- your firm's own trailer: no trailer hire to pay
-          if tier == 'semi' and offer.haul and firm.ownsTrailer(S.career, firm.trailerKind(offer.haul.kind)) then
-            offer.trailerBonus = math.floor(offer.pay * firm.TRAILER_BONUS / 5 + 0.5) * 5
-            offer.pay = offer.pay + offer.trailerBonus
-          end
+          -- the van or box truck pulling the trailer still earns its own unlock progress
+          if offer.haul and vtier ~= tier then offer.haul.unlockTier = vtier end
           S.offers[#S.offers + 1] = offer
         end
       end
       S.offerStats = stats
     end
     -- tow jobs: broken-down cars at real addresses, for a vehicle with a tow hitch or a tractor
-    local class = v and tow.class(tier, tow.hasHitch(v))
+    local class = v and tow.class(vtier, tow.hasHitch(v))
     if class and S.fidx and garage.inOwnCar(M.G, S.career.garage) then
       for _, offer in ipairs(towOffers(class, p, v.specs)) do S.offers[#S.offers + 1] = offer end
     end
@@ -1364,10 +1418,10 @@ local function takeJob(j)
   elseif j.haul then
     local v, tier = freightCarrier()
     local store = v and refreshStorage()
-    if tier ~= j.haul.tier or not haul.allowed(S.career, tier) then
+    if not M.tierFits(tier, j.haul) or not haul.allowed(S.career, j.haul.tier) then
       say('Use a truck with the equipment for this haul.', 4) return
     end
-    if tier ~= 'semi' and not haul.plan(store and store.rows, j.haul) then
+    if tier ~= 'semi' and not j.haul.pool and not haul.plan(store and store.rows, j.haul) then
       say('This haul needs more free space in compatible containers.', 4) return
     end
     j.haul.model = v.model
@@ -1473,7 +1527,18 @@ local function finishPickup()
     saveCareer()
     return
   elseif j.haul then
-    if j.haul.tier == 'semi' and not trailers.id() then
+    if j.haul.pool then
+      -- your own trailer carries it: it has to be on your hitch here (a stock load being put on spawns it again and
+      -- couples it: cargoEarth/rigs.loadWork waits for that)
+      local swapping = S.freightLoad and S.freightLoad.load and S.freightLoad.job == j and S.freightLoad.command == 'load'
+      if not swapping and not trailers.poolCoupled(j.haul.pool, M.G.playerId and M.G.playerId() or -1) then
+        S.freightStatus = 'Couple your trailer.'
+        S.stopT = -6
+        say('Bring your trailer on the hitch to load.', 4)
+        return
+      end
+      trailers.adoptPool(j.haul.pool, 'pool')
+    elseif j.haul.tier == 'semi' and not trailers.id() then
       M.spawnTrailer(true)
       return
     end
@@ -1576,6 +1641,7 @@ end
 -- An order leaves the list; the next stop takes over, or the courier is free again.
 local function dropOrder(j)
   if j.haul then clearFreight() end
+  if j.haul and j.haul.kind == 'load' then require('cargoEarth/rigs').dropLoad(M, j) end
   if j.taxi then M.taxiSeats(0) end
   -- a tow job's trailer and the car(s) on it or waiting by the road go with it
   if j.tow then trailers.removeTow() end
@@ -1624,8 +1690,13 @@ local function finishDelivery(force)
       local droppedKg = math.floor(served.slots * j.haul.density + 0.5)
       S.phone.dropped = { kg = droppedKg, left = math.floor(cargo.onBoard(S.orders) + 0.5),
         untilT = S.clock + M.PHONE.doneShowS }
-      say(string.format('%d parcels (%d kg) left at %s. Next stop %d of %d: %s.', served.slots, droppedKg, served.n,
-        j.route.at, #j.route.stops, j.to.n), 6)
+      if j.route.fill then
+        say(string.format('%d boxes (%d kg) left at %s. Next stop %d of %d: %s.', math.floor(served.slots / 100 + 0.5),
+          droppedKg, served.n, j.route.at, #j.route.stops, j.to.n), 6)
+      else
+        say(string.format('%d parcels (%d kg) left at %s. Next stop %d of %d: %s.', served.slots, droppedKg, served.n,
+          j.route.at, #j.route.stops, j.to.n), 6)
+      end
       S.stopT, S.dist, S.roadM, S.etaS = 0, nil, nil, nil
       gpsToTarget()
       saveCareer()
@@ -1666,7 +1737,7 @@ local function finishDelivery(force)
   -- Tips from private customers (meals and parcel routes) go only by what they can see: how soon the order came and
   -- the state it arrived in. How it was driven on the way is not theirs to know.
   local tip, tipWhy = 0, nil
-  if j.kind == 'food' or j.route or j.taxi then
+  if j.kind == 'food' or (j.route and not j.route.fill) or j.taxi then
     local fast = food.tip(j.kind == 'food' and j.pay or math.floor(j.pay * M.PARCEL_TIP_SHARE), minutes, j.minutes)
     local intact = condition >= 100 and math.floor(j.pay * M.INTACT_TIP / 5 + 0.5) * 5 or 0
     tip = fast + intact
@@ -1701,7 +1772,7 @@ local function finishDelivery(force)
     local experience = require('cargoEarth/experience')
     experience.add(c, experience.kind(j))
   end
-  local truckUnlock = j.haul and haul.complete(c, j.haul.tier)
+  local truckUnlock = j.haul and haul.complete(c, j.haul.unlockTier or j.haul.tier)
   local today = os.date('%Y-%m-%d')
   if type(c.today) ~= 'table' or c.today.date ~= today then c.today = { date = today, earned = 0, count = 0 } end
   if not j.companyShift then c.today.earned = c.today.earned + pay + tip end
@@ -2399,6 +2470,12 @@ local function tick(dt)
   -- the stop zone is only a few metres tall: on a bridge over the stop (or a road under it) it doesn't count
   local d = target()
   S.offLevel = (d and marker.offLevel and not S.job.bus and marker.offLevel(p, d)) or nil
+  -- one line per stop in beamng.log when the car is at a stop but on another level (for player reports)
+  if S.offLevel and S.dist and S.dist <= arrivalRadius(S.job) and S.offLevelLogged ~= d then
+    S.offLevelLogged = d
+    log('I', 'cargoEarth', string.format('at %s but %.1f m off its level: it does not count here', tostring(d.n),
+      marker.heightGap(p, d) or 0))
+  end
   -- the road distance of the GPS route, for the phone and window (arrival still uses the straight distance)
   local rt = earth.route()
   if rt and not rt.planning and type(rt.remaining) == 'number' and rt.remaining >= 0 then
@@ -2525,7 +2602,7 @@ local function incomingInfo(inc)
     pickupKm = r1(j.pickupKm), km = r1(j.km), pay = j.pay, minutes = j.minutes, adr = j.adr or false,
     special = special.info(j), resupplyBonus = j.resupplyBonus, litres = j.litres, tow = tow.info(j),
     taxi = require('cargoEarth/taxi').info(j),
-    trailerBonus = j.trailerBonus,
+    load = j.haul and j.haul.pool and not j.home and haul.steps(j.haul) or nil,
     farPickup = j.farPickup or 0, batch = false, premium = j.premium, reputationPay = j.reputationPay,
     route = j.route and parcel.state(j),
     fuelAllowance = j.fuelAllowance, carBonus = j.carBonus, carRate = j.carRate, expBonus = j.expBonus, expRate = j.expRate, loadFill = j.loadFill, loadBonus = j.loadBonus,
@@ -2582,6 +2659,9 @@ function M.freightHint(v, tier, rows)
     return 'Fit cargo boxes in the bed or boot for parts runs, or take a contract.'
   elseif not haul.allowed(S.career, tier) then
     return 'This truck unlocks after completing the earlier stage.'
+  elseif tier == 'semi' and S.noRig then
+    if not S.career.home then return 'Your tractor needs a trailer of your own, and trailers need a home garage: set one first.' end
+    return 'Hitch one of your trailers (Menu → Garage → Trailers), or buy one there.'
   elseif tier ~= 'semi' and not rows then
     return 'Checking fitted cargo containers…'
   elseif tier == 'van' and haul.capacity(rows, 'parcel') < 8 then
@@ -3166,6 +3246,9 @@ function M.phoneState()
     out.active = { phase = S.phase, kind = j.kind or 'cargo', cargo = j.cargoName, items = j.items, from = place(j.from), to = place(j.to),
         orderType = j.orderType, handling = cargo.supports(j) and cargo.handling(j) or nil,
       freight = j.haul, freightStatus = S.freightStatus, route = j.route and parcel.state(j),
+      load = j.haul and j.haul.pool and not j.home and not j.route and S.phase == 'toPickup' and not (S.freightLoad and S.freightLoad.job == j)
+        and haul.steps(j.haul) or nil,
+      fill = S.phase == 'toPickup' and not (S.freightLoad and S.freightLoad.job == j) and M.fillOffers(j) or nil,
       canRestoreTrailer = j.trailer and ((not j.tow and not trailers.id() and (S.phase == 'toDelivery' or j.trailerRequested))
         or reloadFee ~= nil) or nil,
         cargoCondition = cargo.supports(j) and S.phase == 'toDelivery' and cargo.condition(j) or nil,
@@ -3181,7 +3264,7 @@ function M.phoneState()
       leftS = math.floor(left + 0.5), arriveM = radius, stop = stopInfo(),
       pickupLeftS = S.phase == 'toPickup' and food.pickupMinutes(j)
         and math.floor(food.pickupMinutes(j) * 60 - M.elapsed(j) + 0.5) or nil,
-      cancelAsk = S.phone.cancelAskUntil ~= nil and S.clock <= S.phone.cancelAskUntil, trailer = j.trailer and ((j.tow and tow.CLASSES[j.tow.class].name) or S.idx and S.idx.trailers[j.trailer] or j.trailer) or nil,
+      cancelAsk = S.phone.cancelAskUntil ~= nil and S.clock <= S.phone.cancelAskUntil, trailer = j.trailer and ((j.tow and tow.CLASSES[j.tow.class].name) or (j.haul and j.haul.trailerName) or S.idx and S.idx.trailers[j.trailer] or j.trailer) or nil,
       trailerM = j.trailerSpawned and trailers.distanceToPlayer() and math.floor(trailers.distanceToPlayer()) or nil,
       cancelFee = rules(j).cancelFee, count = #S.orders, carrying = carrying, orders = {},
       canHandover = M.canHandover() or nil, handoverPickup = S.phase == 'toPickup' or nil,
@@ -3334,6 +3417,27 @@ function M.phoneAction(a, orderId)
     selectDelivery(orderId)
   elseif a == 'restoreTrailer' then
     M.spawnTrailer()
+  elseif a == 'loadSteps' then
+    -- the load picker (your own trailer): on the offer, or at the pickup before it is loaded
+    local j = ph.incoming and ph.incoming.job or (S.job and S.phase == 'toPickup' and S.job) or nil
+    if j and j == S.job and S.freightLoad and S.freightLoad.job == j then
+      say('Loading has started: the amount stays.', 4)
+    elseif j and j.route and j.route.fill then
+      say('The fill-ups are booked: the amount stays.', 4)
+    elseif j and j.haul and j.haul.pool and not j.home and haul.setSteps(j, orderId) then
+      if j == S.job then saveCareer() end
+    end
+  elseif a == 'fillUp' then
+    -- Fill up the rest: an extra consignment of the same cargo to a stop on the way (cargoEarth/fillup)
+    local j = S.job
+    local list = j and S.phase == 'toPickup' and not (S.freightLoad and S.freightLoad.job == j) and M.fillOffers(j) or nil
+    local offer = list and list[tonumber(orderId) or 0]
+    if offer then
+      require('cargoEarth/fillup').add(j, offer)
+      j.fillOffers = nil
+      say(string.format('Booked: %d more boxes for %s, %d CZK more.', math.floor(offer.slots / 100 + 0.5), offer.to.n, offer.pay), 5)
+      saveCareer()
+    end
   elseif a == 'towLoad' then
     M.towLoad()
   elseif a == 'towHitch' then
@@ -3961,6 +4065,27 @@ garage.clock = function() return S.clock end
 
 local fuelTick   -- (defined with the fuel rules below)
 
+-- The saved condition and damage go back on only once the world under the car has loaded and the car stands still
+-- (cargoEarth/settle). `key`: the conditionAt the wait belongs to (a new spawn starts a new wait).
+function M.worldSettled(key)
+  local settle = require('cargoEarth/settle')
+  local w = S.settleWait
+  if not w or w.key ~= key then
+    w = settle.new(S.clock)
+    w.key = key
+    S.settleWait = w
+  end
+  local p = earth.pose()
+  local ready = earth.status() == 'ok' and not (earth.towWorldMoving and earth.towWorldMoving())
+  local done, why = settle.ready(w, S.clock, { ready = ready, speed = p and p.speed,
+    ground = p and settle.groundUnder(p.x, p.y, p.z) })
+  if done then
+    S.settleWait = nil
+    if why == 'timeout' then log('W', 'cargoEarth', 'saved damage put back without the world settling (30 s)') end
+  end
+  return done
+end
+
 local function garageTick(dt)
   local g = S.career.garage
   if not g.started then return end
@@ -3987,7 +4112,7 @@ local function garageTick(dt)
     end
     if g.pendingUsed then return end
   end
-  if not S.parts and conditionAt and own and S.clock >= conditionAt then
+  if not S.parts and conditionAt and own and S.clock >= conditionAt and M.worldSettled(conditionAt) then
     conditionAt = nil
     if M.G.applyCondition then
       pcall(M.G.applyCondition, g.car.km or 0, g.car.condition or 1, require('cargoEarth/faults').native(g.car))
@@ -4741,6 +4866,7 @@ local function serviceSpot()
     if station and km * 1000 <= fuel.STATION_RADIUS then return station.n or 'the fuel station', 1 end
   end
 end
+M.serviceSpot = serviceSpot   -- for cargoEarth/rigs
 -- id: a parked vehicle's fleet id (it is at the headquarters), or nil for the car you drive; item: one, or nil for
 -- all that are due.
 local function garageService(id, item)
@@ -5216,33 +5342,17 @@ function M.hqState()
     out.shop[#out.shop + 1] = { id = offer.id, name = offer.name, text = offer.text, price = offer.price,
       can = out.free > 0 and (c.money or 0) >= offer.price and (g.debt or 0) <= 0 }
   end
-  out.trailerShop = {}
-  for _, t in ipairs(firm.TRAILERS) do
-    out.trailerShop[#out.trailerShop + 1] = { id = t.id, name = t.name, text = t.text, price = t.price,
-      can = (c.money or 0) >= t.price and (g.debt or 0) <= 0 and #firm.trailers(c) < firm.TRAILER_MAX }
-  end
+  -- your trailers in the yard (the shared pool: Garage → Trailers buys, takes out and parks them)
   out.trailers = {}
-  local semiDrivers = 0
-  for _, b in ipairs(out.bays) do if b.driver and b.tier == 'semi' then semiDrivers = semiDrivers + 1 end end
-  -- tow trailers can be taken out at the headquarters and hitched to your own vehicle (M.hqDo takeTrailer)
-  local pose = earth.status() == 'ok' and earth.pose() or nil
-  local atHq = firm.atHq(c, pose)
-  local v, tier = freightCarrier()
-  local rig = v and garage.inOwnCar(M.G, g) and tow.class(tier, tow.hasHitch(v)) or nil
-  local outId = trailers.ownOut() and S.ownTrailer or nil
-  local hauled = 0
-  for _, t in ipairs(firm.trailers(c)) do
-    local towClass = (t.kind == 'cartrailer' and 'light') or (t.kind == 'smalltrailer' and 'small') or nil
-    local busy = nil
-    if not towClass then hauled = hauled + 1 busy = hauled <= semiDrivers or nil end
-    if t.kind == 'flatbed' then towClass = 'heavy' end
-    out.trailers[#out.trailers + 1] = { id = t.id, name = t.name, kind = t.kind, busy = busy,
-      tow = towClass ~= nil or nil, out = outId == t.id or nil,
-      canTake = towClass ~= nil and not busy and outId == nil and atHq and S.job == nil and tow.fits(rig, towClass) or nil,
-      needs = towClass and not tow.fits(rig, towClass) and (towClass == 'heavy' and 'Needs a tractor' or 'Needs a tow hitch') or nil }
+  local pool = require('cargoEarth/trailerpool')
+  local _, yard = pool.spots(c, home)
+  for _, t in ipairs(pool.list(c)) do
+    if t.place == 'hq' or t.place == 'driver' then
+      out.trailers[#out.trailers + 1] = { id = t.id, name = t.name, condition = t.condition, repair = t.repair or 0 }
+    end
   end
-  out.atHq = atHq or nil
-  out.trailerBonus = math.floor(firm.TRAILER_BONUS * 100 + 0.5)
+  out.trailerYard = yard
+  out.atHq = firm.atHq(c, earth.status() == 'ok' and earth.pose() or nil) or nil
   out.workshopFactor = workshop
   local parts, kinds = 0, 0
   out.parts = { items = {} }
@@ -5259,7 +5369,27 @@ function M.hqState()
   return out
 end
 
--- The firm's trailer taken out at the headquarters: once its hitch has latched (or given up), offers are made again.
+-- Your own trailers (cargoEarth/rigs): the Garage's Trailers page and its buttons.
+function M.trailerState()
+  if S.pendingCareer or not S.career.garage.started then return { none = true } end
+  return require('cargoEarth/rigs').state(M)
+end
+
+-- name: buyNew (a = catalogue id), buyUsed (a = listing id), takeOut (a = id, b = 'bulk'), park, hitch, fetch, service,
+-- repair, sell (a = id). Returns the page.
+function M.trailerDo(name, a, b)
+  if S.pendingCareer then return M.trailerState() end
+  local ok, msg = require('cargoEarth/rigs').act(M, name, a, b)
+  S.trailerMsg = msg
+  if ok then
+    say(msg)
+    economy.reconcile(S.career, 'trailer', msg)
+    saveCareer()
+  end
+  return M.trailerState()
+end
+
+-- Your trailer was just taken out: once its hitch has latched (or given up), offers are made again.
 function M.trailerOffersTick()
   if trailers.hitching() or trailers.latching() then return end
   S.trailerOffersWait = nil
@@ -5301,46 +5431,11 @@ function M.hqDo(name, a, b)
     local allowed = { repair = true, switchCar = true, hireDriver = true, releaseDriver = true, refuel = true, paydebt = true,
       service = true, repairParked = true }
     if allowed[name] then S.firmMsg = M.garageDo(name, a, b).msg
-    elseif name == 'takeTrailer' or name == 'leaveTrailer' then
-      local c = S.career
-      local ok, msg = false, 'Unknown action'
-      local pose = earth.status() == 'ok' and earth.pose() or nil
-      local t = nil
-      for _, row in ipairs(firm.trailers(c)) do if row.id == tonumber(a) then t = row end end
-      if S.job then ok, msg = false, 'Finish your current job first.'
-      elseif not firm.atHq(c, pose) then ok, msg = false, 'Drive to your headquarters first.'
-      elseif name == 'leaveTrailer' then
-        trailers.putAwayOwn()
-        S.ownTrailer, ok, msg = nil, true, 'Trailer left in the yard.'
-      elseif not t then ok, msg = false, 'That trailer is not in the yard.'
-      else
-        local v, tier = freightCarrier()
-        local towClass = (t.kind == 'cartrailer' and 'light') or (t.kind == 'smalltrailer' and 'small') or (t.kind == 'flatbed' and 'heavy') or nil
-        if not towClass then ok, msg = false, 'Only tow trailers can be taken out.'
-        elseif not (v and garage.inOwnCar(M.G, personalGarage()) and tow.fits(tow.class(tier, tow.hasHitch(v)), towClass)) then
-          ok, msg = false, towClass == 'heavy' and 'The flatbed trailer needs a tractor.' or 'This trailer needs your own car with a tow hitch.'
-        else
-          ok, msg = trailers.takeOwn(t.kind)
-          if ok then
-            S.ownTrailer, msg = t.id, string.format('Putting your %s on the hitch. Tow jobs now skip borrowing one.', t.name:lower())
-            -- offers are made again with your trailer once it is on the hitch (M.trailerOffersTick); until then
-            -- none are shown, so no offer still asks to borrow one
-            S.offers, S.offerStats, S.offeredAt, S.phone.incoming = {}, nil, { lat = 0, lon = 0 }, nil
-            S.trailerOffersWait = true
-          else msg = 'Could not get the trailer out: ' .. tostring(msg) end
-        end
-      end
-      S.firmMsg = msg
-      if ok then say(msg) end
-    elseif name == 'buyVehicle' or name == 'buyTrailer' or name == 'sellTrailer' then
+    elseif name == 'buyVehicle' then
       local c, g = S.career, personalGarage()
       local ok, msg = false, 'Unknown action'
       if c.employment then ok, msg = false, 'End company work first.'
       elseif not (c.firm and c.firm.hq) then ok, msg = false, 'Choose the headquarters first.'
-      elseif name == 'buyTrailer' then ok, msg = firm.buyTrailer(c, a, g.debt)
-      elseif name == 'sellTrailer' then
-        ok, msg = firm.sellTrailer(c, tonumber(a))
-        if ok and S.ownTrailer == tonumber(a) then trailers.putAwayOwn() S.ownTrailer = nil end
       else
         local v = firm.vehicleOffer(a)
         if v then
@@ -5698,6 +5793,22 @@ function M.spawnTrailer(atPickup)
   end
   if j.haul then
     if trailers.id() then return end
+    if j.haul.pool then
+      -- your own trailer: taken out again where it stands (after a reload it was left where it was last seen)
+      local rigs = require('cargoEarth/rigs')
+      if rigs.coupled(M) then say('Your trailer is on the hitch.', 4) return end
+      local t = require('cargoEarth/trailerpool').find(S.career, j.haul.pool)
+      if not t then say('Your trailer for this load is gone. Cancel the job.', 6) return end
+      if t.place == 'out' and trailers.poolVid(t.id) then
+        local ok = rigs.act(M, 'hitch', t.id)
+        say(ok and 'Hitching your trailer…' or 'Back up to your trailer first.', 4)
+        return
+      end
+      local ok, msg = rigs.act(M, 'takeOut', t.id, j.haul.bulk and 'bulk' or nil)
+      say(msg, 6)
+      if ok then j.trailerRequested = true saveCareer() end
+      return
+    end
     if not atPickup and S.phase ~= 'toDelivery' and not j.trailerRequested then return end
     local v, tier = freightCarrier()
     if not v or tier ~= 'semi' or (p.speed or 0) > M.STOP_SPEED then
@@ -6335,6 +6446,7 @@ function M.onUpdate(dtReal, dtSim)
   if S.clock >= (S.radioSyncAt or 0) then S.radioSyncAt = S.clock + 0.5 M.radioSync() end -- the UI page went away: the helper plays
   local worldReady = earth.status() == 'ok'
   local activeDt = careerClock.advance(S.career, dtReal, dtSim, worldReady and not S.parts)
+  if worldReady and S.career.trailers then require('cargoEarth/rigs').tick(M, math.max(0, dtSim or dtReal or 0)) end
   S.workTick = (S.workTick or 0) + activeDt
   local pose = activeDt > 0 and earth.pose() or nil
   if S.busDwell then
@@ -6598,6 +6710,7 @@ function M.onExtensionUnloaded()
   S.pauseSaving, S.replacementSaving = nil, nil
   if not S.pendingCareer and S.career.savedAt then saveCareer(true) end
   trailers.remove()
+  trailers.clearPool()   -- your own trailers that are out (the save says where they stand)
 end
 
 return M

@@ -2,7 +2,7 @@
 
 A career layer for **BeamNG.drive on BeamNG.Earth**. Deliver food, haul freight, work company contracts and build a garage at an address you choose.
 
-**Early development · mod 0.12.2 · helper 0.12.2**
+**Early development · mod 0.12.3 · helper 0.12.3**
 
 [Download the mod and helper (latest release)](https://github.com/themazzy/cargo-earth/releases/latest) · [Landing page](website/index.html) · [Payout statistics](docs/research/payout-statistics-0.3.5/README.md)
 
@@ -32,8 +32,11 @@ Pick **Food delivery**, **Freight**, **Taxi** or **Bus** on the phone's offline 
 - **Car:** tow jobs with a tow hitch, or company contracts.
 - **SUV or pickup:** parts runs from parts shops and car plants to repair workshops.
 - **Van:** parcel routes from a depot to 4-7 addresses, emptying the cargo containers stop by stop; van freight.
-- **Box truck:** business shipping between real companies.
-- **Tractor:** trailer freight, fuel tanker runs that resupply real fuel stations, heavy tow jobs.
+- **Box truck:** business shipping between real companies; with a drawbar trailer of your own, the trailer's loads.
+- **Tractor with your own trailer:** the jobs follow the trailer on your hitch (box, reefer, flatbed with BeamNG's own
+  loads, log trailer, container chassis, fuel or food tanker, including runs that resupply real fuel stations), heavy
+  tow jobs. Buy trailers new or used and keep them at home or the headquarters ([own trailers](docs/CAREER_OWN_TRAILERS.md)).
+- **Car, SUV or van with a hitch trailer:** tilt deck loads and home deliveries from stores to real addresses.
 - **Anything with a tow hitch:** tow jobs. A wrecked car (crashed front, rear or side, rolled over, stripped or with
   flat tyres) waits by the road; park your trailer next to it and press **Load** on the phone. It goes to a real auto
   repair shop or your own headquarters. No trailer of your own? Borrow one at the repair shop first, or take your
@@ -73,7 +76,7 @@ Pick **Food delivery**, **Freight**, **Taxi** or **Bus** on the phone's offline 
 - Pay for fuel at real stations: fill up or only to 25 / 50 / 75 % from the phone at the pumps, or call a roadside
   delivery. Cars need servicing (oil, tyres, brakes) or they break down.
 - Found your own firm: set its headquarters at a real yard, build parking bays, a workshop, a fuel tank and a dispatch
-  office, buy trucks and trailers and hire drivers. Drivers have licences (car, truck, articulated), speed, care, a
+  office, buy trucks and hire drivers (they take your parked trailers). Drivers have licences (car, truck, articulated), speed, care, a
   wage and a vehicle they know best.
 - Get paid in the money of the country you drive in; crossing a border exchanges it for free.
 - Speed cameras are temporarily paused: no camera downloads, camera fines or lost stars. The normal road speed-limit
@@ -146,7 +149,7 @@ Options, from a command prompt in the download folder (for example `CargoEarthSe
 | Option | What it does |
 | --- | --- |
 | `-user-folder "D:\BeamNG\user"` | Use this BeamNG user folder when it is not found automatically |
-| `-version 0.12.2` | Install a specific release instead of the latest |
+| `-version 0.12.3` | Install a specific release instead of the latest |
 | `-mod-only`, `-helper-only` | Install only one part |
 | `-skip-python` | Don't install the helper's Python libraries |
 | `-zip <file>`, `-helper <file>` | Use files you already downloaded |
@@ -227,9 +230,9 @@ node tools/payout-stats.cjs
 
 Both installers share the Go program in `installer/`. From that folder, build with `GOOS=windows GOARCH=amd64 go build -o CargoEarthSetup.exe .` or `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o CargoEarthSetup-linux-x86_64 .`. Run installer checks with `go test ./...` and `go vet ./...`.
 
-To publish a release, create a GitHub release with a tag such as `v0.12.2` and attach the mod ZIP and `cargo_earth_helper_*.py`. The Windows and Linux installer workflows build `CargoEarthSetup.exe` and `CargoEarthSetup-linux-x86_64` from the release tag and attach them to that release. Both also support manual runs with a release tag (the tag must contain the installer source). Pull requests touching the installer run checks and upload installer artifacts without publishing release assets.
+To publish a release, create a GitHub release with a tag such as `v0.12.3` and attach the mod ZIP and `cargo_earth_helper_*.py`. The Windows and Linux installer workflows build `CargoEarthSetup.exe` and `CargoEarthSetup-linux-x86_64` from the release tag and attach them to that release. Both also support manual runs with a release tag (the tag must contain the installer source). Pull requests touching the installer run checks and upload installer artifacts without publishing release assets.
 
-`npm test` uses Fengari to check Lua and isolated game adapters; it is not a substitute for in-game driving tests. See [0.12.2 notes](docs/CAREER_0.12.2.md), [0.12.1 notes](docs/CAREER_0.12.1.md), [0.12.0 notes](docs/CAREER_0.12.0.md), [0.11.0 notes](docs/CAREER_0.11.0.md), [0.10.4 notes](docs/CAREER_0.10.4.md), [0.10.3 notes](docs/CAREER_0.10.3.md), [0.10.2 notes](docs/CAREER_0.10.2.md), [0.10.1 notes](docs/CAREER_0.10.1.md), [0.10.0 notes](docs/CAREER_0.10.0.md), [0.9.1 notes](docs/CAREER_0.9.1.md), [0.9.0 notes](docs/CAREER_0.9.0.md), [0.8.7 notes](docs/CAREER_0.8.7.md), [0.8.6 notes](docs/CAREER_0.8.6.md), [0.8.0 notes](docs/CAREER_0.8.0.md), [0.7.0 notes](docs/CAREER_0.7.0.md), [0.6.0 notes](docs/CAREER_0.6.0.md), [0.5.0 notes](docs/CAREER_0.5.0.md), [0.4.0 notes](docs/CAREER_0.4.0.md), [0.3.5 notes](docs/CAREER_0.3.5.md), [code/storage review](docs/reviews/2026-11-11-code-and-storage-review.md) and the [statistics methodology](docs/research/payout-statistics-0.3.5/README.md).
+`npm test` uses Fengari to check Lua and isolated game adapters; it is not a substitute for in-game driving tests. See [0.12.3 notes](docs/CAREER_0.12.3.md), [own trailers](docs/CAREER_OWN_TRAILERS.md), [0.12.2 notes](docs/CAREER_0.12.2.md), [0.12.1 notes](docs/CAREER_0.12.1.md), [0.12.0 notes](docs/CAREER_0.12.0.md), [0.11.0 notes](docs/CAREER_0.11.0.md), [0.10.4 notes](docs/CAREER_0.10.4.md), [0.10.3 notes](docs/CAREER_0.10.3.md), [0.10.2 notes](docs/CAREER_0.10.2.md), [0.10.1 notes](docs/CAREER_0.10.1.md), [0.10.0 notes](docs/CAREER_0.10.0.md), [0.9.1 notes](docs/CAREER_0.9.1.md), [0.9.0 notes](docs/CAREER_0.9.0.md), [0.8.7 notes](docs/CAREER_0.8.7.md), [0.8.6 notes](docs/CAREER_0.8.6.md), [0.8.0 notes](docs/CAREER_0.8.0.md), [0.7.0 notes](docs/CAREER_0.7.0.md), [0.6.0 notes](docs/CAREER_0.6.0.md), [0.5.0 notes](docs/CAREER_0.5.0.md), [0.4.0 notes](docs/CAREER_0.4.0.md), [0.3.5 notes](docs/CAREER_0.3.5.md), [code/storage review](docs/reviews/2026-11-11-code-and-storage-review.md) and the [statistics methodology](docs/research/payout-statistics-0.3.5/README.md).
 
 ## Current limits
 

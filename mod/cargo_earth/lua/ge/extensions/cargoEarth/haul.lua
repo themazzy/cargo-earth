@@ -11,6 +11,13 @@ M.tiers = {
   -- distances bound the settings' range filter; the jobs themselves come from cargoEarth/parcel and cargoEarth/parts.
   car = { name = 'Car', minKm = 2, maxKm = 15, base = 40, rate = 8, speed = 35, slack = 10, kg = 150, parcel = 24 },
   suv = { name = 'SUV or pickup', minKm = 5, maxKm = 40, base = 70, rate = 10, speed = 40, slack = 12, kg = 400, parcel = 48 },
+  -- a trailer of your own behind a car, an SUV, a van or a box truck (tilt decks: hay and planks), 2026-11-27: the board
+  -- is the trailer's. Its pay is measured against a 8 t load, so a 30 ft tilt deck of hay pays about like a food hour.
+  -- a box truck with a drawbar trailer of your own (a pintle hook): the load goes in the trailer, so the reference load
+  -- is the trailer's
+  drawbar = { name = 'Box truck and trailer', minKm = 12, maxKm = 150, base = 250, rate = 22, speed = 50, slack = 20,
+    kg = 9000, parcel = 1000, bulk = 8000 },
+  trailer = { name = 'Car and trailer', minKm = 5, maxKm = 80, base = 150, rate = 14, speed = 45, slack = 15, kg = 8000, parcel = 0 },
 }
 M.SEMI_BULK_L = 12800   -- the dry-bulk trailer's 16 aggregate boxes of 800 L
 M.SMALL = { car = true, suv = true }   -- these tiers take no board of company freight
@@ -19,7 +26,7 @@ M.SMALL = { car = true, suv = true }   -- these tiers take no board of company f
 -- so trucks are the reward for progressing without making cars nearly free.
 -- A loaner runs on the company's fuel card. In your own vehicle you buy the fuel, so the job pays this much
 -- more per road km (about 9, 22 and 32 L/100 km of diesel).
-M.FUEL_ALLOWANCE = { car = 1, suv = 2, van = 3, rigid = 8, semi = 12 }
+M.FUEL_ALLOWANCE = { car = 1, suv = 2, van = 3, rigid = 8, semi = 12, trailer = 4, drawbar = 11 }
 M.VAN_GOAL, M.RIGID_GOAL = 3, 5   -- 2026-11-18 (Jan: the first own truck took far too long): was 5, 10
 M.loaners = {
   van = { model = 'van', key = 'h15_vanster', name = 'H-Series cargo van', label = 'van' },
@@ -36,6 +43,7 @@ M.loaners = {
 local parcel = {
   pallets_general = 9, consumer_goods = 7, electronics = 6, furniture = 7, car_parts = 11,
   glassware = 8, food_dry = 8, beer = 11, bricks = 14,
+  food_chilled = 8,   -- only in an insulated box (cargoEarth/trailerpool CHILLED_ONLY)
 }
 local fluid = { milk = 1.03, fuel = 0.83, chemicals = 1.25 }
 local dryBulk = { gravel = 1.8, sand = 1.6, grain = 0.75, wood_chips = 0.35, fertilizer = 0.9,
@@ -57,11 +65,14 @@ function M.state(career)
 end
 
 function M.allowed(career, tier)
+  if tier == 'trailer' then return true end   -- car trailers from the start
+  if tier == 'drawbar' then tier = 'rigid' end   -- drawbar trailers with the box truck
   local unlocked = M.state(career).unlocked
   return tier == 'van' or M.SMALL[tier] == true or tier == 'rigid' and unlocked ~= 'van' or tier == 'semi' and unlocked == 'semi'
 end
 
 function M.complete(career, tier)
+  if tier == 'drawbar' then tier = 'rigid' end   -- a box truck's haul, whatever it pulls
   if not M.tiers[tier] then return end
   local previous = M.state(career).unlocked
   career.hauls = career.hauls or {}
@@ -122,7 +133,11 @@ function M.carrier(vehicle)
   return kind or M.bodyClass(vehicle.model, vehicle.bodyStyle)
 end
 
-local function material(tier, id)
+local function material(tier, id, rig)
+  local pool = require('cargoEarth/trailerpool')
+  -- a stock load part (coils, logs, planks, a container...): only on a trailer of your own that takes it
+  if rig and pool.carries(rig.entry, 'load', id) then return 'load', 1 end
+  if pool.CHILLED_ONLY[id] and not (rig and pool.carries(rig.entry, 'parcel', id)) then return end
   if parcel[id] then return 'parcel', parcel[id] end
   if tier == 'van' or M.SMALL[tier] then return end
   if fluid[id] then return 'fluid', fluid[id] end
@@ -143,57 +158,163 @@ function M.capacity(rows, kind)
   return total
 end
 
-function M.freight(tier, id, rows)
-  local kind, density = material(tier, id)
+-- rig: the player's own trailer behind a tractor (cargoEarth/trailerpool entry + bulk mode), or nil for the trailer the
+-- company or free play assigns. amount: the load picker's choice (parcel slots or litres), or nil for as much as fits.
+function M.freight(tier, id, rows, rig, amount)
+  local kind, density = material(tier, id, rig)
   if not kind then return end
   local t = M.tiers[tier]
+  if kind == 'load' then
+    -- whole stock loads: the picker's step is one of them (lightest first), its weight is the load part's
+    local opts = require('cargoEarth/trailerpool').loadOptions(rig.entry, id)
+    local kgs, whats = {}, {}
+    for i, o in ipairs(opts) do kgs[i], whats[i] = o.kg, o.what end
+    local most = #opts
+    local n = most
+    if amount then n = math.max(1, math.min(most, math.floor(tonumber(amount) or most))) end
+    return { tier = tier, kind = 'load', amount = n, most = most, space = 0, kgCap = rig.entry.payload or t.kg,
+      kg = kgs[n], density = 1, loadKg = kgs, loadWhat = whats, what = whats[n] }
+  end
   local nominal = kind == 'parcel' and t.parcel or t.bulk
-  -- The assigned dry-bulk trailer has an 800 L aggregate box in each of its 16 box slots (cargoEarth/trailers).
-  local capacity = tier == 'semi' and (kind == 'dryBulk' and M.SEMI_BULK_L or nominal) or M.capacity(rows, kind)
-  local amount = math.min(nominal, capacity, math.floor(t.kg / density))
-  if amount < (kind == 'parcel' and 8 or 100) then return end
-  return { tier = tier, kind = kind, amount = amount, kg = math.floor(amount * density + 0.5), density = density }
+  local kgCap = t.kg
+  -- the space the pay is measured against: the class's (your own trailer can be smaller or bigger than that)
+  local tierSpace = nominal or 0
+  if tier == 'semi' and kind == 'dryBulk' and not rig then tierSpace = math.min(tierSpace, M.SEMI_BULK_L) end
+  local capacity
+  if rig then
+    local pool = require('cargoEarth/trailerpool')
+    if not pool.carries(rig.entry, kind, id, rig.bulk) then return end
+    capacity = pool.capacity(rig.entry, kind, rig.bulk)
+    nominal = capacity
+    kgCap = rig.entry.payload or kgCap
+  else
+    -- The assigned dry-bulk trailer has an 800 L aggregate box in each of its 16 box slots (cargoEarth/trailers).
+    capacity = tier == 'semi' and (kind == 'dryBulk' and M.SEMI_BULK_L or nominal) or M.capacity(rows, kind)
+  end
+  if not nominal then return end
+  local most = math.min(nominal, capacity, math.floor(kgCap / density))
+  if most < (kind == 'parcel' and 8 or 100) then return end
+  local n = most
+  if amount then n = math.max(1, math.min(most, math.floor(tonumber(amount) or most))) end
+  return { tier = tier, kind = kind, amount = n, most = most, space = tierSpace, kgCap = kgCap,
+    kg = math.floor(n * density + 0.5), density = density }
 end
 
-function M.options(tier, source, rows)
+function M.options(tier, source, rows, rig)
   local t, o = M.tiers[tier], {}
   for k, v in pairs(source or {}) do o[k] = v end
   o.requireValidatedSites = tier ~= 'van'
   o.minKm = math.max(0.5, math.min(800, o.minKm or t.minKm))
   o.maxKm = math.max(o.minKm, math.min(800, o.maxKm or t.maxKm))
-  o.allowCargo = function(id) return M.freight(tier, id, rows) ~= nil end
+  o.allowCargo = function(id) return M.freight(tier, id, rows, rig) ~= nil end
   return o
 end
 
--- Load pay (Jan, 2026-11-18): the distance pay x (0.75 + 0.25 x fill). A full load pays the distance pay, a light one
--- down to 75 % of it. Jobs load as much as the vehicle and its tier allow, so a bigger vehicle in the tier earns more.
-M.LOAD_PAY = { 0.75, 0.25 }
+-- Load pay (Jan, 2026-11-27, own trailers): a fixed part for the trip plus a part that follows how full you load,
+-- pay = (base + rate x km x (0.4 + 0.6 x fill)) x the cargo's factor. A full load pays the distance pay, a half load
+-- about 70 % of it. fill = the share of the class's weight limit or of its space, whichever is higher, so light, bulky
+-- cargo still pays for the room it takes; above a full class load (a big trailer of your own) it counts half, up to 1.3.
+M.LOAD_PAY = { 0.4, 0.6 }
 function M.fill(freight)
   local t = freight and M.tiers[freight.tier]
   if not t then return 1 end
-  local space = freight.kind == 'parcel' and t.parcel or t.bulk or 0
-  if freight.tier == 'semi' and freight.kind == 'dryBulk' then space = math.min(space, M.SEMI_BULK_L) end
+  local space = freight.space or (freight.kind == 'parcel' and t.parcel or t.bulk or 0)
+  if not freight.space and freight.tier == 'semi' and freight.kind == 'dryBulk' then space = math.min(space, M.SEMI_BULK_L) end
   local share = math.max((freight.kg or 0) / t.kg, space > 0 and (freight.amount or 0) / space or 0)
-  return math.floor(math.max(0, math.min(1, share)) * 100 + 0.5) / 100
+  if share > 1 then share = 1 + (share - 1) / 2 end   -- a bigger trailer than the class's earns more, at half the rate
+  return math.floor(math.max(0, math.min(1.3, share)) * 100 + 0.5) / 100
 end
 
-function M.prepare(job, tier, rows, idx)
-  local freight = M.freight(tier, job.cargo, rows)
+-- The pay for a load: the distance pay scaled by fill (see above). factor: the cargo's pay factor (and dangerous goods).
+function M.loadPay(tier, km, fill, factor)
+  local t = M.tiers[tier]
+  return math.floor((t.base + t.rate * km * (M.LOAD_PAY[1] + M.LOAD_PAY[2] * fill)) * (factor or 1) / 5 + 0.5) * 5
+end
+
+function M.prepare(job, tier, rows, idx, rig, amount)
+  local freight = M.freight(tier, job.cargo, rows, rig, amount)
   if not freight then return false end
   job.haul, job.kind, job.tonnes = freight, 'cargo', freight.kg / 1000
   local t = M.tiers[tier]
-  local factor = idx.cargo[job.cargo].pay or 1
-  local pay = (t.base + t.rate * job.km) * factor * (job.adr and 1.15 or 1)
-  -- a fuller load pays more: fill = the share of the tier's weight limit or its space, whichever is higher
+  local factor = (idx.cargo[job.cargo].pay or 1) * (job.adr and 1.15 or 1)
   local fill = M.fill(freight)
-  local base = math.floor(pay / 5 + 0.5) * 5
-  job.pay = math.floor(pay * (M.LOAD_PAY[1] + M.LOAD_PAY[2] * fill) / 5 + 0.5) * 5
-  job.loadFill, job.loadBonus = fill, job.pay - base
+  local base = math.floor((t.base + t.rate * job.km) * factor / 5 + 0.5) * 5
+  job.pay = M.loadPay(tier, job.km, fill, factor)
+  job.loadFill, job.loadBonus, job.loadFactor = fill, job.pay - base, factor
   job.minutes = math.floor((job.km + 1.3 * job.pickupKm) / t.speed * 60 + t.slack + 0.5)
   job.trailer = tier == 'semi' and (freight.kind == 'fluid' and 'tanker' or 'box') or nil
-  if tier == 'semi' then
-    freight.trailerName = freight.kind == 'fluid' and 'Tanker' or freight.kind == 'dryBulk' and 'Aggregate box trailer' or 'Box trailer'
+  if rig then job.trailer = rig.entry.family end   -- your own (its name is freight.trailerName)
+  if freight.kind == 'load' then
+    job.cargoName = string.format('%s (%s)', job.cargoName or job.cargo, freight.what)
   end
+  if tier == 'semi' or tier == 'trailer' or tier == 'drawbar' then
+    freight.trailerName = rig and rig.entry.name or (freight.kind == 'fluid' and 'Tanker' or freight.kind == 'dryBulk' and 'Aggregate box trailer' or 'Box trailer')
+  end
+  if rig then freight.pool, freight.bulk, freight.family = rig.id, rig.bulk or nil, rig.entry.family end
+  return true
+end
+
+-- A home delivery (cargoEarth/homedeliv) on your utility or cargo trailer: its goods are the trailer's stock load
+-- number job.pick. False when the trailer cannot take them.
+function M.homeLoad(job, rig)
+  local opts = rig and require('cargoEarth/trailerpool').homeLoads(rig.entry, job.cargo) or {}
+  local o = opts[job.pick]
+  if not o then return false end
+  local kgs, whats = {}, {}
+  for i, x in ipairs(opts) do kgs[i], whats[i] = x.kg, x.what end
+  job.haul = { tier = 'trailer', kind = 'load', amount = job.pick, most = #opts, space = 0, kgCap = rig.entry.payload,
+    kg = o.kg, density = 1, loadKg = kgs, loadWhat = whats, what = o.what, pool = rig.id, family = rig.entry.family,
+    trailerName = rig.entry.name }
+  job.tonnes, job.trailer = o.kg / 1000, rig.entry.family
+  return true
+end
+
+-- The load picker: one step of the amount (a box, a bulk box, 1,000 L) and the steps that fit. nil without a load.
+function M.steps(freight)
+  if not freight then return nil end
+  local unit = require('cargoEarth/trailerpool').unitOf(freight.kind)
+  local most = freight.most or freight.amount
+  local n = math.max(1, math.ceil((freight.amount or 0) / unit - 1e-6))
+  return { unit = unit, n = n, max = math.max(1, math.ceil(most / unit - 1e-6)), kind = freight.kind,
+    what = freight.loadWhat and freight.loadWhat[n] or nil, kg = freight.kg }
+end
+
+-- Change a job's load to n steps: its amount, weight, fill and pay change; what was added on top of the load pay
+-- (fuel allowance, special cargo, resupply, reputation) stays. Returns true when it changed.
+function M.setSteps(job, n)
+  local f = job and job.haul
+  local st = M.steps(f)
+  if not st then return false end
+  n = math.max(1, math.min(st.max, math.floor(tonumber(n) or st.n)))
+  local amount = math.min(f.most or f.amount, n * st.unit)
+  if amount == f.amount then return false end
+  -- the pay as offered is the baseline: every amount is priced from it, so going back and forth never drifts
+  if not job.loadPay0 then
+    job.loadPay0, job.pay0, job.resupply0 = M.loadPay(f.tier, job.km, M.fill(f), job.loadFactor or 1), job.pay, job.resupplyBonus
+  end
+  f.amount, f.kg = amount, math.floor(amount * f.density + 0.5)
+  if f.kind == 'load' and f.loadKg then
+    f.kg = f.loadKg[amount] or f.kg
+    local what = f.loadWhat and f.loadWhat[amount]
+    if what and f.what and job.cargoName then job.cargoName = job.cargoName:gsub('%(' .. f.what:gsub('%p', '%%%0') .. '%)$', '(' .. what .. ')') end
+    f.what = what or f.what
+  end
+  job.tonnes = f.kg / 1000
+  local fill = M.fill(f)
+  local after = M.loadPay(f.tier, job.km, fill, job.loadFactor or 1)
+  local rep = tonumber(job.reputationPay) or 1
+  local change = after - job.loadPay0
+  if job.resupply and job.resupply0 then
+    -- the fuel station's per-litre bonus follows the amount delivered too
+    local resupply = require('cargoEarth/resupply')
+    local extra = math.floor(amount * resupply.PER_LITRE / 5 + 0.5) * 5
+    change = change + extra - job.resupply0
+    job.resupplyBonus = extra
+  end
+  job.pay = math.max(5, job.pay0 + math.floor(change * rep / 5 + 0.5) * 5)
+  local base = math.floor((M.tiers[f.tier].base + M.tiers[f.tier].rate * job.km) * (job.loadFactor or 1) / 5 + 0.5) * 5
+  job.loadFill, job.loadBonus = fill, after - base
+  if job.litres and f.kind == 'fluid' then job.litres = amount end
   return true
 end
 
