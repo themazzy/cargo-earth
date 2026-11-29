@@ -381,11 +381,13 @@ test('a car with the phone: grid hidden and labels set once it is in, checked on
   getObjectByID = function(id) return id == 9 and { getTrigger = function(_, t) return byIdx[t] end } or nil end
   core_vehicle_manager = { getVehicleData = function() return { vdata = { triggers = rows, nodes = {} } } end }
   VehicleTrigger = { enabled = true }
-  live.started(9, nil, { r1 = 'Scroll up' })
+  local place = { centre = { x = 0, y = 0, z = 1 }, yaw = 0 }
+  live.started(9, nil, { r1 = 'Scroll up' }, place)
   assert(live.busy(9))
   local checked = 0
   local realCheck = live.check
-  live.check = function() checked = checked + 1 return 'ok' end
+  local gotPlace
+  live.check = function(...) checked = checked + 1 gotPlace = select(7, ...) return 'ok' end
   live.tick(1, 9, 'pigeon', nil, function() return true end)
   assert(objs.cep_1_1.visibleDistance == nil, 'waits a moment after the screen starts')
   live.tick(1, 9, 'pigeon', nil, function() return true end)
@@ -393,6 +395,7 @@ test('a car with the phone: grid hidden and labels set once it is in, checked on
   assert(checked == 0 and live.busy(9), 'the phone is about to move: no check yet')
   live.tick(0.25, 9, 'pigeon', nil, function() return false end)
   assert(checked == 1 and not live.busy(9), 'checked once')
+  assert(gotPlace == place, 'measured against where this car was built, not a later nudge')
   live.setLabels(9, { l1 = 'Accept the order' })
   assert(live.busy(9))
   live.tick(0.25, 9, 'pigeon')

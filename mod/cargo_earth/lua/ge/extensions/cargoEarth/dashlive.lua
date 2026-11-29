@@ -41,9 +41,12 @@ local function toLocal(f, p) local d = sub(p, f.o) return v3(dot(d, f.u1), dot(d
 local function fromLocal(f, l) return add(f.o, add(add(mul(f.u1, l.x), mul(f.u2, l.y)), mul(f.u3, l.z))) end
 M.frame, M.toLocal, M.fromLocal = frame, toLocal, fromLocal
 
--- fix: the shift the car's boxes were built with (cars of one model loaded before a check keep the older one)
+-- fix: the shift the car's boxes were built with; place: { centre, yaw } of the phone it was built with (cars of
+-- one model loaded before a check or a nudge keep the older ones)
 -- labels: what the buttons did before the car was respawned (the page says it again in a moment)
-function M.started(id, fix, labels) if id then cars[id] = { wait = M.WAIT_S, fix = fix, labels = labels } end end
+function M.started(id, fix, labels, place)
+  if id then cars[id] = { wait = M.WAIT_S, fix = fix, labels = labels, place = place } end
+end
 function M.drop(id) if id then cars[id] = nil end end
 function M.forget() cars, tries = {}, {} end
 -- a car still waiting for its triggers to be set, or the player's car (player: its id) to be checked
@@ -151,13 +154,15 @@ local function readCar(id, veh, vdata, spot, trig)
 end
 
 -- Checks the player's car once its triggers are live. rebuild(model): moves the boxes (core's dash rebuild).
-function M.check(id, veh, vdata, model, rebuild, built)
+function M.check(id, veh, vdata, model, rebuild, built, place)
   local dash = require('cargoEarth/dash')
   local spot = dash.spot(model)
   if not spot then return 'no spot' end
   local trig = M.triggersOf(veh, vdata)
   local nodes, boxes = readCar(id, veh, vdata, spot, trig)
-  local centre, yaw = dash.placement(spot, dash.nudgeOf(model))
+  local centre, yaw
+  if type(place) == 'table' and place.centre and place.yaw then centre, yaw = place.centre, place.yaw
+  else centre, yaw = dash.placement(spot, dash.nudgeOf(model)) end
   local fix = built or dash.fixOf(model)
   local off, spread = M.measure(spot, centre, yaw, nodes, boxes)
   if not off then return 'not measured' end
@@ -195,7 +200,7 @@ function M.tick(dt, player, model, rebuild, moving)
         -- the game moves trigger boxes only while its trigger system runs (aiming in the cabin)
         local live = VehicleTrigger and VehicleTrigger.enabled
         if c.set and not c.checked and id == player and model and live and not (moving and moving()) then
-          local ok, why = pcall(M.check, id, veh, vdata, model, rebuild, c.fix)
+          local ok, why = pcall(M.check, id, veh, vdata, model, rebuild, c.fix, c.place)
           c.checked = true
           if not ok then log('W', 'cargoEarth', 'dash phone boxes: ' .. tostring(why)) end
         end

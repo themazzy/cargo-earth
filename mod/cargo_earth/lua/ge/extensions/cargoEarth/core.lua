@@ -6245,8 +6245,15 @@ function M.dashPhonePart(vehId)
     model = okM and m or nil
   end
   -- the labels the page said before a respawn stay until it says them again
+  -- and where this car's phone was built, so a nudge made in another car of the model is not read as a shift
+  local place
+  local spot = model and dash.spot(model)
+  if spot then
+    local c, y = dash.placement(spot, dash.nudgeOf(model))
+    place = { centre = c, yaw = y }
+  end
   require('cargoEarth/dashlive').started(tonumber(vehId), model and dash.fixOf(model) or nil,
-    M.dashSideLabels[tonumber(vehId) or -1])
+    M.dashSideLabels[tonumber(vehId) or -1], place)
 end
 
 -- The dash phone asks the same few questions over and over (its state twice a second): each is compiled once.
