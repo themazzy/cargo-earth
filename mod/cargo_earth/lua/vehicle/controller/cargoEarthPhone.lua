@@ -35,14 +35,12 @@ local function tap(col, row)
   js(string.format('window.cargoEarthDash && cargoEarthDash.tap(%.4f, %.4f)', (col - 0.5) / cols, (row - 0.5) / rows))
 end
 
--- a press on one of the labelled buttons beside the phone (cargoEarth/dash.lua M.BUTTONS): scrolling happens in the
--- page, everything else in the game
-local GAME_BUTTONS = { online = true, accept = true, decline = true, gps = true }
+-- a press on one of the buttons beside the phone (cargoEarth/dash.lua M.BUTTONS: l1-l3 left, r1-r3 right, top first).
+-- What it does depends on the screen the phone shows, so the page decides (cargoEarthDash.side).
+local SLOTS = { l1 = true, l2 = true, l3 = true, r1 = true, r2 = true, r3 = true }
 local function button(name)
-  if name == 'up' or name == 'down' then
-    js(string.format('window.cargoEarthDash && cargoEarthDash.scroll(%d)', name == 'up' and -1 or 1))
-  elseif GAME_BUTTONS[name] then
-    obj:queueGameEngineLua(string.format('if cargoEarth_core and cargoEarth_core.dashButton then cargoEarth_core.dashButton(%q) end', name))
+  if SLOTS[name] then
+    js(string.format('window.cargoEarthDash && cargoEarthDash.side && cargoEarthDash.side(%q)', name))
   end
 end
 

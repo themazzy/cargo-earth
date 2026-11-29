@@ -1,0 +1,114 @@
+{
+ "cargoEarth_online": {
+  "cat": "gameplay",
+  "order": 101,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('online') end",
+  "title": "Cargo Earth: Go online / offline",
+  "desc": "Starts or stops taking jobs, like the button on the Work page. Optional: the phone has the same button."
+ },
+ "cargoEarth_accept": {
+  "cat": "gameplay",
+  "order": 102,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('accept') end",
+  "title": "Cargo Earth: Accept the order",
+  "desc": "Takes the order that is ringing. Optional: the phone has the same button."
+ },
+ "cargoEarth_decline": {
+  "cat": "gameplay",
+  "order": 103,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('decline') end",
+  "title": "Cargo Earth: Decline the order",
+  "desc": "Turns down the order that is ringing. Optional: the phone has the same button."
+ },
+ "cargoEarth_gps": {
+  "cat": "gameplay",
+  "order": 104,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('gps') end",
+  "title": "Cargo Earth: Route to the next stop",
+  "desc": "Sets the GPS to the job's next stop. Optional: the phone has the same button."
+ },
+ "cargoEarth_tab": {
+  "cat": "gameplay",
+  "order": 105,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('tab') end",
+  "title": "Cargo Earth: Next phone page",
+  "desc": "Work, Map, Radio, then Work again. Optional: the phone has the same button."
+ },
+ "cargoEarth_radio": {
+  "cat": "gameplay",
+  "order": 106,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('radio') end",
+  "title": "Cargo Earth: Radio on / off",
+  "desc": "Plays the last station, or stops the radio. Optional: the phone has the same button."
+ },
+ "cargoEarth_menu": {
+  "cat": "gameplay",
+  "order": 107,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('menu') end",
+  "title": "Cargo Earth: Open / close the Menu",
+  "desc": "Garage, Home, Companies, Progress, Finances, Firm and Settings. Optional: the phone has the same button."
+ },
+ "cargoEarth_fold": {
+  "cat": "gameplay",
+  "order": 108,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('fold') end",
+  "title": "Cargo Earth: Show / fold the phone",
+  "desc": "Folds the floating phone to a small bar, or opens it again. Optional: the phone has the same button."
+ },
+ "cargoEarth_side_l1": {
+  "cat": "gameplay",
+  "order": 109,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('l1') end",
+  "title": "Cargo Earth: phone button, left top",
+  "desc": "Does what the dash phone shows beside this button (it changes with the page: Accept on an order, Play on Radio, zoom on Map). Without a dash phone it works the floating phone."
+ },
+ "cargoEarth_side_l2": {
+  "cat": "gameplay",
+  "order": 110,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('l2') end",
+  "title": "Cargo Earth: phone button, left middle",
+  "desc": "Does what the dash phone shows beside this button (it changes with the page: Accept on an order, Play on Radio, zoom on Map). Without a dash phone it works the floating phone."
+ },
+ "cargoEarth_side_l3": {
+  "cat": "gameplay",
+  "order": 111,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('l3') end",
+  "title": "Cargo Earth: phone button, left bottom",
+  "desc": "Does what the dash phone shows beside this button (it changes with the page: Accept on an order, Play on Radio, zoom on Map). Without a dash phone it works the floating phone."
+ },
+ "cargoEarth_side_r1": {
+  "cat": "gameplay",
+  "order": 112,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('r1') end",
+  "title": "Cargo Earth: phone button, right top",
+  "desc": "Does what the dash phone shows beside this button (it changes with the page: Accept on an order, Play on Radio, zoom on Map). Without a dash phone it works the floating phone."
+ },
+ "cargoEarth_side_r2": {
+  "cat": "gameplay",
+  "order": 113,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('r2') end",
+  "title": "Cargo Earth: phone button, right middle",
+  "desc": "Does what the dash phone shows beside this button (it changes with the page: Accept on an order, Play on Radio, zoom on Map). Without a dash phone it works the floating phone."
+ },
+ "cargoEarth_side_r3": {
+  "cat": "gameplay",
+  "order": 114,
+  "ctx": "tlua",
+  "onDown": "if cargoEarth_core and cargoEarth_core.hotkey then cargoEarth_core.hotkey('r3') end",
+  "title": "Cargo Earth: phone button, right bottom",
+  "desc": "Does what the dash phone shows beside this button (it changes with the page: Accept on an order, Play on Radio, zoom on Map). Without a dash phone it works the floating phone."
+ }
+}

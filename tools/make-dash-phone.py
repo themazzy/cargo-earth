@@ -28,9 +28,10 @@ def suffix(yaw): return '_y%s%d' % ('m' if yaw < 0 else 'p', abs(yaw))
 def action(col, row): return 'cargoEarthTap_%d_%d' % (col, row)
 
 
-# the labelled buttons beside the phone: keep the same as M.BUTTONS in dash.lua
-BUTTONS = [('online', 'Go online / offline'), ('accept', 'Accept the order'), ('decline', 'Decline the order'),
-           ('up', 'Scroll up'), ('down', 'Scroll down'), ('gps', 'Route to the next stop')]
+# the buttons beside the phone: keep the same as M.BUTTONS in dash.lua. What each does changes with the phone's screen
+# (the game shows that when you point at one); these titles are only the fallback.
+BUTTONS = [('l1', 'Phone button, left top'), ('l2', 'Phone button, left middle'), ('l3', 'Phone button, left bottom'),
+           ('r1', 'Phone button, right top'), ('r2', 'Phone button, right middle'), ('r3', 'Phone button, right bottom')]
 
 
 # screen brightness: the game's own screens use 500 nits; a phone is a bit brighter so it reads in daylight

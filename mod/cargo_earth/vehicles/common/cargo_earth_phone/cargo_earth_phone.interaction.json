@@ -433,41 +433,41 @@
    "cat": "vehicle_specific",
    "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(6, 12)"
   },
-  "cargoEarthButton_online": {
-   "title": "Go online / offline",
+  "cargoEarthButton_l1": {
+   "title": "Phone button, left top",
    "ctx": "vlua",
    "cat": "vehicle_specific",
-   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"online\")"
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"l1\")"
   },
-  "cargoEarthButton_accept": {
-   "title": "Accept the order",
+  "cargoEarthButton_l2": {
+   "title": "Phone button, left middle",
    "ctx": "vlua",
    "cat": "vehicle_specific",
-   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"accept\")"
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"l2\")"
   },
-  "cargoEarthButton_decline": {
-   "title": "Decline the order",
+  "cargoEarthButton_l3": {
+   "title": "Phone button, left bottom",
    "ctx": "vlua",
    "cat": "vehicle_specific",
-   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"decline\")"
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"l3\")"
   },
-  "cargoEarthButton_up": {
-   "title": "Scroll up",
+  "cargoEarthButton_r1": {
+   "title": "Phone button, right top",
    "ctx": "vlua",
    "cat": "vehicle_specific",
-   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"up\")"
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"r1\")"
   },
-  "cargoEarthButton_down": {
-   "title": "Scroll down",
+  "cargoEarthButton_r2": {
+   "title": "Phone button, right middle",
    "ctx": "vlua",
    "cat": "vehicle_specific",
-   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"down\")"
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"r2\")"
   },
-  "cargoEarthButton_gps": {
-   "title": "Route to the next stop",
+  "cargoEarthButton_r3": {
+   "title": "Phone button, right bottom",
    "ctx": "vlua",
    "cat": "vehicle_specific",
-   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"gps\")"
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").button(\"r3\")"
   }
  }
 }

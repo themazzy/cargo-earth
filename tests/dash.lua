@@ -132,15 +132,23 @@ test('the part covers the screen with a 6 x 12 click grid and moves with the nud
   local size = first[6]
   assert(size.x > 0 and size.y > 0 and size.z > 0)
   assert(part.triggerEventLinks2[2][3] == 'cargoEarthTap_1_1')
-  -- the labelled buttons stand beside the screen, left and right of it, and run their own actions
+  -- the grid lies just behind the screen glass, inside the case, thin and clear, the whole cell with no gaps
+  local face = { x = -math.sin(math.rad(yaw)), y = math.cos(math.rad(yaw)), z = 0 } -- the screen faces the driver
+  local depth = dash.vec.dot(dash.vec.sub(a, centre), face)
+  assert(depth < 0 and depth - size.y / 2 > -0.0125 and depth + size.y / 2 < -0.0004, 'behind the screen: ' .. depth)
+  assert(near(size.x, dash.SCREEN_W / dash.COLS, 1e-9) and near(size.z, dash.SCREEN_H / dash.ROWS, 1e-9) and size.y <= 0.004)
+  assert(first[11].color[4] == 0, 'clear')
+  -- the six buttons stand beside the screen, left and right of it; the phone page decides what they do
   local accept, up
   for i = n - #dash.BUTTONS + 1, n do
     local row = part.triggers2[i]
-    if row[1] == 'ceb_accept' then accept = row end
-    if row[1] == 'ceb_up' then up = row end
+    if row[1] == 'ceb_l1' then accept = row end
+    if row[1] == 'ceb_r1' then up = row end
     assert(type(row[11].label) == 'string' and row[11].label ~= '')
   end
   assert(accept and up and part.triggerEventLinks2[n][3] == dash.buttonAction(dash.BUTTONS[#dash.BUTTONS].id))
+  assert(part.triggerEventLinks2[n][3] == 'cargoEarthButton_r3' and dash.isButton('l1') and not dash.isButton('up'))
+  assert(accept[6].y == dash.DEPTH, 'the buttons keep their depth')
   local pa, pu = accept[11].baseTranslationGlobal, up[11].baseTranslationGlobal
   local function side(p) return dash.vec.dot(dash.vec.sub(p, centre), { x = math.cos(math.rad(yaw)), y = math.sin(math.rad(yaw)), z = 0 }) end
   assert(side(pa) > dash.SCREEN_W / 2 and side(pu) < -dash.SCREEN_W / 2, 'left and right of the screen')
@@ -173,7 +181,7 @@ test('the click boxes lie flat on the turned phone, as the game turns a box trig
   local part = dash.buildPart(spot)
   local row = part.triggers2[2]
   assert(row[7].x == dash.boxTurn(spot, select(2, dash.placement(spot))).x, 'the grid rows carry the turn')
-  assert(near(row[6].x, dash.SCREEN_W / dash.COLS * 0.98) and near(row[6].y, dash.DEPTH), 'boxes the size of a cell')
+  assert(near(row[6].x, dash.SCREEN_W / dash.COLS) and near(row[6].y, dash.GRID_DEPTH), 'boxes the size of a cell')
 end)
 
 test('Settings: the switch, the measured spots and the nudges are kept, per car model', function()
