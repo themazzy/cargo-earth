@@ -2,8 +2,8 @@
 // a car's screen page has no bngApi, only beamng.sendEngineLua (one way). So this file stands in for bngApi: each
 // question goes to cargoEarth_core.dashCall with a number, and the answer comes back as cargoEarthDash.reply(number,
 // value) through the car (controller cargoEarthPhone). Presses on the screen come in as cargoEarthDash.tap(u, v):
-// u, v from 0 to 1 across and down the screen; the element there is clicked. The scroll buttons beside the phone come in
-// as scroll(dir); the page sees the other buttons' effect at its next look (twice a second).
+// u, v from 0 to 1 across and down the screen; the element there is clicked. The buttons beside the phone come in as
+// side(slot), which the phone app runs for the screen it shows (often a scroll(dir)).
 (function () {
   'use strict'
   var params = new URLSearchParams(window.location.search)
@@ -85,6 +85,12 @@
     var el = scroller()
     if (el) el.scrollTop += dir * Math.round(el.clientHeight * 0.7)
   }
+  // A press on a button beside the phone (slot l1-l3 / r1-r3). What it does depends on the screen shown, so the phone
+  // app answers it (it sets onSide when it starts).
+  function side(slot) {
+    var d = window.cargoEarthDash
+    if (d && typeof d.onSide === 'function') d.onSide(slot)
+  }
   window.bngApi = { engineLua: engineLua, serializeToLua: toLua }
-  window.cargoEarthDash = { tap: tap, reply: reply, page: true, scroller: scroller, scroll: scroll }
+  window.cargoEarthDash = { tap: tap, reply: reply, page: true, scroller: scroller, scroll: scroll, side: side, onSide: null }
 }())

@@ -14,8 +14,26 @@ The car reloads once, 1.5 s after the last press. **Move it with a small pad** c
 buttons in a small pad in the corner, so the phone stays in sight; **Done** brings the window back. **Back to where it
 started** drops the nudges; **Measure this car again** measures the car again.
 
-Beside the phone are six labelled buttons: on the left **Go online / offline**, **Accept the order** and **Decline
-the order**; on the right **Scroll up**, **Scroll down** and **Route to the next stop**.
+Beside the phone are six buttons, three on each side. What they do changes with the screen the phone shows, and the
+phone marks each one with a small tab at its edge (point at a button and the game names it too):
+
+| Screen | Left top | Left middle | Left bottom | Right top | Right middle | Right bottom |
+|---|---|---|---|---|---|---|
+| Work: offline / looking | Go online / Go offline | | | Scroll up | Scroll down | |
+| Work: order ringing | Accept the order | Decline the order | | Scroll up | Scroll down | |
+| Work: on a job | Route to the next stop | | | Scroll up | Scroll down | |
+| Work: delivered / failed | Done | | | | | |
+| Radio | Play / Stop | Previous station | Next station | Scroll up | Scroll down | |
+| Map | Zoom in | Zoom out | Whole route / follow the car | Route home | Route to fuel | Clear the route |
+| Menu open | Close the menu | | | Scroll up | Scroll down | |
+
+Scroll buttons show only when something on the screen can scroll; a button with nothing to do has no tab.
+
+**Keys (optional):** Options › Controls › Gameplay lists the "Cargo Earth" actions, with no key set by default
+(`lua/ge/extensions/core/input/actions/cargoEarth.json`, run by `cargoEarth_core.hotkey`): go online / offline, accept,
+decline, route to the next stop, next phone page (Work › Map › Radio), radio on / off, open / close the Menu, fold the
+floating phone, and the six phone buttons. The six go to the dash phone when the car has one running, else to the
+floating phone. Everything they do is also a button on the phone.
 
 The older floating VR screen (a Skia billboard in front of the driver) is removed: a billboard always turns toward the
 camera and was placed from the seat node, so it turned with your head, shook with g-forces and flickered, and its
@@ -45,7 +63,9 @@ runtime trigger boxes never ended up in the right place (beamng.log showed their
 * **Calls:** the page has no `bngApi`; `dash.js` stands in for it and sends each call through
   `beamng.sendEngineLua` to `cargoEarth_core.dashCall`, which only runs the phone app's own call shapes
   (`dashAllowed`) and sends the answer back to the page through the car.
-* **Pressing:** 72 nearly clear cockpit trigger boxes (6 × 12 grid) lie 4 mm in front of the screen, in the same
+* **Pressing:** 72 clear cockpit trigger boxes (6 × 12 grid, 3 mm thin) lie just behind the screen glass, inside the
+  case, so the screen hides them (earlier they were 12 mm cubes standing in front of the screen and blocked the
+  view). The game's trigger ray only looks at triggers, so it finds them through the screen. They are in the same
   jbeam `triggers2` / `triggerEventLinks2` format as the stock hazard and sun visor buttons. Point the VR controller
   (or the mouse) at a spot and pull the trigger: the cell's input action asks the page to click whatever is
   under the middle of that cell. The rows use the stock `triggers2` header (`dash.TRIGGER_HEADER`): the game keeps
@@ -55,9 +75,11 @@ runtime trigger boxes never ended up in the right place (beamng.log showed their
   `lua/ge/extensions/core/vehicle/triggerLabelPlacement.lua`). `dash.boxAxes` repeats that math and `dash.boxTurn`
   searches the `baseRotation` that lays every box flat on the turned phone, so the boxes are exactly cell-sized.
   (Before 0.8.8 the boxes were sized for the node frame and came out skewed and too big.)
-* **Buttons beside the phone:** six more triggers (`dash.BUTTONS`), each with a label and its own input action
-  (`cargoEarthButton_<id>`); the controller scrolls the page itself and sends the rest to
-  `cargoEarth_core.dashButton`.
+* **Buttons beside the phone:** six more triggers (`dash.BUTTONS`, ids `l1`-`l3`, `r1`-`r3`), each with its own input
+  action (`cargoEarthButton_<id>`). The controller hands a press to the page (`cargoEarthDash.side`), where the phone
+  app's `sideButtons()` decides what it does on the screen shown. The page tells the game the current names
+  (`cargoEarth_core.dashSides`), and the game's `onVehicleTriggerActionLabel` hook shows them when you point at a
+  button.
 
 Regenerate the meshes, materials and the click grid's input actions with `python3 tools/make-dash-phone.py` (it uses
 `tools/make-phone-mesh.py`). beamng.log shows `dash phone: <model> measured, phone at ...` when a car is measured, and

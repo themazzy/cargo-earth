@@ -36,7 +36,8 @@ for (const tag of directive.template.matchAll(/<(\/?)([a-z][\w-]*)(?:\s+(?:"[^"]
 }
 assert.deepEqual(stack, [])
 require('./phone-layout.cjs')(directive)
-const scope = {$evalAsync: fn => { digests++; fn() }, $watch: (name, fn) => { watches[name] = fn }, $on: (name, fn) => { if (name === '$destroy') destroy.push(fn) }}
+const ons = {}
+const scope = {$evalAsync: fn => { digests++; fn() }, $watch: (name, fn) => { watches[name] = fn }, $on: (name, fn) => { if (name === '$destroy') destroy.push(fn); else ons[name] = fn }}
 directive.link(scope)
 assert(scope.busStatus({state: 'loading', progress: {queued: 2, loading: 2}}).includes('queued'))
 assert(scope.busStatus({state: 'failed'}).includes('error below'))
@@ -778,4 +779,60 @@ console.log('Phone: navigation, active-work shortcuts, template, Unicode, folded
   assert.deepEqual(b('not a colour', ''), {})
   assert(directive.template.includes('ng-style="badge(l.colour, l.textColour)"'))
   assert(!/cep-busref" ng-style="[^"]*\{background/.test(directive.template), 'no badge sets only its background')
+}
+// the six buttons beside the dash phone (and their keys) do what fits the screen shown
+{
+  const saved = {s: scope.s, tab: scope.tab, panel: scope.panel, min: scope.min, ready: scope.ready}
+  const slots = () => Object.keys(scope.sideButtons()).sort().join(' ')
+  const label = slot => (scope.sideButtons()[slot] || {}).label
+  scope.ready = true; scope.min = false; scope.panel = null; scope.tab = 'orders'
+  scope.s = {screen: 'incoming', incoming: {}}
+  assert.equal(slots(), 'l1 l2')
+  assert.equal(label('l1'), 'Accept the order')
+  const before = commands.length
+  assert(scope.side('l1'))
+  assert(commands.slice(before).some(c => c.includes('phoneAction') && c.includes('accept')), 'accepts')
+  scope.side('l2')
+  assert(commands.at(-1).includes('decline') || commands.slice(before).some(c => c.includes('decline')), 'declines')
+  assert(!scope.side('r3'), 'nothing on that one here')
+  scope.s = {screen: 'offline'}
+  assert.equal(label('l1'), 'Go online')
+  scope.s = {screen: 'waiting', online: true}
+  assert.equal(label('l1'), 'Go offline')
+  scope.s = {screen: 'active', active: {}}
+  assert.equal(label('l1'), 'Route to the next stop')
+  scope.s = {screen: 'done', done: {}}
+  assert.equal(label('l1'), 'Done')
+  scope.tab = 'radio'
+  scope.radio.station = {id: 'x', name: 'X'}; scope.radio.status = 'idle'
+  assert.equal(label('l1'), 'Play the radio')
+  assert.equal(label('l3'), 'Next station')
+  scope.radio.status = 'playing'
+  assert.equal(label('l1'), 'Stop the radio')
+  scope.tab = 'map'
+  scope.lm.zoom = 1; scope.lm.go = {home: true}
+  assert.equal(slots(), 'l1 l2 l3 r1 r2 r3')
+  scope.lm.zoom = 0; scope.lm.go = null
+  assert.equal(slots(), 'l2 l3', 'zoomed in all the way, and no routes known')
+  scope.side('l2')
+  assert.equal(scope.lm.zoom, 1, 'zoomed out')
+  scope.panel = 'garage'
+  assert.equal(label('l1'), 'Close the menu')
+  scope.side('l1')
+  assert.equal(scope.panel, null)
+  scope.min = true
+  assert.equal(slots(), '', 'folded: nothing')
+  scope.min = false
+  // a key bound in Controls reaches the floating phone once, however many phone apps listen
+  scope.tab = 'orders'; scope.s = {screen: 'incoming', incoming: {}}
+  const d = {slot: 'l1'}, n = commands.length
+  ons.CargoEarthSide(null, d); ons.CargoEarthSide(null, d)
+  assert.equal(commands.slice(n).filter(c => c.includes('accept')).length, 1, 'one press, one accept')
+  ons.CargoEarthSide(null, {slot: 'os.exit'})
+  ons.CargoEarthHotkey(null, {name: 'fold'})
+  assert(scope.min, 'the fold key folds the floating phone')
+  scope.fold(false)
+  // the marks sit on the dash phone's edge, at the buttons' heights
+  assert(directive.template.includes('class="cep-side" ng-if="dash" ng-repeat="b in sides track by b.slot"'))
+  Object.assign(scope, saved)
 }

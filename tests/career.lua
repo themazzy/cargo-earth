@@ -4738,19 +4738,64 @@ test('the phone\'s offline screen switches between food delivery and freight', f
   assert(s.mode == 'courier')
 end)
 
-test('the buttons beside the dash phone switch online and offline, and pass the rest to the phone', function()
+test('keys for the phone: online and offline, the rest to the phone, the six buttons to whichever phone is there', function()
   local core, s = fresh()
   assert(not s.phone.online)
-  core.dashButton('online')
-  assert(s.phone.online, 'online')
-  core.dashButton('online')
+  assert(core.hotkey('online') and s.phone.online, 'online')
+  core.hotkey('online')
   assert(not s.phone.online, 'and offline again')
   local asked = {}
   local real = core.phoneAction
   core.phoneAction = function(a) asked[#asked + 1] = a end
-  core.dashButton('accept') core.dashButton('decline') core.dashButton('gps') core.dashButton('os.exit')
+  core.hotkey('accept') core.hotkey('decline') core.hotkey('gps')
+  assert(not core.hotkey('os.exit') and not core.hotkey(nil))
   core.phoneAction = real
   assert(#asked == 3 and asked[1] == 'accept' and asked[2] == 'decline' and asked[3] == 'gps')
+  core.phoneTab('orders')
+  core.hotkey('tab') assert(core.phoneTab() == 'map')
+  core.hotkey('tab') assert(core.phoneTab() == 'radio')
+  core.hotkey('tab') assert(core.phoneTab() == 'orders', 'round to Work')
+  -- a side button: the dash phone when the car has one running, else the floating phone
+  local sent, queued = {}, nil
+  local oldBe, oldGet, oldHooks = be, getObjectByID, guihooks
+  guihooks = { trigger = function(name, data) sent[#sent + 1] = { name, data } end }
+  be = { getPlayerVehicleID = function() return 7 end }
+  getObjectByID = function(id) return id == 7 and { queueLuaCommand = function(_, cmd) queued = cmd end } or nil end
+  local dash = require('cargoEarth/dash')
+  assert(core.hotkey('l2') and sent[1][1] == 'CargoEarthSide' and sent[1][2].slot == 'l2' and not queued)
+  dash.partCar(7)
+  assert(core.hotkey('r1') and #sent == 1 and queued:find('button%("r1"%)'), 'to the dash phone')
+  assert(not core.hotkey('r4'))
+  core.hotkey('fold')
+  assert(sent[2][1] == 'CargoEarthHotkey' and sent[2][2].name == 'fold')
+  dash.dropCar(7)
+  be, getObjectByID, guihooks = oldBe, oldGet, oldHooks
+end)
+
+test('pointing at a button beside the dash phone shows what it does on the screen shown now', function()
+  local core = fresh()
+  local oldGet, oldEncode = getObjectByID, jsonEncode
+  getObjectByID = function(id) return id == 5 and { queueLuaCommand = function() end } or nil end
+  jsonEncode = function() return 'null' end
+  cargoEarth_core = core
+  core.dashCall(5, 1, 'cargoEarth_core and cargoEarth_core.dashSides({l1 = "Accept the order", r9 = "x", l2 = 4}) and nil')
+  getObjectByID, jsonEncode, cargoEarth_core = oldGet, oldEncode, nil
+  assert(core.dashCaller == nil, 'only during the call')
+  local d = { actionName = 'cargoEarthButton_l1', vehicleId = 5, title = 'Phone button, left top' }
+  core.onVehicleTriggerActionLabel(d)
+  assert(d.title == 'Accept the order')
+  d = { actionName = 'cargoEarthButton_l2', vehicleId = 5, title = 'Phone button' }
+  core.onVehicleTriggerActionLabel(d)
+  assert(d.title == 'Nothing here' and d.color, 'nothing on this screen')
+  d = { actionName = 'cargoEarthButton_l1', vehicleId = 6, title = 'Phone button' }
+  core.onVehicleTriggerActionLabel(d)
+  assert(d.title == 'Phone button', 'another car: as it was')
+  d = { actionName = 'horn', vehicleId = 5, title = 'Horn' }
+  core.onVehicleTriggerActionLabel(d)
+  assert(d.title == 'Horn', 'other triggers untouched')
+  assert(not core.dashSides({ l1 = 'x' }), 'only from a car\'s phone')
+  core.onVehicleDestroyed(5)
+  assert(core.dashSideLabels[5] == nil)
 end)
 
 test('one radio for both phones: the UI page plays it while it checks in, else the helper', function()
@@ -5762,12 +5807,12 @@ test('used-car market: every vehicle kind has eight listings at cheap, middle an
   assert(#g.market.list == 40 and not garage.findListing(g, listing.id), 'buying refills the freed slot immediately')
   -- an older save's market keeps its listings and learns their kinds
   local old = { market = { v = 3, t = 5, seq = 1, nextAt = 100,
-    list = { { id = 1, model = 'van', key = 'van2', name = 'van 2', km = 0, condition = 1, price = 10, listedAt = 0, gone = 90 } } } }
+    list = { { id = 1, model = 'van', key = 'van2', name = 'van 2', km = 0, condition = 1, price = 1000, listedAt = 0, gone = 90 } } } }
   garage.marketTick(G, old, 0, rnd)
   assert(old.market.v == garage.MARKET_V and old.market.list[1].id == 1 and old.market.list[1].kind == 'van')
-  assert(old.market.list[1].price == 5, 'an older listing of a work vehicle is repriced once')
+  assert(old.market.list[1].price == 375, 'an older listing of a work vehicle is repriced once')
   garage.marketTick(G, old, 0, rnd)
-  assert(old.market.list[1].price == 5, 'and only once')
+  assert(old.market.list[1].price == 375, 'and only once')
   -- work vehicles cost a share of their value-based price; a new tractor for the firm too
   assert(garage.kindFactor('car') == 1 and garage.kindFactor('suv') == 1 and garage.kindFactor('van') == 0.375)
   assert(garage.kindFactor('rigid') == 0.26 and garage.kindFactor('semi') == 0.26)
@@ -6387,6 +6432,36 @@ test('own trailers part 2: a second fill-up is measured on the booked route (Cod
   fillup.add(job, first[1])
   local second = fillup.offers(job, { north, south }, haul.tiers.semi, 1.3)
   assert(#second == 0, 'both together go over the detour limit')
+end)
+
+test('a car for sale never costs 0 (a cheap worn listing, a mod with a placeholder value)', function()
+  local garage = require('cargoEarth/garage')
+  local configs = {
+    { model = 'covet', key = 'covet1', name = 'Covet', value = 9000, type = 'Car', bodyStyle = 'Hatchback' },
+    { model = 'modcar', key = 'mod1', name = 'Mod car', value = 1, type = 'Car', bodyStyle = 'Sedan' },
+    { model = 'modcar', key = 'mod2', name = 'Mod car 2', value = 120, type = 'Car', bodyStyle = 'Sedan' },
+    { model = 'us_semi', key = 'semi1', name = 'Tractor', value = 400, type = 'Truck', bodyStyle = 'Semi Truck' },
+  }
+  local G = { configs = function() return configs end, spawn = function() end }
+  -- the worst luck every time: most km, worst condition, lowest price share
+  local rnd = function() return 0.999 end
+  local g = {}
+  for _ = 1, 5 do garage.marketTick(G, g, 40, rnd) end
+  assert(#g.market.list > 0)
+  for _, l in ipairs(g.market.list) do
+    assert(l.price >= garage.MIN_CAR_PRICE, l.name .. ' costs ' .. l.price)
+    assert(l.key ~= 'mod1', 'a placeholder value is not for sale')
+  end
+  for _, o in ipairs(garage.dealer(G)) do
+    assert(o.price >= garage.MIN_CAR_PRICE and o.key ~= 'mod1', o.name .. ' costs ' .. o.price)
+  end
+  assert(garage.newPrice(G, 'modcar', 'mod1') == nil and garage.newPrice(G, 'modcar', 'mod2') == garage.MIN_CAR_PRICE)
+  -- a listing saved at 0 costs the minimum
+  g.market.list[1].price = 0
+  garage.marketTick(G, g, 0, rnd)
+  assert(g.market.list[1].price == garage.MIN_CAR_PRICE)
+  -- no stock car: the starter is not the placeholder
+  assert(garage.starter(G, 'nosuchmodel').key == 'mod2')
 end)
 
 test('own trailers part 3: drawbar trailers behind a box truck, drivers paid by trailer', function()
