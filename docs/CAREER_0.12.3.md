@@ -1,11 +1,11 @@
-# Cargo Earth 0.13.0
+# Cargo Earth 0.12.3
 
-Own trailers for freight, trailers behind cars, vans and box trucks, and fixes for loading a save (burst tyres,
+Hotfix release with own trailers for freight, trailers behind cars, vans and box trucks, and fixes for loading a save (burst tyres,
 damage put back on ground that was still loading) and for a drop-off that would not count.
 
 **Update the mod.** The helper only changes its version number, so 0.12.x helpers keep working; the installer updates
 both anyway. Run `CargoEarthSetup.exe` (Windows) or `CargoEarthSetup-linux-x86_64` (Linux) and choose 1, or replace
-the mod with `cargo_earth_career_0.13.0.zip`. Close BeamNG first. Keep only one Cargo Earth ZIP installed. Saves are
+the mod with `cargo_earth_career_0.12.3.zip`. Close BeamNG first. Keep only one Cargo Earth ZIP installed. Saves are
 kept; trailers the firm owned move to your trailers at the headquarters. Requires BeamNG.Earth 1.9.0-beta or newer.
 
 **Not tested in game yet.** These changes passed the automated tests; please report what misbehaves. Details of the
