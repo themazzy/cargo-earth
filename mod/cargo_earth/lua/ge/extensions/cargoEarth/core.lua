@@ -6425,7 +6425,7 @@ end
 -- every frame, even before a career is loaded: a new car gets the phone a moment after it appears
 local function dashTick(dt)
   dashClock = dashClock + (dt or 0)
-  if require('cargoEarth/dashlive').busy() then
+  if require('cargoEarth/dashlive').busy(be and be.getPlayerVehicleID and be:getPlayerVehicleID(0)) then
     local pv = M.G.vehicle and M.G.vehicle()
     -- the boxes found off the screen: moved with one rebuild of the car, like a nudge
     require('cargoEarth/dashlive').tick(dt, pv and pv.id, pv and pv.model, function() dashMoveSoon() end)

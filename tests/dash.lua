@@ -340,7 +340,7 @@ test('the boxes found off the screen in the car are measured and moved onto it, 
   for _, cr in ipairs({ { 1, 1 }, { dash.COLS, 1 }, { 1, dash.ROWS }, { dash.COLS, dash.ROWS } }) do
     boxes['cep_' .. cr[1] .. '_' .. cr[2]] = world(v.add(dash.cellCentre(centre, yaw, cr[1], cr[2]), shift))
   end
-  local off, spread = live.measure(spot, centre, yaw, { x = 0, y = 0, z = 0 }, nodes, boxes)
+  local off, spread = live.measure(spot, centre, yaw, nodes, boxes)
   assert(off and near(off.x, 0.02, 1e-6) and near(off.y, 0, 1e-6) and near(off.z, 0, 1e-6) and spread < 1e-6)
   -- kept for the model; the next part moves the boxes and buttons back, not the phone
   dash.setFix('pigeon', v.sub({ x = 0, y = 0, z = 0 }, off))
@@ -349,6 +349,13 @@ test('the boxes found off the screen in the car are measured and moved onto it, 
   assert(near(part.triggers2[2][11].baseTranslationGlobal.x, plain.triggers2[2][11].baseTranslationGlobal.x - 0.02, 1e-4))
   assert(near(part.triggers2[#part.triggers2][11].baseTranslationGlobal.x, plain.triggers2[#plain.triggers2][11].baseTranslationGlobal.x - 0.02, 1e-4))
   assert(part.flexbodies[2][4].pos.x == plain.flexbodies[2][4].pos.x, 'the phone stays')
+  -- rebuilt with the fix, the game's 2 cm shift puts the boxes back on the screen: nothing left to fix
+  for name, _ in pairs(boxes) do
+    local cc, rr = name:match('^cep_(%d+)_(%d+)$')
+    boxes[name] = world(v.add(v.add(dash.cellCentre(centre, yaw, tonumber(cc), tonumber(rr)), dash.fixOf('pigeon')), shift))
+  end
+  local again = live.measure(spot, centre, yaw, nodes, boxes)
+  assert(v.len(again) < 1e-4, 'on the screen after the fix')
   dash.load()
   assert(near(dash.fixOf('pigeon').x, -0.02, 1e-4), 'kept through a restart')
   dash.setSpot('pigeon', spot)

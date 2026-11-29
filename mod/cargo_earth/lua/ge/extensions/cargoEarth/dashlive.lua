@@ -44,9 +44,11 @@ M.frame, M.toLocal, M.fromLocal = frame, toLocal, fromLocal
 function M.started(id) if id then cars[id] = { wait = M.WAIT_S } end end
 function M.drop(id) if id then cars[id] = nil end end
 function M.forget() cars, tries = {}, {} end
--- a car still waiting for its triggers to be set or checked
-function M.busy()
-  for _, c in pairs(cars) do if not (c.set and c.labelsSet and c.checked) then return true end end
+-- a car still waiting for its triggers to be set, or the player's car (player: its id) to be checked
+function M.busy(player)
+  for id, c in pairs(cars) do
+    if not (c.set and c.labelsSet) or (id == player and not c.checked) then return true end
+  end
   return false
 end
 function M.setLabels(id, labels)
@@ -95,7 +97,7 @@ end
 -- Where the boxes are against where they should be, in jbeam coordinates. nodes: name -> { jbeam = pos, world = pos }
 -- for the spot's three frame nodes; boxes: name -> world centre. Returns the mean shift (jbeam) and how far the
 -- corners disagree, or nil.
-function M.measure(spot, centre, yaw, fix, nodes, boxes)
+function M.measure(spot, centre, yaw, nodes, boxes)
   local dash = require('cargoEarth/dash')
   local r, x, y = nodes[spot.ref.name], nodes[spot.x.name], nodes[spot.y.name]
   if not (r and x and y) then return nil end
@@ -105,8 +107,9 @@ function M.measure(spot, centre, yaw, fix, nodes, boxes)
   for _, c in ipairs(corners) do
     local at = boxes['cep_' .. c[1] .. '_' .. c[2]]
     if at then
-      -- where the box should be (the screen cell, plus the fix it was built with) and where it is, both in jbeam
-      local want = add(dash.cellCentre(centre, yaw, c[1], c[2]), fix)
+      -- where the box should be (the screen cell itself, whatever fix it was built with) and where it is, in jbeam:
+      -- the difference is what the fix still has to take away
+      local want = dash.cellCentre(centre, yaw, c[1], c[2])
       local is = fromLocal(fj, toLocal(fw, at))
       local off = sub(is, want)
       list[#list + 1] = off
@@ -154,7 +157,7 @@ function M.check(id, veh, vdata, model, rebuild)
   local nodes, boxes = readCar(id, veh, vdata, spot, trig)
   local centre, yaw = dash.placement(spot, dash.nudgeOf(model))
   local fix = dash.fixOf(model)
-  local off, spread = M.measure(spot, centre, yaw, fix, nodes, boxes)
+  local off, spread = M.measure(spot, centre, yaw, nodes, boxes)
   if not off then return 'not measured' end
   log('I', 'cargoEarth', string.format('dash phone boxes: %s off the screen (corners within %.0f mm), fix was %s',
     mm(off), spread * 1000, mm(fix)))
@@ -188,7 +191,6 @@ function M.tick(dt, player, model, rebuild)
         if c.set and not c.labelsSet then M.applyLabels(trig, c.labels) c.labelsSet = true end
         -- the game moves trigger boxes only while its trigger system runs (aiming in the cabin)
         local live = VehicleTrigger and VehicleTrigger.enabled
-        if id ~= player then c.checked = true end -- only the car you sit in; another car is checked if you get in (respawn)
         if c.set and not c.checked and id == player and model and live then
           local ok, why = pcall(M.check, id, veh, vdata, model, rebuild)
           c.checked = true
