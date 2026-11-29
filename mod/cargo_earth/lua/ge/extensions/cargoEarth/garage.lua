@@ -24,6 +24,12 @@ M.SELL_PART = 0.4            -- spare parts sell for this share
 M.RESALE = 0.85              -- a dealer never pays more than this share of what you paid for a car and its parts
 M.STARTER_MODEL = 'pigeon'   -- the cheapest config of this model is the starter car
 M.CAR_LIMIT = 3              -- owned cars you can keep before choosing a home (a home sets its own capacity)
+-- A car for sale never costs less than this (CZK). A cheap, worn listing with faults, or a tiny value, could round to 0
+-- (Jan, 2026-11-29: a car cost 0 €).
+M.MIN_CAR_PRICE = 250
+-- A config whose BeamNG value is below this is not for sale: stock cars are worth thousands, so it is a mod's
+-- placeholder (Value 1, 10 ...) and any price from it would be a guess.
+M.MIN_CAR_VALUE = 100
 local STARTER_KM, STARTER_CONDITION = 170000, 0.27
 local WEAR_VERSION = 2
 
@@ -40,6 +46,13 @@ M.PRICE_V = 2                -- prices' version in saves (1: the first fixed pri
 local haul = require('cargoEarth/haul')
 local faults = require('cargoEarth/faults')
 local function round5(x) return math.floor(x / 5 + 0.5) * 5 end
+
+-- A config's BeamNG value when it can be sold, else nil (no value, or a mod's placeholder).
+function M.configValue(c)
+  local value = c and tonumber(c.value)
+  if value and value >= M.MIN_CAR_VALUE then return value end
+end
+local function carPrice(x) return math.max(M.MIN_CAR_PRICE, round5(x)) end
 
 -- CZK a courier makes in an hour: a typical order (3 km straight from the restaurant, 1.5 km ride to it), a tip for
 -- a fairly quick delivery, 30 km/h in town and 4 minutes of stops and waiting per order.
@@ -635,11 +648,11 @@ function M.dealer(G, filter, limit)
   local out = {}
   filter = filter and filter ~= '' and filter:lower() or nil
   for _, c in ipairs(G.configs() or {}) do
-    local value = tonumber(c.value)
-    if value and value > 0 and M.isCar(c) then
+    local value = M.configValue(c)
+    if value and M.isCar(c) then
       local label = ((c.brand and (c.brand .. ' ') or '') .. (c.name or c.key or '?'))
       if not filter or label:lower():find(filter, 1, true) then
-        out[#out + 1] = { model = c.model, key = c.key, name = label, price = round5(value * M.PRICE_PER_VALUE * M.USED_CAR) }
+        out[#out + 1] = { model = c.model, key = c.key, name = label, price = carPrice(value * M.PRICE_PER_VALUE * M.USED_CAR) }
       end
     end
   end
@@ -709,8 +722,8 @@ end
 -- The game's price for a new config (its value), or nil.
 function M.newPrice(G, model, key)
   for _, c in ipairs(G.configs() or {}) do
-    if c.model == model and c.key == key and tonumber(c.value) and tonumber(c.value) > 0 then
-      return round5(tonumber(c.value) * M.PRICE_PER_VALUE * M.kindFactor(haul.configClass(c.model, c.bodyStyle, c.name)))
+    if c.model == model and c.key == key and M.configValue(c) then
+      return carPrice(M.configValue(c) * M.PRICE_PER_VALUE * M.kindFactor(haul.configClass(c.model, c.bodyStyle, c.name)))
     end
   end
 end
@@ -920,7 +933,7 @@ local function kindPools(G)
   if pools.src == src and pools.n == #src then return pools.byKind end
   local byKind = {}
   for _, c in ipairs(src) do
-    local kind = tonumber(c.value) and tonumber(c.value) > 0 and M.isCar(c) and haul.configClass(c.model, c.bodyStyle, c.name)
+    local kind = M.configValue(c) and M.isCar(c) and haul.configClass(c.model, c.bodyStyle, c.name)
     if kind then
       byKind[kind] = byKind[kind] or {}
       table.insert(byKind[kind], c)
@@ -978,7 +991,7 @@ local function newListing(G, m, rnd, kind, band)
   local c = list[idx] or list[1]
   local km = math.floor(rnd() * rnd() * 320000 / 100) * 100          -- most cars have few km, some many
   local condition = math.max(0.15, math.min(1, 1 - km / 450000 - rnd() * 0.35))
-  local price = round5(tonumber(c.value) * M.PRICE_PER_VALUE * M.kindFactor(kind) * (0.3 + 0.55 * condition) * (0.88 + 0.24 * rnd()))
+  local price = carPrice(M.configValue(c) * M.PRICE_PER_VALUE * M.kindFactor(kind) * (0.3 + 0.55 * condition) * (0.88 + 0.24 * rnd()))
   m.seq = (m.seq or 0) + 1
   local l = { id = m.seq, model = c.model, key = c.key, name = (c.brand and (c.brand .. ' ') or '') .. (c.name or c.key),
     kind = kind, band = bandOf(list, idx),
@@ -986,7 +999,7 @@ local function newListing(G, m, rnd, kind, band)
     listedAt = m.t, gone = m.t + M.MARKET_LIFE_MIN[1] + rnd() * (M.MARKET_LIFE_MIN[2] - M.MARKET_LIFE_MIN[1]) }
   -- worn or faulty components (their own random numbers: the market's stay as they were), cheaper by their repair
   l.faults = faults.plan(l.condition, faults.seeded(m.seq * 7919 + km + idx), faults.electric(c.fuel))
-  l.price = faults.price(price, l)
+  l.price = math.max(M.MIN_CAR_PRICE, faults.price(price, l))
   return l
 end
 
@@ -1044,6 +1057,8 @@ function M.marketTick(G, g, dtMin, rnd)
     local l = m.list[i]
     l.kind = l.kind or kindOf(G, l.model, l.key)
     if reprice and tonumber(l.price) then l.price = round5(l.price * M.kindFactor(l.kind) / (was[l.kind] or 1)) end
+    -- a listing saved before the minimum price (it could be 0) costs at least that now
+    l.price = math.max(M.MIN_CAR_PRICE, tonumber(l.price) or 0)
     if not l.band then
       local list = kindPools(G)[l.kind] or {}
       for n, c in ipairs(list) do
@@ -1404,8 +1419,8 @@ function M.starter(G, model)
   best = best or anyOfModel   -- no prices in this game version: any config of the model
   if not best then
     for _, c in ipairs(list) do
-      local value = tonumber(c.value)
-      if value and value > 0 and M.isCar(c) and (not best or value < tonumber(best.value)) then best = c end
+      local value = M.configValue(c)
+      if value and M.isCar(c) and (not best or value < tonumber(best.value)) then best = c end
     end
   end
   return best

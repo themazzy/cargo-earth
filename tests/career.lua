@@ -5762,12 +5762,12 @@ test('used-car market: every vehicle kind has eight listings at cheap, middle an
   assert(#g.market.list == 40 and not garage.findListing(g, listing.id), 'buying refills the freed slot immediately')
   -- an older save's market keeps its listings and learns their kinds
   local old = { market = { v = 3, t = 5, seq = 1, nextAt = 100,
-    list = { { id = 1, model = 'van', key = 'van2', name = 'van 2', km = 0, condition = 1, price = 10, listedAt = 0, gone = 90 } } } }
+    list = { { id = 1, model = 'van', key = 'van2', name = 'van 2', km = 0, condition = 1, price = 1000, listedAt = 0, gone = 90 } } } }
   garage.marketTick(G, old, 0, rnd)
   assert(old.market.v == garage.MARKET_V and old.market.list[1].id == 1 and old.market.list[1].kind == 'van')
-  assert(old.market.list[1].price == 5, 'an older listing of a work vehicle is repriced once')
+  assert(old.market.list[1].price == 375, 'an older listing of a work vehicle is repriced once')
   garage.marketTick(G, old, 0, rnd)
-  assert(old.market.list[1].price == 5, 'and only once')
+  assert(old.market.list[1].price == 375, 'and only once')
   -- work vehicles cost a share of their value-based price; a new tractor for the firm too
   assert(garage.kindFactor('car') == 1 and garage.kindFactor('suv') == 1 and garage.kindFactor('van') == 0.375)
   assert(garage.kindFactor('rigid') == 0.26 and garage.kindFactor('semi') == 0.26)
@@ -6387,6 +6387,36 @@ test('own trailers part 2: a second fill-up is measured on the booked route (Cod
   fillup.add(job, first[1])
   local second = fillup.offers(job, { north, south }, haul.tiers.semi, 1.3)
   assert(#second == 0, 'both together go over the detour limit')
+end)
+
+test('a car for sale never costs 0 (a cheap worn listing, a mod with a placeholder value)', function()
+  local garage = require('cargoEarth/garage')
+  local configs = {
+    { model = 'covet', key = 'covet1', name = 'Covet', value = 9000, type = 'Car', bodyStyle = 'Hatchback' },
+    { model = 'modcar', key = 'mod1', name = 'Mod car', value = 1, type = 'Car', bodyStyle = 'Sedan' },
+    { model = 'modcar', key = 'mod2', name = 'Mod car 2', value = 120, type = 'Car', bodyStyle = 'Sedan' },
+    { model = 'us_semi', key = 'semi1', name = 'Tractor', value = 400, type = 'Truck', bodyStyle = 'Semi Truck' },
+  }
+  local G = { configs = function() return configs end, spawn = function() end }
+  -- the worst luck every time: most km, worst condition, lowest price share
+  local rnd = function() return 0.999 end
+  local g = {}
+  for _ = 1, 5 do garage.marketTick(G, g, 40, rnd) end
+  assert(#g.market.list > 0)
+  for _, l in ipairs(g.market.list) do
+    assert(l.price >= garage.MIN_CAR_PRICE, l.name .. ' costs ' .. l.price)
+    assert(l.key ~= 'mod1', 'a placeholder value is not for sale')
+  end
+  for _, o in ipairs(garage.dealer(G)) do
+    assert(o.price >= garage.MIN_CAR_PRICE and o.key ~= 'mod1', o.name .. ' costs ' .. o.price)
+  end
+  assert(garage.newPrice(G, 'modcar', 'mod1') == nil and garage.newPrice(G, 'modcar', 'mod2') == garage.MIN_CAR_PRICE)
+  -- a listing saved at 0 costs the minimum
+  g.market.list[1].price = 0
+  garage.marketTick(G, g, 0, rnd)
+  assert(g.market.list[1].price == garage.MIN_CAR_PRICE)
+  -- no stock car: the starter is not the placeholder
+  assert(garage.starter(G, 'nosuchmodel').key == 'mod2')
 end)
 
 test('own trailers part 3: drawbar trailers behind a box truck, drivers paid by trailer', function()
