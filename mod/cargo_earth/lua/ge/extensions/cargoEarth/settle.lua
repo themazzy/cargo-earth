@@ -23,9 +23,9 @@ function M.ready(s, now, info)
     s.since, s.ground = nil, nil
     return false
   end
-  if s.ground and math.abs(ground - s.ground) > M.GROUND_EPS then s.since = nil end
-  s.ground = ground
-  s.since = s.since or now
+  -- measured against the ground when the still spell began, so a slow creep over the 2 s counts too (Codex on #222)
+  if s.ground and math.abs(ground - s.ground) > M.GROUND_EPS then s.since, s.ground = nil, nil end
+  if not s.since then s.since, s.ground = now, ground end
   return now - s.since >= M.STILL_S, 'settled'
 end
 

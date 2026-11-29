@@ -11,6 +11,9 @@ assert(not at(5, { ready = true, speed = 0, ground = 10.4 }), 'a finer ground ti
 assert(not at(6.5, { ready = true, speed = 0.1, ground = 10.42 }))
 local done, why = at(7, { ready = true, speed = 0, ground = 10.41 })
 assert(done and why == 'settled', 'still with the same ground for 2 s')
+-- a slow creep (4 cm every half second) is still a changing ground
+s = settle.new(0)
+for i = 0, 8 do assert(not at(1 + i * 0.5, { ready = true, speed = 0, ground = 10 + 0.04 * i }), 'creeping ground ' .. i) end
 s = settle.new(0)
 done, why = at(30, { ready = false })
 assert(done and why == 'timeout', 'never waits more than 30 s')
