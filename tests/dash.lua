@@ -370,3 +370,35 @@ test('the boxes found off the screen in the car are measured and moved onto it, 
   reset(nil)
 end)
 
+
+test('a car with the phone: grid hidden and labels set once it is in, checked only when the phone is not moving', function()
+  local live = require('cargoEarth/dashlive')
+  live.forget()
+  local objs = { cep_1_1 = {}, ceb_l1 = {}, ceb_r1 = {} }
+  local rows = { [0] = { name = 'cep_1_1' }, [1] = { name = 'ceb_l1' }, [2] = { name = 'ceb_r1' } }
+  local byIdx = { [0] = objs.cep_1_1, [1] = objs.ceb_l1, [2] = objs.ceb_r1 }
+  local oldGet, oldVm, oldVT = getObjectByID, core_vehicle_manager, VehicleTrigger
+  getObjectByID = function(id) return id == 9 and { getTrigger = function(_, t) return byIdx[t] end } or nil end
+  core_vehicle_manager = { getVehicleData = function() return { vdata = { triggers = rows, nodes = {} } } end }
+  VehicleTrigger = { enabled = true }
+  live.started(9, nil, { r1 = 'Scroll up' })
+  assert(live.busy(9))
+  local checked = 0
+  local realCheck = live.check
+  live.check = function() checked = checked + 1 return 'ok' end
+  live.tick(1, 9, 'pigeon', nil, function() return true end)
+  assert(objs.cep_1_1.visibleDistance == nil, 'waits a moment after the screen starts')
+  live.tick(1, 9, 'pigeon', nil, function() return true end)
+  assert(objs.cep_1_1.visibleDistance == 0 and objs.ceb_r1.label == 'Scroll up' and objs.ceb_l1.visibleDistance == 0)
+  assert(checked == 0 and live.busy(9), 'the phone is about to move: no check yet')
+  live.tick(0.25, 9, 'pigeon', nil, function() return false end)
+  assert(checked == 1 and not live.busy(9), 'checked once')
+  live.setLabels(9, { l1 = 'Accept the order' })
+  assert(live.busy(9))
+  live.tick(0.25, 9, 'pigeon')
+  assert(objs.ceb_l1.label == 'Accept the order' and objs.ceb_r1.label == '' and checked == 1)
+  assert(not live.busy(5), 'another car: nothing to do')
+  live.check = realCheck
+  getObjectByID, core_vehicle_manager, VehicleTrigger = oldGet, oldVm, oldVT
+  live.forget()
+end)

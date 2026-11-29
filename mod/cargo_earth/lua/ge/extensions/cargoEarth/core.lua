@@ -6236,9 +6236,17 @@ function M.dashPhonePart(vehId)
   log('I', 'cargoEarth', 'dash phone holder running in car ' .. tostring(vehId))
   dash.partCar(tonumber(vehId))
   -- the boxes' fix this car was built with (its model's, as the part was made a moment ago)
-  local veh = getObjectByID and getObjectByID(tonumber(vehId) or -1)
-  local okM, model = pcall(function() return veh and veh:getJBeamFilename() end)
-  require('cargoEarth/dashlive').started(tonumber(vehId), okM and model and dash.fixOf(model) or nil)
+  -- (the model as gamecar names it: the car's vdata.model)
+  local vd = M.G.vehicleData and M.G.vehicleData(tonumber(vehId))
+  local model = vd and vd.vdata and vd.vdata.model
+  if not model then
+    local veh = getObjectByID and getObjectByID(tonumber(vehId) or -1)
+    local okM, m = pcall(function() return veh and veh:getJBeamFilename() end)
+    model = okM and m or nil
+  end
+  -- the labels the page said before a respawn stay until it says them again
+  require('cargoEarth/dashlive').started(tonumber(vehId), model and dash.fixOf(model) or nil,
+    M.dashSideLabels[tonumber(vehId) or -1])
 end
 
 -- The dash phone asks the same few questions over and over (its state twice a second): each is compiled once.
@@ -6428,13 +6436,21 @@ end
 -- every frame, even before a career is loaded: a new car gets the phone a moment after it appears
 local function dashTick(dt)
   dashClock = dashClock + (dt or 0)
-  if require('cargoEarth/dashlive').busy(be and be.getPlayerVehicleID and be:getPlayerVehicleID(0)) then
-    local pv = M.G.vehicle and M.G.vehicle()
-    -- the boxes found off the screen: moved with one rebuild of the car, like a nudge
-    require('cargoEarth/dashlive').tick(dt, pv and pv.id, pv and pv.model, function(id)
-      dashMoveSoon()
-      dashPending.car = id -- this car only: switched to another meanwhile, it is rebuilt when you get back in
-    end)
+  -- the phone's boxes and buttons in a car that has just started its screen, 4 times a second
+  M.dashLiveDt = (M.dashLiveDt or 0) + (dt or 0)
+  if M.dashLiveDt >= 0.25 then
+    local live = require('cargoEarth/dashlive')
+    local liveDt = M.dashLiveDt
+    M.dashLiveDt = 0
+    if live.busy(be and be.getPlayerVehicleID and be:getPlayerVehicleID(0)) then
+      local pv = M.G.vehicle and M.G.vehicle()
+      -- the boxes found off the screen: moved with one rebuild of the car, like a nudge. Not while a move of the
+      -- phone waits (the car still has the old place), not while the car is busy.
+      live.tick(liveDt, pv and pv.id, pv and pv.model, function(id)
+        dashMoveSoon()
+        dashPending.car = id -- this car only: switched to another meanwhile, it is rebuilt when you get back in
+      end, function() return dashPending ~= nil or dashBusy() end)
+    end
   end
   if not dashCheckAt or dashClock < dashCheckAt then return end
   dashCheckAt = nil

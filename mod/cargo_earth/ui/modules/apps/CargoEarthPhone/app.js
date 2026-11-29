@@ -4234,65 +4234,62 @@ angular.module('beamng.apps')
       // what each button does on the screen shown now: { slot: { label, icon, run } }, a missing slot does nothing
       scope.sideButtons = function () {
         var s = scope.s || {}, m = {}
-        function put(slot, label, icon, run) { m[slot] = {slot: slot, label: label, icon: icon, run: run} }
+        function put(slot, label, run) { m[slot] = {slot: slot, label: label, run: run} }
         function scrolls() {
           if (!sideScroller()) return
-          put('r1', 'Scroll up', '▲', function () { sideScroll(-1) })
-          put('r2', 'Scroll down', '▼', function () { sideScroll(1) })
+          put('r1', 'Scroll up', function () { sideScroll(-1) })
+          put('r2', 'Scroll down', function () { sideScroll(1) })
         }
         if (!scope.ready || scope.min || scope.menuOnly) return m
         if (scope.panel) {
-          put('l1', 'Close the menu', '✕', function () { scope.closePanel() })
+          put('l1', 'Close the menu', function () { scope.closePanel() })
           scrolls()
           return m
         }
         if (scope.tab === 'map') {
           var lm = scope.lm || {}, go = lm.go
-          if (lm.zoom > 0) put('l1', 'Zoom in', '+', function () { scope.mapZoom(-1) })
-          if (lm.zoom < 2) put('l2', 'Zoom out', '−', function () { scope.mapZoom(1) })
-          put('l3', lm.overview ? 'Follow the car' : 'See the whole route', '⤢', function () { scope.mapWhole() })
-          if (go && go.home) put('r1', 'Route home', '⌂', function () { scope.mapGo('home') })
-          if (go) put('r2', 'Route to fuel', '⛽', function () { scope.mapGo('fuel') })
-          if (go) put('r3', 'Clear the route', '⊘', function () { scope.mapGo('clear') })
+          if (lm.zoom > 0) put('l1', 'Zoom in', function () { scope.mapZoom(-1) })
+          if (lm.zoom < 2) put('l2', 'Zoom out', function () { scope.mapZoom(1) })
+          put('l3', lm.overview ? 'Follow the car' : 'See the whole route', function () { scope.mapWhole() })
+          if (go && go.home) put('r1', 'Route home', function () { scope.mapGo('home') })
+          if (go) put('r2', 'Route to fuel', function () { scope.mapGo('fuel') })
+          if (go) put('r3', 'Clear the route', function () { scope.mapGo('clear') })
           return m
         }
         if (scope.tab === 'radio') {
           var r = scope.radio || {}
           if (r.station) {
             var on = r.status === 'playing' || r.status === 'loading'
-            put('l1', on ? 'Stop the radio' : 'Play the radio', on ? '■' : '▶', function () { scope.radioToggle() })
-            put('l2', 'Previous station', '⏮', function () { scope.radioSkip(-1) })
-            put('l3', 'Next station', '⏭', function () { scope.radioSkip(1) })
+            put('l1', on ? 'Stop the radio' : 'Play the radio', function () { scope.radioToggle() })
+            put('l2', 'Previous station', function () { scope.radioSkip(-1) })
+            put('l3', 'Next station', function () { scope.radioSkip(1) })
           }
           scrolls()
           return m
         }
-        if (s.screen === 'offline' && !s.parts) put('l1', 'Go online', '●', function () { scope.act('online') })
-        else if (s.screen === 'waiting') put('l1', 'Go offline', '○', function () { scope.act('offline') })
+        if (s.screen === 'offline' && !s.parts) put('l1', 'Go online', function () { scope.act('online') })
+        else if (s.screen === 'waiting') put('l1', 'Go offline', function () { scope.act('offline') })
         else if (s.screen === 'incoming') {
-          put('l1', 'Accept the order', '✓', function () { scope.act('accept') })
-          put('l2', 'Decline the order', '✕', function () { scope.act('decline') })
-        } else if (s.screen === 'active') put('l1', 'Route to the next stop', '➤', function () { scope.act('gps') })
-        else if (s.screen === 'done' || s.screen === 'failed') put('l1', 'Done', '✓', function () { scope.act('dismiss') })
-        else if (s.screen === 'company') put('l1', 'Open the contract', '▶', function () { scope.openCompany() })
+          put('l1', 'Accept the order', function () { scope.act('accept') })
+          put('l2', 'Decline the order', function () { scope.act('decline') })
+        } else if (s.screen === 'active') put('l1', 'Route to the next stop', function () { scope.act('gps') })
+        else if (s.screen === 'done' || s.screen === 'failed') put('l1', 'Done', function () { scope.act('dismiss') })
+        else if (s.screen === 'company') put('l1', 'Open the contract', function () { scope.openCompany() })
         scrolls()
         return m
       }
-      scope.sides = []
+      // the dash phone tells the game what its buttons do now (written beside each button in the cabin); said again
+      // now and then in case the game reloaded the mod
       var sidesSaid = null, sidesSaidAt = -Infinity
       function refreshSides() {
-        var m = scope.sideButtons(), list = [], labels = {}
-        SIDE_SLOTS.forEach(function (slot) {
-          if (m[slot]) { list.push({slot: slot, label: m[slot].label, icon: m[slot].icon}); labels[slot] = m[slot].label }
-        })
-        var key = JSON.stringify(list)
-        if (key !== JSON.stringify(scope.sides)) scope.$evalAsync(function () { scope.sides = list })
-        // the game shows these when you point at a button; said again now and then in case the game reloaded the mod
-        if (scope.dash && (key !== sidesSaid || Date.now() - sidesSaidAt > 10000)) {
-          sidesSaid = key
-          sidesSaidAt = Date.now()
-          bngApi.engineLua('cargoEarth_core and cargoEarth_core.dashSides(' + bngApi.serializeToLua(labels) + ') and nil', function () {})
-        }
+        if (!scope.dash) return
+        var m = scope.sideButtons(), labels = {}
+        SIDE_SLOTS.forEach(function (slot) { if (m[slot]) labels[slot] = m[slot].label })
+        var key = JSON.stringify(labels)
+        if (key === sidesSaid && Date.now() - sidesSaidAt <= 10000) return
+        sidesSaid = key
+        sidesSaidAt = Date.now()
+        bngApi.engineLua('cargoEarth_core and cargoEarth_core.dashSides(' + bngApi.serializeToLua(labels) + ') and nil', function () {})
       }
       scope.side = function (slot) {
         var b = scope.sideButtons()[slot]
@@ -4315,9 +4312,9 @@ angular.module('beamng.apps')
           if (d.name === 'fold') scope.$evalAsync(function () { scope.fold(!scope.min) })
         })
       }
-      var sideTimer = setInterval(refreshSides, 400)
+      var sideTimer = scope.dash ? setInterval(refreshSides, 400) : null
       scope.$on('$destroy', function () {
-        clearInterval(sideTimer)
+        if (sideTimer) clearInterval(sideTimer)
         if (scope.dash && typeof window !== 'undefined' && window.cargoEarthDash && window.cargoEarthDash.onSide === scope.side) window.cargoEarthDash.onSide = null
       })
 

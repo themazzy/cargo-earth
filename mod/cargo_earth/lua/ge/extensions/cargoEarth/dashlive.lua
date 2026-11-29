@@ -42,7 +42,8 @@ local function fromLocal(f, l) return add(f.o, add(add(mul(f.u1, l.x), mul(f.u2,
 M.frame, M.toLocal, M.fromLocal = frame, toLocal, fromLocal
 
 -- fix: the shift the car's boxes were built with (cars of one model loaded before a check keep the older one)
-function M.started(id, fix) if id then cars[id] = { wait = M.WAIT_S, fix = fix } end end
+-- labels: what the buttons did before the car was respawned (the page says it again in a moment)
+function M.started(id, fix, labels) if id then cars[id] = { wait = M.WAIT_S, fix = fix, labels = labels } end end
 function M.drop(id) if id then cars[id] = nil end end
 function M.forget() cars, tries = {}, {} end
 -- a car still waiting for its triggers to be set, or the player's car (player: its id) to be checked
@@ -171,8 +172,9 @@ function M.check(id, veh, vdata, model, rebuild, built)
   return 'moved'
 end
 
--- every frame, from core. player: the player's car id; model: its model; rebuild(model) moves the boxes
-function M.tick(dt, player, model, rebuild)
+-- from core. player: the player's car id; model: its model; rebuild(id) moves that car's boxes; moving(): true while
+-- the phone is about to be moved or the car is busy (no check then: the car is not where the settings say)
+function M.tick(dt, player, model, rebuild, moving)
   for id, c in pairs(cars) do
     c.wait = c.wait - (dt or 0)
     if c.wait <= 0 then
@@ -192,7 +194,7 @@ function M.tick(dt, player, model, rebuild)
         if c.set and not c.labelsSet then M.applyLabels(trig, c.labels) c.labelsSet = true end
         -- the game moves trigger boxes only while its trigger system runs (aiming in the cabin)
         local live = VehicleTrigger and VehicleTrigger.enabled
-        if c.set and not c.checked and id == player and model and live then
+        if c.set and not c.checked and id == player and model and live and not (moving and moving()) then
           local ok, why = pcall(M.check, id, veh, vdata, model, rebuild, c.fix)
           c.checked = true
           if not ok then log('W', 'cargoEarth', 'dash phone boxes: ' .. tostring(why)) end
