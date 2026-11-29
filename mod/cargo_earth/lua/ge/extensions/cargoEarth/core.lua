@@ -4065,6 +4065,27 @@ garage.clock = function() return S.clock end
 
 local fuelTick   -- (defined with the fuel rules below)
 
+-- The saved condition and damage go back on only once the world under the car has loaded and the car stands still
+-- (cargoEarth/settle). `key`: the conditionAt the wait belongs to (a new spawn starts a new wait).
+function M.worldSettled(key)
+  local settle = require('cargoEarth/settle')
+  local w = S.settleWait
+  if not w or w.key ~= key then
+    w = settle.new(S.clock)
+    w.key = key
+    S.settleWait = w
+  end
+  local p = earth.pose()
+  local ready = earth.status() == 'ok' and not (earth.towWorldMoving and earth.towWorldMoving())
+  local done, why = settle.ready(w, S.clock, { ready = ready, speed = p and p.speed,
+    ground = p and settle.groundUnder(p.x, p.y, p.z) })
+  if done then
+    S.settleWait = nil
+    if why == 'timeout' then log('W', 'cargoEarth', 'saved damage put back without the world settling (30 s)') end
+  end
+  return done
+end
+
 local function garageTick(dt)
   local g = S.career.garage
   if not g.started then return end
@@ -4091,7 +4112,7 @@ local function garageTick(dt)
     end
     if g.pendingUsed then return end
   end
-  if not S.parts and conditionAt and own and S.clock >= conditionAt then
+  if not S.parts and conditionAt and own and S.clock >= conditionAt and M.worldSettled(conditionAt) then
     conditionAt = nil
     if M.G.applyCondition then
       pcall(M.G.applyCondition, g.car.km or 0, g.car.condition or 1, require('cargoEarth/faults').native(g.car))

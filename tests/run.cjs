@@ -67,6 +67,7 @@ run(fs.readFileSync('tests/gforce.lua', 'utf8'), 'tests/gforce.lua')
 run(fs.readFileSync('tests/taxi.lua', 'utf8'), 'tests/taxi.lua')
 
 run(fs.readFileSync('tests/marker.lua', 'utf8'), 'tests/marker.lua')
+run(fs.readFileSync('tests/settle.lua', 'utf8'), 'tests/settle.lua')
 run(fs.readFileSync('tests/job-settings.lua', 'utf8'), 'tests/job-settings.lua')
 run(fs.readFileSync('tests/longhaul.lua', 'utf8'), 'tests/longhaul.lua')
 run(fs.readFileSync('tests/coach.lua', 'utf8'), 'tests/coach.lua')
