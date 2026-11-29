@@ -6235,7 +6235,10 @@ end
 function M.dashPhonePart(vehId)
   log('I', 'cargoEarth', 'dash phone holder running in car ' .. tostring(vehId))
   dash.partCar(tonumber(vehId))
-  require('cargoEarth/dashlive').started(tonumber(vehId))
+  -- the boxes' fix this car was built with (its model's, as the part was made a moment ago)
+  local veh = getObjectByID and getObjectByID(tonumber(vehId) or -1)
+  local okM, model = pcall(function() return veh and veh:getJBeamFilename() end)
+  require('cargoEarth/dashlive').started(tonumber(vehId), okM and model and dash.fixOf(model) or nil)
 end
 
 -- The dash phone asks the same few questions over and over (its state twice a second): each is compiled once.
@@ -6428,7 +6431,10 @@ local function dashTick(dt)
   if require('cargoEarth/dashlive').busy(be and be.getPlayerVehicleID and be:getPlayerVehicleID(0)) then
     local pv = M.G.vehicle and M.G.vehicle()
     -- the boxes found off the screen: moved with one rebuild of the car, like a nudge
-    require('cargoEarth/dashlive').tick(dt, pv and pv.id, pv and pv.model, function() dashMoveSoon() end)
+    require('cargoEarth/dashlive').tick(dt, pv and pv.id, pv and pv.model, function(id)
+      dashMoveSoon()
+      dashPending.car = id -- this car only: switched to another meanwhile, it is rebuilt when you get back in
+    end)
   end
   if not dashCheckAt or dashClock < dashCheckAt then return end
   dashCheckAt = nil
@@ -6441,6 +6447,7 @@ local function dashTick(dt)
     if dashBusy() then dashCheckAt = dashClock + 2 return end
     local pending = dashPending
     dashPending = nil
+    if pending.car and pending.car ~= v.id then M.dashStale[pending.car] = true return end
     local ok, why = M.dashFit(on, { rebuild = on and pending.rebuild })
     S.dashError = (not ok and why) or pending.why or nil
     return
