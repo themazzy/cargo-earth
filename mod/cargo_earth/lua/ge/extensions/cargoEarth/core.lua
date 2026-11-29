@@ -6447,7 +6447,12 @@ local function dashTick(dt)
     if dashBusy() then dashCheckAt = dashClock + 2 return end
     local pending = dashPending
     dashPending = nil
-    if pending.car and pending.car ~= v.id then M.dashStale[pending.car] = true return end
+    if pending.car and pending.car ~= v.id then
+      -- the measured car is rebuilt when you get back in; this car gets its own check now
+      M.dashStale[pending.car] = true
+      M.dashCheckSoon()
+      return
+    end
     local ok, why = M.dashFit(on, { rebuild = on and pending.rebuild })
     S.dashError = (not ok and why) or pending.why or nil
     return
