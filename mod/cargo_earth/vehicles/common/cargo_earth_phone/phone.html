@@ -7,6 +7,9 @@
        The texture is twice the phone's layout size, so the phone is scaled 2x to stay sharp. -->
   <style>
     html, body { margin: 0; height: 100%; background: #141312; overflow: hidden; }
+    /* no scroll bars, like the phone in the game's UI (the game's own UI style hides them; a car screen page has none) */
+    ::-webkit-scrollbar { width: 0; height: 0; display: none; }
+    * { scrollbar-width: none; }
     .device { width: 290px; height: 560px; transform: scale(2); transform-origin: 0 0; }
     /* the HQ view sizes itself to the window, but here it sits inside the 2x scaled phone: half the window fills it */
     .device .cehq { width: 50vw; height: 50vh; }

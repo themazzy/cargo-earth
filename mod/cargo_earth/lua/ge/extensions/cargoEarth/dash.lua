@@ -415,7 +415,7 @@ end
 
 -- Six buttons beside the phone, three on each side. side: 'left' or 'right' as the driver sees it; slot: 1 at the top.
 -- What each does changes with the screen the phone shows (the phone app's sideButtons: on Work Accept and Decline, on
--- Radio Play and the next station, on Map zoom and routes), and the phone marks each one at the screen's edge. The
+-- Radio Play and the next station, on Map zoom and routes), and its label in the cabin says so (dashlive). The
 -- car's controller (lua/vehicle/controller/cargoEarthPhone.lua) hands a press to the page; the game shows the button's
 -- current meaning when you point at it (core.onVehicleTriggerActionLabel). Keep the ids the same as
 -- tools/make-dash-phone.py and the phone app's SIDE_SLOTS.

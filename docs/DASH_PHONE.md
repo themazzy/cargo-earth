@@ -14,8 +14,8 @@ The car reloads once, 1.5 s after the last press. **Move it with a small pad** c
 buttons in a small pad in the corner, so the phone stays in sight; **Done** brings the window back. **Back to where it
 started** drops the nudges; **Measure this car again** measures the car again.
 
-Beside the phone are six buttons, three on each side. What they do changes with the screen the phone shows, and the
-phone marks each one with a small tab at its edge (point at a button and the game names it too):
+Beside the phone are six buttons, three on each side. What they do changes with the screen the phone shows, and each
+button's label in the cabin says what it does now (nothing is drawn over the phone's screen):
 
 | Screen | Left top | Left middle | Left bottom | Right top | Right middle | Right bottom |
 |---|---|---|---|---|---|---|
@@ -27,7 +27,7 @@ phone marks each one with a small tab at its edge (point at a button and the gam
 | Map | Zoom in | Zoom out | Whole route / follow the car | Route home | Route to fuel | Clear the route |
 | Menu open | Close the menu | | | Scroll up | Scroll down | |
 
-Scroll buttons show only when something on the screen can scroll; a button with nothing to do has no tab.
+Scroll buttons show only when something on the screen can scroll; a button with nothing to do has no label and is not drawn.
 
 **Keys (optional):** Options › Controls › Gameplay lists the "Cargo Earth" actions, with no key set by default
 (`lua/ge/extensions/core/input/actions/cargoEarth.json`, run by `cargoEarth_core.hotkey`): go online / offline, accept,

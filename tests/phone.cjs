@@ -832,7 +832,7 @@ console.log('Phone: navigation, active-work shortcuts, template, Unicode, folded
   ons.CargoEarthHotkey(null, {name: 'fold'})
   assert(scope.min, 'the fold key folds the floating phone')
   scope.fold(false)
-  // the marks sit on the dash phone's edge, at the buttons' heights
-  assert(directive.template.includes('class="cep-side" ng-if="dash" ng-repeat="b in sides track by b.slot"'))
+  // no marks over the screen: the buttons' labels in the cabin say what they do
+  assert(!directive.template.includes('cep-side'))
   Object.assign(scope, saved)
 }
