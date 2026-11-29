@@ -63,13 +63,21 @@ runtime trigger boxes never ended up in the right place (beamng.log showed their
 * **Calls:** the page has no `bngApi`; `dash.js` stands in for it and sends each call through
   `beamng.sendEngineLua` to `cargoEarth_core.dashCall`, which only runs the phone app's own call shapes
   (`dashAllowed`) and sends the answer back to the page through the car.
-* **Pressing:** 72 clear cockpit trigger boxes (6 × 12 grid, 3 mm thin) lie just behind the screen glass, inside the
-  case, so the screen hides them (earlier they were 12 mm cubes standing in front of the screen and blocked the
-  view). The game's trigger ray only looks at triggers, so it finds them through the screen. They are in the same
+* **Pressing:** 72 cockpit trigger boxes (6 × 12 grid, 3 mm thin) lie just behind the screen glass, in the same
   jbeam `triggers2` / `triggerEventLinks2` format as the stock hazard and sun visor buttons. Point the VR controller
-  (or the mouse) at a spot and pull the trigger: the cell's input action asks the page to click whatever is
-  under the middle of that cell. The rows use the stock `triggers2` header (`dash.TRIGGER_HEADER`): the game keeps
-  only the first part's header when it merges parts.
+  (or the mouse) at a spot and pull the trigger: the cell's input action asks the page to click whatever is under the
+  middle of that cell. The rows use the stock `triggers2` header (`dash.TRIGGER_HEADER`): the game keeps only the
+  first part's header when it merges parts.
+* **Hidden grid (`cargoEarth/dashlive.lua`):** the game draws every trigger box within the trigger's
+  `visibleDistance` (0.15 m by default, `lua/common/jbeam/sections/events.lua`) of where you aim, on top of
+  everything, so aiming at the phone showed all 72 boxes. Once the car is in, each click box gets `visibleDistance` 0:
+  only the box you aim at shows. Each button's `label` (the text the game writes beside it) is set to what it does on
+  the screen shown, and a button with nothing to do gets no label and is not drawn.
+* **Box check:** the first time you aim in the cabin (the game only moves trigger boxes while its trigger system
+  runs), the game's box centres are compared with the screen's cells through the spot's three frame nodes. A plain
+  shift of more than 6 mm is kept per model (`fix` in `settings/cargoEarth/dash.json`) and the car is rebuilt once
+  with the boxes and buttons moved onto the screen (at most 3 times a session). beamng.log shows
+  `dash phone boxes: (x, y, z) mm off the screen`.
 * **Box turn:** the game does not lay a box trigger along its three nodes. It points the box's y along the frame's
   normal, turns it about that to the frame's "up", then applies `baseRotation` (the game's Lua mirror of this is
   `lua/ge/extensions/core/vehicle/triggerLabelPlacement.lua`). `dash.boxAxes` repeats that math and `dash.boxTurn`

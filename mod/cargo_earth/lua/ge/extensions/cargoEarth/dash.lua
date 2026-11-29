@@ -420,13 +420,24 @@ end
 -- current meaning when you point at it (core.onVehicleTriggerActionLabel). Keep the ids the same as
 -- tools/make-dash-phone.py and the phone app's SIDE_SLOTS.
 M.BUTTONS = {
-  { id = 'l1', label = 'Phone button', side = 'left', slot = 1 },
-  { id = 'l2', label = 'Phone button', side = 'left', slot = 2 },
-  { id = 'l3', label = 'Phone button', side = 'left', slot = 3 },
-  { id = 'r1', label = 'Phone button', side = 'right', slot = 1 },
-  { id = 'r2', label = 'Phone button', side = 'right', slot = 2 },
-  { id = 'r3', label = 'Phone button', side = 'right', slot = 3 },
+  { id = 'l1', label = '', side = 'left', slot = 1 },
+  { id = 'l2', label = '', side = 'left', slot = 2 },
+  { id = 'l3', label = '', side = 'left', slot = 3 },
+  { id = 'r1', label = '', side = 'right', slot = 1 },
+  { id = 'r2', label = '', side = 'right', slot = 2 },
+  { id = 'r3', label = '', side = 'right', slot = 3 },
 }
+-- The game writes a button's label beside it in the cabin. It starts empty: the car sets each label to what the
+-- button does on the screen shown (dashlive.setLabels, from the phone page through core.dashSides).
+M.GRID_COLOR = { 1, 1, 1, 0.03 }
+M.BUTTON_COLOR = { 0.91, 0.27, 0.17, 0.55 }
+M.FIX_MAX = 0.25
+-- a fix as { x, y, z } within FIX_MAX of nothing, or none
+function M.cleanFix(f)
+  local p = pos(f)
+  if not p or len(p) > M.FIX_MAX then return v3(0, 0, 0) end
+  return p
+end
 function M.isButton(id)
   for _, b in ipairs(M.BUTTONS) do if b.id == id then return true end end
   return false
@@ -444,8 +455,12 @@ local function xyz(p) return { x = round(p.x, 4), y = round(p.y, 4), z = round(p
 function M.action(col, row) return 'cargoEarthTap_' .. col .. '_' .. row end
 
 -- The part as a jbeam file would hold it (the game's own loader turns it into a car part).
-function M.buildPart(spot, nudge)
+-- fix: where the game put the click boxes compared with the screen, measured in the car (cargoEarth/dashlive.lua),
+-- as a shift in jbeam coordinates that moves the boxes and the buttons (not the phone) onto the screen.
+function M.buildPart(spot, nudge, fix)
   local centre, yaw = M.placement(spot, nudge)
+  fix = M.cleanFix(fix)
+  local function at(p) return xyz(add(p, fix)) end
   local suffix = M.meshSuffix(yaw)
   local size = M.boxSize()
   local rot = M.boxTurn(spot, yaw)
@@ -460,8 +475,8 @@ function M.buildPart(spot, nudge)
         rot, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 },
         -- the box's middle in jbeam coordinates: the game turns it into the trigger's own frame
         -- (lua/common/jbeam/sections/events.lua)
-        -- clear, and behind the screen anyway
-        { baseTranslationGlobal = xyz(M.cellCentre(centre, yaw, col, row)), color = { 1, 1, 1, 0 } } }
+        -- nearly clear; the game draws a box only when it is aimed at (dashlive sets each box's visibleDistance to 0)
+        { baseTranslationGlobal = at(M.cellCentre(centre, yaw, col, row)), color = M.GRID_COLOR } }
       links[#links + 1] = { id, 'action0', M.action(col, row) }
     end
   end
@@ -470,7 +485,7 @@ function M.buildPart(spot, nudge)
     local id = 'ceb_' .. b.id
     triggers[#triggers + 1] = { id, spot.ref.name, spot.x.name, spot.y.name, 'box', bsize,
       rot, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 },
-      { baseTranslationGlobal = xyz(M.buttonCentre(centre, yaw, b)), color = { 0.91, 0.27, 0.17, 0.85 }, label = b.label } }
+      { baseTranslationGlobal = at(M.buttonCentre(centre, yaw, b)), color = M.BUTTON_COLOR, label = b.label } }
     links[#links + 1] = { id, 'action0', M.buttonAction(b.id) }
   end
   local at = { pos = xyz(centre) }
@@ -497,7 +512,7 @@ end
 
 -- { on = bool, where = 'middle' | 'wheel', spots = { [key] = spot }, nudge = { [key] = { x, y, z } } }
 -- key: the model for the middle of the dash, 'wheel:<model>' behind the wheel
-local cfg = { on = false, where = 'middle', spots = {}, nudge = {} }
+local cfg = { on = false, where = 'middle', spots = {}, nudge = {}, fix = {} }
 M.store = {
   read = function() return jsonReadFile and jsonReadFile(M.FILE) or nil end,
   write = function(t) if jsonWriteFile then jsonWriteFile(M.FILE, t, true) end end,
@@ -506,7 +521,7 @@ M.store = {
 function M.load()
   local ok, t = pcall(M.store.read)
   t = ok and type(t) == 'table' and t or {}
-  cfg = { on = t.on == true, where = whereOf(t.where), spots = {}, nudge = {} }
+  cfg = { on = t.on == true, where = whereOf(t.where), spots = {}, nudge = {}, fix = {} }
   for model, s in pairs(type(t.spots) == 'table' and t.spots or {}) do
     if type(s) == 'table' and s.v == M.SPOT_VERSION and pos(s.eye) and pos(s.centre) and type(s.group) == 'string' then
       local ok2 = true
@@ -521,6 +536,10 @@ function M.load()
     end
   end
   for model, n in pairs(type(t.nudge) == 'table' and t.nudge or {}) do cfg.nudge[model] = clampNudge(n) end
+  for model, f in pairs(type(t.fix) == 'table' and t.fix or {}) do
+    local c = M.cleanFix(f)
+    if len(c) > 0 then cfg.fix[model] = { x = round(c.x), y = round(c.y), z = round(c.z) } end
+  end
 end
 
 local function save() pcall(M.store.write, cfg) end
@@ -549,7 +568,21 @@ function M.spot(model)
   return s and whereOf(s.where) == cfg.where and s or nil
 end
 function M.setSpot(model, spot)
-  if model and type(spot) == 'table' then cfg.spots[nkey(model, whereOf(spot.where))] = spot save() end
+  if model and type(spot) == 'table' then
+    local k = nkey(model, whereOf(spot.where))
+    cfg.spots[k] = spot
+    cfg.fix[k] = nil -- measured again: the boxes are checked again too
+    save()
+  end
+end
+-- the click boxes' shift for this model where the phone stands now (see buildPart)
+function M.fixOf(model) return M.cleanFix(model and cfg.fix[nkey(model)]) end
+function M.setFix(model, f)
+  if not model then return false end
+  local c = M.cleanFix(f)
+  cfg.fix[nkey(model)] = len(c) > 0 and { x = round(c.x), y = round(c.y), z = round(c.z) } or nil
+  save()
+  return true
 end
 function M.nudgeOf(model) return clampNudge(model and cfg.nudge[nkey(model)]) end
 
@@ -576,7 +609,7 @@ end
 -- the part for a car of this model, or nil when the switch is off or the car is not measured yet
 function M.partFor(model)
   local spot = cfg.on and M.spot(model)
-  return spot and M.buildPart(spot, cfg.nudge[nkey(model)]) or nil
+  return spot and M.buildPart(spot, cfg.nudge[nkey(model)], cfg.fix[nkey(model)]) or nil
 end
 
 ------------------------------------------------------------------------------------------ the parts tree

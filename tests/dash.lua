@@ -137,14 +137,14 @@ test('the part covers the screen with a 6 x 12 click grid and moves with the nud
   local depth = dash.vec.dot(dash.vec.sub(a, centre), face)
   assert(depth < 0 and depth - size.y / 2 > -0.0125 and depth + size.y / 2 < -0.0004, 'behind the screen: ' .. depth)
   assert(near(size.x, dash.SCREEN_W / dash.COLS, 1e-9) and near(size.z, dash.SCREEN_H / dash.ROWS, 1e-9) and size.y <= 0.004)
-  assert(first[11].color[4] == 0, 'clear')
+  assert(first[11].color[4] <= 0.05, 'nearly clear')
   -- the six buttons stand beside the screen, left and right of it; the phone page decides what they do
   local accept, up
   for i = n - #dash.BUTTONS + 1, n do
     local row = part.triggers2[i]
     if row[1] == 'ceb_l1' then accept = row end
     if row[1] == 'ceb_r1' then up = row end
-    assert(type(row[11].label) == 'string' and row[11].label ~= '')
+    assert(row[11].label == '', 'the car sets the label to what the button does now')
   end
   assert(accept and up and part.triggerEventLinks2[n][3] == dash.buttonAction(dash.BUTTONS[#dash.BUTTONS].id))
   assert(part.triggerEventLinks2[n][3] == 'cargoEarthButton_r3' and dash.isButton('l1') and not dash.isButton('up'))
@@ -321,3 +321,45 @@ test('a loaded car keeps only first groups; the car as it loaded keeps them all'
 end)
 
 print('Dash phone: ' .. total .. ' checks passed')
+
+test('the boxes found off the screen in the car are measured and moved onto it, per model', function()
+  reset(nil)
+  local live = require('cargoEarth/dashlive')
+  local v = dash.vec
+  local spot = assert(dash.findSpot(car(EYE), EYE))
+  dash.setOn(true)
+  dash.setSpot('pigeon', spot)
+  local centre, yaw = dash.placement(spot)
+  -- the car stands somewhere in the world, turned 30 degrees; the game put the boxes 2 cm to one side
+  local c, s = math.cos(math.rad(30)), math.sin(math.rad(30))
+  local function world(p) return { x = 100 + p.x * c - p.y * s, y = -40 + p.x * s + p.y * c, z = 5 + p.z } end
+  local nodes = {}
+  for _, k in ipairs({ 'ref', 'x', 'y' }) do nodes[spot[k].name] = { jbeam = spot[k].pos, world = world(spot[k].pos) } end
+  local shift = { x = 0.02, y = 0, z = 0 }
+  local boxes = {}
+  for _, cr in ipairs({ { 1, 1 }, { dash.COLS, 1 }, { 1, dash.ROWS }, { dash.COLS, dash.ROWS } }) do
+    boxes['cep_' .. cr[1] .. '_' .. cr[2]] = world(v.add(dash.cellCentre(centre, yaw, cr[1], cr[2]), shift))
+  end
+  local off, spread = live.measure(spot, centre, yaw, { x = 0, y = 0, z = 0 }, nodes, boxes)
+  assert(off and near(off.x, 0.02, 1e-6) and near(off.y, 0, 1e-6) and near(off.z, 0, 1e-6) and spread < 1e-6)
+  -- kept for the model; the next part moves the boxes and buttons back, not the phone
+  dash.setFix('pigeon', v.sub({ x = 0, y = 0, z = 0 }, off))
+  local part = dash.partFor('pigeon')
+  local plain = dash.buildPart(spot)
+  assert(near(part.triggers2[2][11].baseTranslationGlobal.x, plain.triggers2[2][11].baseTranslationGlobal.x - 0.02, 1e-4))
+  assert(near(part.triggers2[#part.triggers2][11].baseTranslationGlobal.x, plain.triggers2[#plain.triggers2][11].baseTranslationGlobal.x - 0.02, 1e-4))
+  assert(part.flexbodies[2][4].pos.x == plain.flexbodies[2][4].pos.x, 'the phone stays')
+  dash.load()
+  assert(near(dash.fixOf('pigeon').x, -0.02, 1e-4), 'kept through a restart')
+  dash.setSpot('pigeon', spot)
+  assert(dash.fixOf('pigeon').x == 0, 'measured again: checked again')
+  assert(dash.cleanFix({ x = 1, y = 0, z = 0 }).x == 0, 'a wild fix is dropped')
+  -- labels and the hidden grid on the trigger objects
+  local trig = { cep_1_1 = {}, cep_2_1 = {}, ceb_l1 = {}, ceb_r3 = {} }
+  assert(live.hideGrid(trig) == 2 and trig.cep_1_1.visibleDistance == 0)
+  live.applyLabels(trig, { l1 = 'Accept the order' })
+  assert(trig.ceb_l1.label == 'Accept the order' and trig.ceb_l1.visibleDistance > 0)
+  assert(trig.ceb_r3.label == '' and trig.ceb_r3.visibleDistance == 0, 'nothing to do: no label, not drawn')
+  reset(nil)
+end)
+

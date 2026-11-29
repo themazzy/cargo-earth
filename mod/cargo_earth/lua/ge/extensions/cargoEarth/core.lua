@@ -6218,6 +6218,7 @@ function M.dashSides(labels)
     if type(l) == 'string' and l ~= '' then t[b.id] = l:sub(1, 60) end
   end
   M.dashSideLabels[id] = t
+  require('cargoEarth/dashlive').setLabels(id, t)
   return true
 end
 function M.onVehicleTriggerActionLabel(data)
@@ -6234,6 +6235,7 @@ end
 function M.dashPhonePart(vehId)
   log('I', 'cargoEarth', 'dash phone holder running in car ' .. tostring(vehId))
   dash.partCar(tonumber(vehId))
+  require('cargoEarth/dashlive').started(tonumber(vehId))
 end
 
 -- The dash phone asks the same few questions over and over (its state twice a second): each is compiled once.
@@ -6423,6 +6425,11 @@ end
 -- every frame, even before a career is loaded: a new car gets the phone a moment after it appears
 local function dashTick(dt)
   dashClock = dashClock + (dt or 0)
+  if require('cargoEarth/dashlive').busy() then
+    local pv = M.G.vehicle and M.G.vehicle()
+    -- the boxes found off the screen: moved with one rebuild of the car, like a nudge
+    require('cargoEarth/dashlive').tick(dt, pv and pv.id, pv and pv.model, function() dashMoveSoon() end)
+  end
   if not dashCheckAt or dashClock < dashCheckAt then return end
   dashCheckAt = nil
   local v = M.G.vehicle and M.G.vehicle()
@@ -6692,7 +6699,7 @@ function M.onBeforeVehicleReplaced(id)
   end
 end
 
-function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
+function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil require('cargoEarth/dashlive').drop(id) dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
 -- the game is putting a car together: its nodes still carry all their groups (cargoEarth/dash.lua)
 function M.onJbeamLoadingPhase2(_, objID, vehicle) dash.captureLoading(objID, vehicle) end
 function M.onVehicleSwitched() M.dashCheckSoon() end
@@ -6749,6 +6756,7 @@ function M.onClientEndMission()
   dash.forgetLoaded()
   dash.forget()
   M.dashSideLabels = {}
+  require('cargoEarth/dashlive').forget()
   S.resumeTrip, S.busHome = nil, nil
   releaseStorage()
   clearFreight()
