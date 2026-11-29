@@ -4738,19 +4738,64 @@ test('the phone\'s offline screen switches between food delivery and freight', f
   assert(s.mode == 'courier')
 end)
 
-test('the buttons beside the dash phone switch online and offline, and pass the rest to the phone', function()
+test('keys for the phone: online and offline, the rest to the phone, the six buttons to whichever phone is there', function()
   local core, s = fresh()
   assert(not s.phone.online)
-  core.dashButton('online')
-  assert(s.phone.online, 'online')
-  core.dashButton('online')
+  assert(core.hotkey('online') and s.phone.online, 'online')
+  core.hotkey('online')
   assert(not s.phone.online, 'and offline again')
   local asked = {}
   local real = core.phoneAction
   core.phoneAction = function(a) asked[#asked + 1] = a end
-  core.dashButton('accept') core.dashButton('decline') core.dashButton('gps') core.dashButton('os.exit')
+  core.hotkey('accept') core.hotkey('decline') core.hotkey('gps')
+  assert(not core.hotkey('os.exit') and not core.hotkey(nil))
   core.phoneAction = real
   assert(#asked == 3 and asked[1] == 'accept' and asked[2] == 'decline' and asked[3] == 'gps')
+  core.phoneTab('orders')
+  core.hotkey('tab') assert(core.phoneTab() == 'map')
+  core.hotkey('tab') assert(core.phoneTab() == 'radio')
+  core.hotkey('tab') assert(core.phoneTab() == 'orders', 'round to Work')
+  -- a side button: the dash phone when the car has one running, else the floating phone
+  local sent, queued = {}, nil
+  local oldBe, oldGet, oldHooks = be, getObjectByID, guihooks
+  guihooks = { trigger = function(name, data) sent[#sent + 1] = { name, data } end }
+  be = { getPlayerVehicleID = function() return 7 end }
+  getObjectByID = function(id) return id == 7 and { queueLuaCommand = function(_, cmd) queued = cmd end } or nil end
+  local dash = require('cargoEarth/dash')
+  assert(core.hotkey('l2') and sent[1][1] == 'CargoEarthSide' and sent[1][2].slot == 'l2' and not queued)
+  dash.partCar(7)
+  assert(core.hotkey('r1') and #sent == 1 and queued:find('button%("r1"%)'), 'to the dash phone')
+  assert(not core.hotkey('r4'))
+  core.hotkey('fold')
+  assert(sent[2][1] == 'CargoEarthHotkey' and sent[2][2].name == 'fold')
+  dash.dropCar(7)
+  be, getObjectByID, guihooks = oldBe, oldGet, oldHooks
+end)
+
+test('pointing at a button beside the dash phone shows what it does on the screen shown now', function()
+  local core = fresh()
+  local oldGet, oldEncode = getObjectByID, jsonEncode
+  getObjectByID = function(id) return id == 5 and { queueLuaCommand = function() end } or nil end
+  jsonEncode = function() return 'null' end
+  cargoEarth_core = core
+  core.dashCall(5, 1, 'cargoEarth_core and cargoEarth_core.dashSides({l1 = "Accept the order", r9 = "x", l2 = 4}) and nil')
+  getObjectByID, jsonEncode, cargoEarth_core = oldGet, oldEncode, nil
+  assert(core.dashCaller == nil, 'only during the call')
+  local d = { actionName = 'cargoEarthButton_l1', vehicleId = 5, title = 'Phone button, left top' }
+  core.onVehicleTriggerActionLabel(d)
+  assert(d.title == 'Accept the order')
+  d = { actionName = 'cargoEarthButton_l2', vehicleId = 5, title = 'Phone button' }
+  core.onVehicleTriggerActionLabel(d)
+  assert(d.title == 'Nothing here' and d.color, 'nothing on this screen')
+  d = { actionName = 'cargoEarthButton_l1', vehicleId = 6, title = 'Phone button' }
+  core.onVehicleTriggerActionLabel(d)
+  assert(d.title == 'Phone button', 'another car: as it was')
+  d = { actionName = 'horn', vehicleId = 5, title = 'Horn' }
+  core.onVehicleTriggerActionLabel(d)
+  assert(d.title == 'Horn', 'other triggers untouched')
+  assert(not core.dashSides({ l1 = 'x' }), 'only from a car\'s phone')
+  core.onVehicleDestroyed(5)
+  assert(core.dashSideLabels[5] == nil)
 end)
 
 test('one radio for both phones: the UI page plays it while it checks in, else the helper', function()

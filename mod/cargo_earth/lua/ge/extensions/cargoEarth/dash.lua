@@ -24,7 +24,11 @@ M.SPOT_VERSION = 2                     -- bump when findSpot changes, so saved s
 M.COLS, M.ROWS = 6, 12
 M.SCREEN_W = 0.100                     -- must match tools/make-phone-mesh.py
 M.SCREEN_H = 0.100 * 560 / 290
-M.DEPTH = 0.012                        -- how thick each click box is
+M.DEPTH = 0.012                        -- how thick each button beside the phone is
+-- The click grid lies inside the phone, just behind the screen glass (the screen is at 0, the case's front at
+-- -0.5 mm): the screen hides the boxes, so the grid no longer sits in front of what the phone shows. A press finds the
+-- box through the screen all the same (the game's trigger ray only looks at triggers).
+M.GRID_DEPTH, M.GRID_Y = 0.003, -0.0025
 M.YAW_STEP, M.YAW_MAX = 5, 70          -- the meshes come turned in 5 degree steps (tools/make-dash-phone.py)
 M.NUDGE_STEP, M.NUDGE_MAX = 0.01, 0.25 -- metres per press, and the most a nudge moves the phone
 -- the triggers2 header every stock car uses (e.g. vehicles/pigeon/pigeon_interior.jbeam)
@@ -296,8 +300,8 @@ end
 
 function M.cellCentre(centre, yaw, col, row)
   local cw, ch = M.SCREEN_W / M.COLS, M.SCREEN_H / M.ROWS
-  -- seen by the driver, +x is on the left: the page's left edge (column 1) is at +x; 4 mm in front of the screen
-  return add(centre, turn(v3(M.SCREEN_W / 2 - (col - 0.5) * cw, 0.004, M.SCREEN_H / 2 - (row - 0.5) * ch), yaw))
+  -- seen by the driver, +x is on the left: the page's left edge (column 1) is at +x; just behind the screen
+  return add(centre, turn(v3(M.SCREEN_W / 2 - (col - 0.5) * cw, M.GRID_Y, M.SCREEN_H / 2 - (row - 0.5) * ch), yaw))
 end
 
 -- How the game turns a box trigger. It does not lay the box along the trigger's three nodes as they are: it points the
@@ -403,22 +407,30 @@ function M.boxTurn(spot, yaw)
 end
 
 -- A box w wide and h high on the phone: { x = across, y = through, z = up }, for boxes turned by boxTurn.
+-- With no size: one cell of the click grid, the whole cell (no gaps to miss between) and thin.
 function M.boxSize(w, h)
-  return { x = w or M.SCREEN_W / M.COLS * 0.98, y = M.DEPTH, z = h or M.SCREEN_H / M.ROWS * 0.98 }
+  if not w then return { x = M.SCREEN_W / M.COLS, y = M.GRID_DEPTH, z = M.SCREEN_H / M.ROWS } end
+  return { x = w, y = M.DEPTH, z = h }
 end
 
--- Labelled buttons beside the phone, for what you do most while driving. side: 'left' or 'right' as the driver sees
--- it; slot: 1 at the top. The car's controller (lua/vehicle/controller/cargoEarthPhone.lua) runs them: scrolling in
--- the page, the rest through cargoEarth_core.dashButton. Their titles are in cargo_earth_phone.interaction.json
--- (tools/make-dash-phone.py).
+-- Six buttons beside the phone, three on each side. side: 'left' or 'right' as the driver sees it; slot: 1 at the top.
+-- What each does changes with the screen the phone shows (the phone app's sideButtons: on Work Accept and Decline, on
+-- Radio Play and the next station, on Map zoom and routes), and the phone marks each one at the screen's edge. The
+-- car's controller (lua/vehicle/controller/cargoEarthPhone.lua) hands a press to the page; the game shows the button's
+-- current meaning when you point at it (core.onVehicleTriggerActionLabel). Keep the ids the same as
+-- tools/make-dash-phone.py and the phone app's SIDE_SLOTS.
 M.BUTTONS = {
-  { id = 'online', label = 'Go online / offline', side = 'left', slot = 1 },
-  { id = 'accept', label = 'Accept the order', side = 'left', slot = 2 },
-  { id = 'decline', label = 'Decline the order', side = 'left', slot = 3 },
-  { id = 'up', label = 'Scroll up', side = 'right', slot = 1 },
-  { id = 'down', label = 'Scroll down', side = 'right', slot = 2 },
-  { id = 'gps', label = 'Route to the next stop', side = 'right', slot = 3 },
+  { id = 'l1', label = 'Phone button', side = 'left', slot = 1 },
+  { id = 'l2', label = 'Phone button', side = 'left', slot = 2 },
+  { id = 'l3', label = 'Phone button', side = 'left', slot = 3 },
+  { id = 'r1', label = 'Phone button', side = 'right', slot = 1 },
+  { id = 'r2', label = 'Phone button', side = 'right', slot = 2 },
+  { id = 'r3', label = 'Phone button', side = 'right', slot = 3 },
 }
+function M.isButton(id)
+  for _, b in ipairs(M.BUTTONS) do if b.id == id then return true end end
+  return false
+end
 M.BUTTON_W, M.BUTTON_H, M.BUTTON_GAP = 0.030, 0.045, 0.012
 function M.buttonAction(id) return 'cargoEarthButton_' .. id end
 function M.buttonCentre(centre, yaw, b)
@@ -448,8 +460,8 @@ function M.buildPart(spot, nudge)
         rot, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 },
         -- the box's middle in jbeam coordinates: the game turns it into the trigger's own frame
         -- (lua/common/jbeam/sections/events.lua)
-        -- nearly clear: the screen shows what is under them
-        { baseTranslationGlobal = xyz(M.cellCentre(centre, yaw, col, row)), color = { 1, 1, 1, 0.04 } } }
+        -- clear, and behind the screen anyway
+        { baseTranslationGlobal = xyz(M.cellCentre(centre, yaw, col, row)), color = { 1, 1, 1, 0 } } }
       links[#links + 1] = { id, 'action0', M.action(col, row) }
     end
   end

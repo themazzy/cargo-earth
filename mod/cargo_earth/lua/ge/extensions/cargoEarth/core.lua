@@ -6168,13 +6168,66 @@ function M.openMenu(panel, view)
   return true
 end
 
--- a labelled button beside the dash phone (cargoEarth/dash.lua M.BUTTONS)
-function M.dashButton(name)
-  if name == 'online' then
-    return M.phoneAction(S.phone and S.phone.online and 'offline' or 'online')
-  elseif name == 'accept' or name == 'decline' or name == 'gps' then
-    return M.phoneAction(name)
+-- Keys for the phone: optional input actions, bound in Options > Controls (lua/ge/extensions/core/input/actions/
+-- cargoEarth.json, no key set by default). Everything they do is also on the phone's screen.
+-- l1-l3 / r1-r3: the buttons beside the dash phone, which do what fits the screen shown. They go to the dash phone when
+-- the car has one running, else to the floating phone. The rest work the same whichever phone shows.
+M.HOTKEY_TABS = { orders = 'map', map = 'radio', radio = 'orders' }
+function M.hotkey(name)
+  if type(name) ~= 'string' then return false end
+  if dash.isButton(name) then
+    local id = be and be.getPlayerVehicleID and be:getPlayerVehicleID(0)
+    local veh = id and id >= 0 and dash.isPartCar(id) and getObjectByID and getObjectByID(id)
+    if veh then
+      veh:queueLuaCommand(string.format(
+        'local c = controller.getControllerSafe("cargoEarthPhone") if c and c.button then c.button(%q) end', name))
+    elseif guihooks and guihooks.trigger then
+      guihooks.trigger('CargoEarthSide', { slot = name })
+    end
+    return true
   end
+  if name == 'online' then
+    M.phoneAction(S.phone and S.phone.online and 'offline' or 'online')
+  elseif name == 'accept' or name == 'decline' or name == 'gps' then
+    M.phoneAction(name)
+  elseif name == 'tab' then
+    M.phoneTab(M.HOTKEY_TABS[S.phoneTab or 'orders'] or 'orders')
+  elseif name == 'radio' then
+    radioLoadPrefs()
+    local w = radio.want
+    if w.on then M.radioDo('stop') elseif w.station then M.radioDo('play', w.station) end
+  elseif name == 'menu' then
+    M.openMenu('toggle')
+  elseif name == 'fold' then
+    if guihooks and guihooks.trigger then guihooks.trigger('CargoEarthHotkey', { name = 'fold' }) end
+  else
+    return false
+  end
+  return true
+end
+
+-- What each button beside a car's dash phone does now, as the phone page says (slot -> label). The game shows it when
+-- you point at the button (onVehicleTriggerActionLabel); a slot with nothing shows "Nothing here".
+M.dashSideLabels = {}
+function M.dashSides(labels)
+  local id = M.dashCaller
+  if not id or type(labels) ~= 'table' then return false end
+  local t = {}
+  for _, b in ipairs(dash.BUTTONS) do
+    local l = labels[b.id]
+    if type(l) == 'string' and l ~= '' then t[b.id] = l:sub(1, 60) end
+  end
+  M.dashSideLabels[id] = t
+  return true
+end
+function M.onVehicleTriggerActionLabel(data)
+  if type(data) ~= 'table' or type(data.actionName) ~= 'string' then return end
+  local slot = data.actionName:match('^cargoEarthButton_(%w+)$')
+  if not slot or not dash.isButton(slot) then return end
+  local t = M.dashSideLabels[tonumber(data.vehicleId) or -1]
+  if not t then return end
+  if t[slot] then data.title = t[slot]
+  else data.title, data.color = 'Nothing here', { 0.45, 0.45, 0.45, 0.6 } end
 end
 
 -- a car's phone holder has started its screen
@@ -6201,7 +6254,9 @@ function M.dashCall(vehId, id, cmd)
   if not veh or not M.dashAllowed(cmd) then return end
   local fn = dashChunk(cmd)
   local ok, value = false, nil
+  M.dashCaller = tonumber(vehId) -- the car whose phone asks (dashSides)
   if fn then ok, value = pcall(fn) end
+  M.dashCaller = nil
   local json = jsonEncode(ok and value or nil) or 'null'
   veh:queueLuaCommand(string.format(
     'local c = controller.getControllerSafe("cargoEarthPhone") if c and c.reply then c.reply(%d, %q) end',
@@ -6637,7 +6692,7 @@ function M.onBeforeVehicleReplaced(id)
   end
 end
 
-function M.onVehicleDestroyed(id) dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
+function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
 -- the game is putting a car together: its nodes still carry all their groups (cargoEarth/dash.lua)
 function M.onJbeamLoadingPhase2(_, objID, vehicle) dash.captureLoading(objID, vehicle) end
 function M.onVehicleSwitched() M.dashCheckSoon() end
@@ -6693,6 +6748,7 @@ end
 function M.onClientEndMission()
   dash.forgetLoaded()
   dash.forget()
+  M.dashSideLabels = {}
   S.resumeTrip, S.busHome = nil, nil
   releaseStorage()
   clearFreight()
