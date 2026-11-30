@@ -809,33 +809,31 @@ test('teleporting during a job lets a trailer left behind be restored where you 
   assert(s.job.trailerAt == nil)
 end)
 
-test('a helper area takes over from the BeamNG.Earth fallback cells inside it', function()
+test('a helper area takes over the BeamNG.Earth rows it has, and leaves the rest with their cell', function()
   local core, s = fresh()
   s.idx, s.fidx = nil, nil
-  s.earthPlaces = {done = {['earth:2133_1167'] = {ok = true}}}
   core.onHelperArea({key = 'earth:2133_1167', areaFormat = 'earth', release = 'earth-places:1', grocers = {}, tiles = {},
-    restaurants = {{'earth:r', 42.67, 23.35, 42.67, 23.35, 'Pizza Sofia', 'pizza', ''}},
-    autos = {{'earth:t', 42.67, 23.35, 'Grand Hotel', 't', ''}},
+    restaurants = {{'earth:r', 42.67, 23.35, 42.67, 23.35, 'Pizza Sofia', 'pizza', ''},
+      {'earth:out', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', ''}},
+    autos = {{'earth:t', 42.67, 23.35, 'Grand Hotel', 't', ''}, {'earth:t2', 42.701, 23.35, 'Edge Hotel', 't', ''}},
     depots = {{id = 'earth:y', n = 'Sofia Yard', t = 'yard', g = {42.67, 23.35}}}})
-  assert(#s.fidx.restaurants == 1 and s.idx.byId['ce:stream:earth:y'] or s.idx.byId['earth:y'])
+  assert(#s.fidx.restaurants == 2 and s.idx.byId['earth:y'])
   core.onHelperArea({key = '426_233', release = 'r', grocers = {}, tiles = {},
     restaurants = {{'o1', 42.67, 23.35, 42.67, 23.35, 'Pizza Sofia', 'pizza', 'Sofia'}},
     autos = {{'o2', 42.67, 23.35, 'Grand Hotel', 't', 'Sofia'}},
     depots = {{id = 'overture:y', n = 'Sofia Yard', t = 'yard', g = {42.67, 23.35}}}})
-  assert(#s.fidx.restaurants == 1 and s.fidx.restaurants[1].id == 'o1', 'the helper row, not the Earth one')
-  assert(not food.hasArea(s.fidx, 'earth:2133_1167') and s.earthPlaces.done['earth:2133_1167'] == nil)
-  assert(not s.idx.byId['earth:y'] and not s.idx.byId['ce:stream:earth:y'], 'the Earth workplace went')
-  assert(s.autoIdx.ids.o2 and not s.autoIdx.ids['earth:t'], 'car places are not listed twice')
-  -- a cell just outside the area whose answer reached across its edge goes too; one far away stays (Codex)
-  core.onHelperArea({key = 'earth:2134_1167', areaFormat = 'earth', release = 'earth-places:2', grocers = {}, tiles = {},
-    restaurants = {{'earth:edge', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', ''}}})
-  core.onHelperArea({key = 'earth:2150_1167', areaFormat = 'earth', release = 'earth-places:3', grocers = {}, tiles = {},
-    restaurants = {{'earth:far', 43.0, 23.35, 43.0, 23.35, 'Far Pizza', 'pizza', ''}}})
-  core.onHelperArea({key = '427_233', release = 'r', grocers = {}, tiles = {},
-    restaurants = {{'o3', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', 'Sofia'}}})
   local ids = {}
   for _, x in ipairs(s.fidx.restaurants) do ids[x.id] = true end
-  assert(ids.o3 and not ids['earth:edge'] and ids['earth:far'], 'the edge place is the helper\'s now')
+  assert(ids.o1 and not ids['earth:r'] and ids['earth:out'], 'the helper row in, the Earth row out; the edge one stays')
+  assert(not s.idx.byId['earth:y'] and s.idx.byId['overture:y'], 'the Earth workplace inside went')
+  assert(s.autoIdx.ids.o2 and not s.autoIdx.ids['earth:t'] and s.autoIdx.ids['earth:t2'], 'car places: same rule')
+  -- the edge place's own helper area: handed over too, and dropping the Earth cell later loses nothing
+  core.onHelperArea({key = '427_233', release = 'r', grocers = {}, tiles = {},
+    restaurants = {{'o3', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', 'Sofia'}}})
+  food.dropArea(s.fidx, 'earth:2133_1167')
+  ids = {}
+  for _, x in ipairs(s.fidx.restaurants) do ids[x.id] = true end
+  assert(ids.o1 and ids.o3 and not ids['earth:out'], 'both helper rows stay after the cell is dropped')
 end)
 
 test('BeamNG.Earth fallback addresses never replace a helper tile and merge across cells', function()

@@ -3658,36 +3658,22 @@ local function areaCentre(key)
 end
 M.areaCentre = areaCentre
 
--- A helper area came: the BeamNG.Earth fallback cells inside it go, so its full rows are not taken for duplicates of
--- theirs (food skips a place of the same name nearby; fuel, car places and workplaces would be listed twice).
+-- A helper area came: the BeamNG.Earth fallback rows standing inside it go from the fuel, car-place and workplace
+-- lists (the helper's own rows for the same places come with it; ids differ, so both would be listed). Rows outside it
+-- stay with their cell (Codex). Restaurants are handed over by food.addArea itself (a helper row takes the place of
+-- an Earth row of the same name nearby).
 function M.dropEarthUnder(key)
   local r, c = tostring(key):match('^(%-?%d+)_(%-?%d+)$')
-  if not (r and S.fidx and S.fidx.areas) then return end
+  if not r then return 0 end
   r, c = tonumber(r), tonumber(c)
-  -- every cell whose answer (RADIUS_M round a point in it) can reach into the helper area: a place near the edge
-  -- belongs to the first area that brought it, so a cell left out would keep it from the helper's rows (Codex)
-  local ep = require('cargoEarth/earthplaces')
-  local s0, w0, n0, e0 = r * 0.1, c * 0.1, (r + 1) * 0.1, (c + 1) * 0.1
-  local dLat = ep.RADIUS_M / 111320
-  local dLon = dLat / math.max(0.2, math.cos(math.rad((s0 + n0) / 2)))
-  local gone = {}
-  for _, k in ipairs(S.fidx.areas.order) do
-    local er, ec = k:match('^earth:(%-?%d+)_(%-?%d+)$')
-    if er then
-      local cs, cw = tonumber(er) * ep.CELL, tonumber(ec) * ep.CELL
-      if cs < n0 + dLat and cs + ep.CELL > s0 - dLat and cw < e0 + dLon and cw + ep.CELL > w0 - dLon then
-        gone[#gone + 1] = k
-      end
-    end
+  local function inside(lat, lon)
+    return type(lat) == 'number' and type(lon) == 'number' and math.floor(lat / 0.1) == r and math.floor(lon / 0.1) == c
   end
-  for _, k in ipairs(gone) do
-    food.dropArea(S.fidx, k)
-    if S.fuelIdx then fuel.dropArea(S.fuelIdx, k) end
-    if S.autoIdx then fuel.dropArea(S.autoIdx, k) end
-    if S.idx then jobs.dropArea(S.idx, k) end
-    if S.earthPlaces and S.earthPlaces.done then S.earthPlaces.done[k] = nil end
-  end
-  return #gone
+  local n = 0
+  if S.fuelIdx then n = n + fuel.dropRowsWhere(S.fuelIdx, '^earth:', inside) end
+  if S.autoIdx then n = n + fuel.dropRowsWhere(S.autoIdx, '^earth:', inside) end
+  if S.idx then n = n + jobs.dropRowsWhere(S.idx, '^earth:', inside) end
+  return n
 end
 
 local function onHelperArea(data)

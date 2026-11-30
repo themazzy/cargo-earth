@@ -145,14 +145,29 @@ function M.addArea(idx, data, onDrop)
     table.insert(grid[k], r)
   end
   for _, r in ipairs(idx.restaurants) do remember(r) end
+  local partial = data.areaFormat == 'earth'
+  idx.partialOwner = idx.partialOwner or {}   -- [restaurant id] = the Earth fallback cell that brought it
+  local handed = {}
   local function dup(row)
     local lat, lon = row[4], row[5]
     for dy = -1, 1 do
       for dx = -1, 1 do
         local k = math.floor(lat / 0.002) + dy .. ':' .. math.floor(lon / 0.003) + dx
         for _, r in ipairs(grid[k] or {}) do
-          if r.n == row[6] and (r.cat == 'grocery') == (row[7] == 'grocery')
-            and M.km(lat, lon, r.g[1], r.g[2]) * 1000 <= M.DUP_M then return true end
+          if not handed[r.id] and r.n == row[6] and (r.cat == 'grocery') == (row[7] == 'grocery')
+            and M.km(lat, lon, r.g[1], r.g[2]) * 1000 <= M.DUP_M then
+            -- a helper row takes the place of an Earth fallback row: the full data wins, and it stays when the
+            -- fallback cell is dropped (Codex)
+            local owner = not partial and idx.partialOwner[r.id]
+            if owner then
+              handed[r.id] = true
+              local a = idx.areas.byKey[owner]
+              if a then a.ids[r.id] = nil end
+              idx.partialOwner[r.id] = nil
+              return false
+            end
+            return true
+          end
         end
       end
     end
@@ -170,12 +185,17 @@ function M.addArea(idx, data, onDrop)
         idx.restaurants[#idx.restaurants + 1] = pickup
         remember(pickup)
         ids[row[1]] = true
+        if partial then idx.partialOwner[row[1]] = data.key end
         added = added + 1
       end
     end
   end
+  if next(handed) then
+    local keep = {}
+    for _, r in ipairs(idx.restaurants) do if not handed[r.id] then keep[#keep + 1] = r end end
+    idx.restaurants = keep
+  end
   local tiles = {}
-  local partial = data.areaFormat == 'earth'
   for k, rows in pairs(data.tiles or {}) do
     if partial then
       -- BeamNG.Earth's places cover 3 km, not whole tiles: kept apart per cell, merged, and used only where no helper
@@ -204,7 +224,11 @@ function M.dropArea(idx, key)
   local a = idx.areas and idx.areas.byKey[key]
   if not a then return end
   local keep = {}
-  for _, r in ipairs(idx.restaurants) do if not a.ids[r.id] then keep[#keep + 1] = r end end
+  for _, r in ipairs(idx.restaurants) do
+    if a.ids[r.id] then
+      if idx.partialOwner then idx.partialOwner[r.id] = nil end
+    else keep[#keep + 1] = r end
+  end
   idx.restaurants = keep
   for _, k in ipairs(a.tiles) do
     if a.partial then

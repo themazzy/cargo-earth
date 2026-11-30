@@ -17,7 +17,7 @@ Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). 
   `places()` (modding API 1.4, 3 km) fill the same area slots: restaurants, grocers, fuel stations, taxi destinations,
   workplaces, and other named places as customers (there are no street addresses this way), with the helper's own
   confidence limits and workplace types. Where the depot pack applies (Czechia) it adds no workplaces. When a helper
-  area comes, the fallback cells inside it are dropped.
+  area comes, its rows take over the fallback's rows for the same places; fallback places outside it stay.
 - **Company vehicles need room (M2).** A bus, coach or company truck replaces your car only with room for its length
   ahead and behind; at a bus depot the player is asked to park in open space and it tries again.
 - **Wrecks wait for steady ground (M3).** The broken-down car is put by the road only within 120 m of the pickup or

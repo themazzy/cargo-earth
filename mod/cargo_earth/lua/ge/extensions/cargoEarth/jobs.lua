@@ -194,6 +194,22 @@ function M.dropArea(idx, key)
   rebuild(idx)
 end
 
+-- Remove the workplaces of streamed areas whose key matches keyPattern that stand where inside(lat, lon) says.
+function M.dropRowsWhere(idx, keyPattern, inside)
+  local st = idx and idx.stream
+  if not st then return 0 end
+  local n = 0
+  for key, rows in pairs(st.areas) do
+    if key:match(keyPattern) then
+      for i = #rows, 1, -1 do
+        if inside(rows[i].g[1], rows[i].g[2]) then table.remove(rows, i) n = n + 1 end
+      end
+    end
+  end
+  if n > 0 then rebuild(idx) end
+  return n
+end
+
 local function merged(opts)
   local o = {}
   for k, v in pairs(M.defaults) do o[k] = v end

@@ -275,6 +275,22 @@ function M.addArea(idx, key, rows)
   return n
 end
 
+-- Remove the rows of areas whose key matches keyPattern that stand where inside(lat, lon) says. How many.
+function M.dropRowsWhere(idx, keyPattern, inside)
+  local n = 0
+  for cellKey, list in pairs(idx.cells) do
+    for i = #list, 1, -1 do
+      local s = list[i]
+      if type(s.area) == 'string' and s.area:match(keyPattern) and inside(s.g[1], s.g[2]) then
+        idx.ids[s.id], idx.count, n = nil, idx.count - 1, n + 1
+        table.remove(list, i)
+      end
+    end
+    if #list == 0 then idx.cells[cellKey] = nil end
+  end
+  return n
+end
+
 function M.dropArea(idx, key)
   if not idx.areas[key] then return end
   idx.areas[key] = nil
