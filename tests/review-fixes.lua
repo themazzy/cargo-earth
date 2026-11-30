@@ -63,6 +63,21 @@ assert(#calls == 3 and calls[3].opts.radius == 3000, 'driving 5 km on asks round
 calls[3].cb({ places = {} })
 ep.tick(state, 7, 50.01, 14.41, true, places, function() end, function() return false end)
 assert(#calls == 4, 'a cell whose data was dropped is asked again')
+-- a neighbour that shared places with a dropped cell is asked again too, as a new release that replaces it (Codex)
+state = {}
+calls, got = {}, {}
+ep.tick(state, 10, 50.01, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+calls[1].cb({ places = { { id = 'r', name = 'Cafe', category = 'cafe', lat = 50.01, lon = 14.41 } } })
+ep.tick(state, 11, 50.01, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+assert(#calls == 1)
+ep.dropped(state, ep.key(50.03, 14.41))
+ep.tick(state, 12, 50.01, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+assert(#calls == 2, 'a neighbour of a dropped cell is asked again')
+calls[2].cb({ places = { { id = 'r', name = 'Cafe', category = 'cafe', lat = 50.01, lon = 14.41 } } })
+assert(#got == 2 and got[1].key == got[2].key and got[1].release ~= got[2].release, 'the new answer is a new release')
+ep.dropped(state, ep.key(50.5, 14.41))
+ep.tick(state, 13, 50.01, 14.41, true, places, function() end, function() return true end)
+assert(#calls == 2, 'a far cell dropped changes nothing here')
 
 -- trailers: ground near the truck's height, no roof; steady ground; room for a swap; measured deck
 local Vector = {}

@@ -3650,6 +3650,7 @@ local function onHelperArea(data)
   end
   local n, stores = food.addArea(S.fidx, data, function(key)
     helper.forget(key)
+    if S.earthPlaces then require('cargoEarth/earthplaces').dropped(S.earthPlaces, key) end
     fuel.dropArea(S.fuelIdx, key)
     if S.autoIdx then fuel.dropArea(S.autoIdx, key) end
   end)

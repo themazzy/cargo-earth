@@ -61,8 +61,8 @@ function M.key(lat, lon) return 'earth:' .. math.floor(lat / M.CELL) .. '_' .. m
 local function tileKey(lat, lon) return math.floor(lat / M.TILE) .. '_' .. math.floor(lon / M.TILE) end
 
 -- Earth's places { id, name, category, lat, lon, open } -> a helper area for `key` (the same rows the helper sends).
-function M.area(key, places)
-  local out = { key = key, release = M.RELEASE, areaFormat = 'earth', restaurants = {}, grocers = {}, fuel = {},
+function M.area(key, places, gen)
+  local out = { key = key, release = M.RELEASE .. (gen and (':' .. gen) or ''), areaFormat = 'earth', restaurants = {}, grocers = {}, fuel = {},
     autos = {}, depots = {}, tiles = {}, houses = false }
   for _, p in ipairs(type(places) == 'table' and places or {}) do
     local lat, lon, name = type(p) == 'table' and p.lat, type(p) == 'table' and p.lon, type(p) == 'table' and p.name
@@ -108,7 +108,7 @@ function M.tick(state, now, lat, lon, helperDown, places, onArea, has)
   state.done = state.done or {}
   local key = M.key(lat, lon)
   local d = state.done[key]
-  if d and d.ok and has and not has(key) then state.done[key], d = nil, nil end
+  if d and d.ok and (d.stale or (has and not has(key))) then state.done[key], d = nil, nil end
   if d and (d.ok or now < (d.at or 0) + M.RETRY_S) then return true end
   if state.asking and now < state.asking + 160 then return true end
   state.asking = now
@@ -122,12 +122,30 @@ function M.tick(state, now, lat, lon, helperDown, places, onArea, has)
       if r.next and pages < M.PAGES then ask(r.next) return end
       state.asking = nil
       state.done[key] = { ok = #rows > 0, at = now, n = #rows }
-      if #rows > 0 then onArea(M.area(key, rows)) end
+      -- each answer is a new release, so an area asked again replaces the old one and takes back shared places
+      state.gen = (state.gen or 0) + 1
+      if #rows > 0 then onArea(M.area(key, rows, state.gen)) end
     end)
     if not ok or not id then state.asking = nil state.done[key] = { ok = false, at = now } end
   end
   ask(nil)
   return true
+end
+
+-- A cell was dropped from the index. Places it shared with its neighbours (the 3 km answers overlap) went with it, as
+-- the first cell to bring a place owns it: neighbours within reach are asked again when the player is in one (Codex).
+function M.dropped(state, key)
+  local r, c = tostring(key):match('^earth:(%-?%d+)_(%-?%d+)$')
+  if not r or type(state) ~= 'table' or type(state.done) ~= 'table' then return end
+  r, c = tonumber(r), tonumber(c)
+  local reach = math.ceil(M.RADIUS_M * 2 / 1000 / (M.CELL * 111)) + 1
+  for dr = -reach, reach do
+    for dc = -reach, reach do
+      local d = state.done['earth:' .. (r + dr) .. '_' .. (c + dc)]
+      if d and d.ok then d.stale = true end
+    end
+  end
+  state.done[key] = nil
 end
 
 return M
