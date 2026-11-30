@@ -45,6 +45,9 @@ Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). 
 - **Settings spacing (round 7).** Settings rows sat in plain wrapper blocks, so the list's spacing did not reach them and
   they touched. They now sit in a spaced stack, the dash position rows line up, and the two career buttons share a row.
   The layout test fails if rows are grouped in a plain wrapper again.
+- **Narrow phone (round 7).** When the phone app is made narrower than its 290 px default, button words no longer break
+  in the middle ("Compan / y contract"): a button that does not fit moves to its own line, and the Food / Freight / Taxi
+  / Bus tabs shrink their text a little.
 - **Late Earth answers (round 6).** An Earth places answer that arrives after its ask timed out still fills its cell,
   but no longer cancels the newer ask, so two asks no longer run side by side.
 
