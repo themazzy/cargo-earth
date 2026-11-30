@@ -39,7 +39,8 @@ Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). 
   waits 15 s after a teleport or a world move, and skips a route you are off (it is about to be planned again). The
   phone says "Cancel for free?" instead of "Cancel −0".
 - **Hills (round 6).** The wall check behind a trailer or around a company vehicle now follows the ground's slope.
-  On a hill, the flat ray hit the rising road behind a truck parked facing downhill and said "No room".
+  On a hill, the flat ray hit the rising road behind a truck parked facing downhill and said "No room". The ground is
+  sampled every 2 m, and ground rising more than 0.6 m in one step counts as something in the way, not road.
 - **Late Earth answers (round 6).** An Earth places answer that arrives after its ask timed out still fills its cell,
   but no longer cancels the newer ask, so two asks no longer run side by side.
 

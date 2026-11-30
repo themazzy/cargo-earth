@@ -238,23 +238,34 @@ function M.roomBehind(kind, lenM)
   return true
 end
 
--- Is there a wall or a building within len metres from `from` along the flat direction dir? Looked for 1.2 m above
--- the ground, following the ground's slope (a horizontal ray hit the rising road behind a truck parked facing
--- downhill). refZ: the vehicle's height.
+-- Is there a wall or a building within len metres from `from` along the flat direction dir? The ground is sampled
+-- every WALL_STEP_M and looked along 1.2 m above it, so a truck parked facing downhill does not take the rising road
+-- behind it for a wall. Ground that rises faster than a road can (WALL_RISE_M per step) is the top of something
+-- standing there, not ground (Codex: a low building at the far end lifted the ray over it). refZ: the vehicle's height.
+M.WALL_STEP_M = 2
+M.WALL_RISE_M = 0.6
 function M.wallAlong(from, dir, len, refZ)
-  local endP = from + dir * len
+  if not (len and len > 0.1) then return false end
   local function ground(p)
     local top = refZ + 4
     local down = castRayStatic(vec3(p.x, p.y, top), vec3(0, 0, -1), 12)
     return (down and down < 12) and (top - down) or refZ
   end
-  local a = vec3(from.x, from.y, ground(from) + 1.2)
-  local b = vec3(endP.x, endP.y, ground(endP) + 1.2)
-  local d = b - a
-  local dist = d:length()
-  if dist < 0.1 then return false end
-  local hit = castRayStatic(a, d * (1 / dist), dist + 0.5)
-  return hit ~= nil and hit < dist
+  local steps = math.max(1, math.ceil(len / M.WALL_STEP_M))
+  local prev = vec3(from.x, from.y, ground(from) + 1.2)
+  for i = 1, steps do
+    local p = from + dir * (len * i / steps)
+    local here = vec3(p.x, p.y, ground(p) + 1.2)
+    if here.z - prev.z > M.WALL_RISE_M then return true end
+    local d = here - prev
+    local dist = d:length()
+    if dist > 0.01 then
+      local hit = castRayStatic(prev, d * (1 / dist), dist + 0.1)
+      if hit ~= nil and hit < dist then return true end
+    end
+    prev = here
+  end
+  return false
 end
 
 -- Is there room where the player's car stands for a vehicle lenM long to replace it (a company bus, coach or truck)?

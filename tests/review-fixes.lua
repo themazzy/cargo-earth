@@ -126,8 +126,14 @@ log = log or function() end
 package.loaded['cargoEarth/trailers'] = nil
 local trailers = require('cargoEarth/trailers')
 local world = { ground = 0, roof = nil, wall = nil }
--- world.slope: the ground rises this many metres per metre towards -y (a truck facing downhill along +y)
-local function groundAt(x, y) return world.ground + (world.slope or 0) * -y end
+-- world.slope: the ground rises this many metres per metre towards -y (a truck facing downhill along +y);
+-- world.box: something solid world.box.h high from y = world.box.y on (its top looks like ground from above);
+-- world.wall: a wall round the spot, world.wall metres from (0, 0)
+local function groundAt(x, y)
+  local g = world.ground + (world.slope or 0) * -y
+  if world.box and y <= world.box.y then g = g + world.box.h end
+  return g
+end
 castRayStatic = function(from, dir, maxLen)
   if dir.z < -0.9 then
     if world.roof and from.z > world.roof then return from.z - world.roof end
@@ -135,12 +141,12 @@ castRayStatic = function(from, dir, maxLen)
   elseif dir.z > 0.9 then
     return world.roof and world.roof > from.z and world.roof - from.z or nil
   end
-  -- along the ground: the first point under the ground, else the wall
-  for t = 0, (maxLen or 50), 0.25 do
+  for t = 0, (maxLen or 50), 0.05 do
     local p = from + dir * t
     if p.z < groundAt(p.x, p.y) then return t end
+    if world.wall and math.sqrt(p.x * p.x + p.y * p.y) >= world.wall then return t end
   end
-  return world.wall
+  return nil
 end
 assert(trailers.trailerGround(vec3(0, -16, 1), 1) == 0, 'ground behind the truck')
 world.roof = 4
@@ -164,6 +170,12 @@ world.slope = nil
 world.wall = 5
 assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == true, 'a real wall 5 m behind is')
 world.wall = nil
+-- a 2 m high block at the far end: its top is not ground that lifts the ray over it (Codex)
+world.box = { y = -14, h = 2 }
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == true, 'a low block 12 m behind is in the way')
+world.box = { y = -14, h = 0.3 }
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == false, 'a curb is not')
+world.box = nil
 
 -- a stock-load swap under a low roof keeps the trailer it has (Codex)
 local deleted = false
