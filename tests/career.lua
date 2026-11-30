@@ -689,6 +689,10 @@ test('streamed workplaces stay out of areas covered by the depot pack', function
   core.onHelperArea({key = '426_233', restaurants = {}, grocers = {}, tiles = {}, depots = {
     {id = 'overture:bg-yard', n = 'Sofia Yard', t = 'yard', g = {42.65, 23.35}}}})
   assert(s.idx.byId['overture:bg-yard'])
+  -- a BeamNG.Earth fallback cell (helper off) keeps to the same rule
+  core.onHelperArea({key = 'earth:2502_702', areaFormat = 'earth', release = 'earth-places:1', restaurants = {},
+    grocers = {}, tiles = {}, depots = {{id = 'earth:cz-yard', n = 'Earth Yard', t = 'yard', g = {50.05, 14.05}}}})
+  assert(not s.idx.byId['earth:cz-yard'], 'an Earth fallback cell near the pack adds no workplaces')
 end)
 
 test('streamed workplaces create local contracts without a country pack', function()

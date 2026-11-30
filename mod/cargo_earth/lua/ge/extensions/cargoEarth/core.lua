@@ -3649,7 +3649,12 @@ M.packDepotsNear = packDepotsNear
 local function areaCentre(key)
   local r, c = tostring(key):match('^(%-?%d+)_(%-?%d+)$')
   if r then return (tonumber(r) + 0.5) * 0.1, (tonumber(c) + 0.5) * 0.1 end
+  -- a BeamNG.Earth fallback cell (cargoEarth/earthplaces): the same checked-depots rule applies there (Codex)
+  r, c = tostring(key):match('^earth:(%-?%d+)_(%-?%d+)$')
+  local cell = require('cargoEarth/earthplaces').CELL
+  if r then return (tonumber(r) + 0.5) * cell, (tonumber(c) + 0.5) * cell end
 end
+M.areaCentre = areaCentre
 
 local function onHelperArea(data)
   if not S.fidx then
