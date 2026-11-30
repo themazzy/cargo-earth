@@ -65,6 +65,14 @@ function M.forget()
   S.places, S.footprints, S.buildings, S.asking, S.anchor = {}, {}, {}, 0, nil
 end
 
+-- Take one sign down and give its wall back.
+local function hide(key)
+  local state = S.places[key]
+  if state and state.sign then place.release(state.sign) end
+  mesh.hide(key)
+  S.places[key] = nil
+end
+
 local function ask(key, p, now)
   local entry = { status = 'asking', at = now }
   S.buildings[key] = entry
@@ -87,7 +95,7 @@ local function ask(key, p, now)
     -- the first answer comes from the cells on disk; wait for the full one unless it already has the place's building
     if result.pending and #rows == 0 then entry.status = 'waiting' return end
     entry.rows, entry.status = rows, 'ready'
-    S.places[key] = nil -- placed again with what came
+    hide(key) -- placed again with what came (a later answer can have the building an earlier one had not)
   end)
   if not id then
     S.asking = math.max(0, S.asking - 1)
@@ -145,7 +153,7 @@ function M.tick(pose, now, candidates)
   end
   -- signs that are now too far, or whose place is gone
   for _, key in ipairs(mesh.keys()) do
-    if not near[key] then mesh.hide(key) S.places[key] = nil end
+    if not near[key] then hide(key) end
   end
   local order = {}
   for _, p in pairs(near) do if p.d <= M.NEAR_M then order[#order + 1] = p end end
@@ -177,8 +185,12 @@ function M.tick(pose, now, candidates)
         if sign then
           sign.style = p.style
           local ok, err = mesh.show(p.key, sign, lettering)
-          if ok then count = count + 1 S.places[p.key] = { generic = generic }
-          else S.lastError = err S.places[p.key] = { retryAt = now + M.RETRY_S * 5 } end
+          if ok then count = count + 1 S.places[p.key] = { generic = generic, sign = sign }
+          else
+            place.release(sign)
+            S.lastError = err
+            S.places[p.key] = { retryAt = now + M.RETRY_S * 5 }
+          end
         else
           local tries = (state and state.tries or 0) + 1
           S.places[p.key] = { none = why == 'none' or tries >= M.TRIES, tries = tries, retryAt = now + M.RETRY_S }

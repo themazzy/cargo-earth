@@ -132,17 +132,51 @@ clock = clock + 1.1 signs.tick(far, clock, candidates)
 assert(mesh.count() == 0, 'no signs far away')
 for _ in pairs(files) do error('the sign shapes are deleted') end
 
--- a rebase takes them down but keeps what Earth said about the buildings
+-- coming back puts them on the same stretches of wall (the wall the old signs used was given back)
+local function wallSpots()
+  local list = {}
+  for _, o in pairs(objects) do if o.pos and o.pos.y < 0 and o.pos.y > -1 then list[#list + 1] = o.pos.x end end
+  table.sort(list)
+  return table.concat(list, ' ')
+end
+table.sort(spots)
+local before = table.concat(spots, ' ')
+for _ = 1, 4 do
+  clock = clock + 1.1 signs.tick(pose, clock, candidates)
+  assert(mesh.count() == 3 and wallSpots() == before, 'back again, same spots: ' .. wallSpots() .. ' / ' .. before)
+  clock = clock + 1.1 signs.tick(far, clock, candidates)
+end
 clock = clock + 1.1 signs.tick(pose, clock, candidates)
-assert(mesh.count() == 3, 'back again')
+
+-- a rebase takes them down but keeps what Earth said about the buildings
 signs.clear(true)
 assert(mesh.count() == 0, 'cleared')
 clock = clock + 1.1 signs.tick(pose, clock, candidates)
 assert(mesh.count() == 3 and asks == 3, 'placed again without asking Earth again')
+signs.clear()
+
+-- Earth's first answer has only a shed next door; the full one has the restaurant's building: the sign moves onto it
+local shed = {}
+for _, c in ipairs({ { 20, 20 }, { 24, 20 }, { 24, 24 }, { 20, 24 }, { 20, 20 } }) do
+  local la, lo = toGeo(c[1], c[2])
+  shed[#shed + 1] = { la, lo }
+end
+local later
+package.loaded['cargoEarth/earth'].buildings = function(_, _, cb)
+  cb({ buildings = { { id = 'shed', lat = blat, lon = blon, class = 'commercial', outline = shed } }, pending = true })
+  later = function() cb({ buildings = { { id = 'b1', lat = blat, lon = blon, class = 'commercial', outline = outline } }, complete = true }) end
+  return 1
+end
+places = { { key = 'r:1', name = 'Pizzerie Kočka', style = 'pizza', lat = rLat, lon = rLon } }
+clock = clock + 1.1 signs.tick(pose, clock, candidates)
+assert(mesh.count() == 1 and wallSpots() == '', 'on posts at first')
+later()
+clock = clock + 1.1 signs.tick(pose, clock, candidates)
+assert(mesh.count() == 1 and wallSpots() ~= '', 'moved onto its building once the full answer came')
 signs.forget()
 
 castRayStatic, vec3, map, scenetree, createObject = saved.castRayStatic, saved.vec3, saved.map, saved.scenetree, saved.createObject
 writeFile, FS, loadJsonMaterialsFile = saved.writeFile, saved.FS, saved.loadJsonMaterialsFile
 package.loaded['cargoEarth/earth'], package.loaded['cargoEarth/signs'] = saved.earth, saved.signs
 package.loaded['cargoEarth/signplace'], package.loaded['cargoEarth/signmesh'] = saved.place, saved.mesh
-print('Business signs: on the road-facing wall at 3.15 m, on posts without a building, tenants side by side, Czech names, fallback label, taken down far away')
+print('Business signs: on the road-facing wall at 3.15 m, on posts without a building, tenants side by side, Czech names, fallback label, taken down far away and back on the same spots, moved onto the building when the full answer from Earth comes')

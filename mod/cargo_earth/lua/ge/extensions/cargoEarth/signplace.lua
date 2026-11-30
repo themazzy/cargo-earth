@@ -230,6 +230,16 @@ local function onWall(ray, host, buildings, wall, slot, z)
   end
 end
 
+-- Give a sign's stretch of wall back (the sign went away or could not be shown).
+function M.release(sign)
+  local t = sign and sign.taken
+  if not t then return end
+  sign.taken = nil
+  for i, slot in ipairs(t.list) do
+    if slot == t.slot then table.remove(t.list, i) return end
+  end
+end
+
 -- A sign for one place.
 --   place: { x, y (game), width (wanted, m) }; buildings: footprints round it (M.footprint), with taken slots kept on
 --   them between calls (b.slots); ctx: { ray = castRay(x, y, z, dx, dy, dz, reach) -> distance, nodes = road graph
@@ -248,9 +258,11 @@ function M.place(place, buildings, ctx)
         probed = true
         local sign = onWall(ray, host, buildings, wall, slot, z)
         if sign then
-          slots[#slots + 1] = { first = slot.center - slot.width / 2, last = slot.center + slot.width / 2 }
+          local taken = { first = slot.center - slot.width / 2, last = slot.center + slot.width / 2 }
+          slots[#slots + 1] = taken
           table.sort(slots, function(a, b) return a.first < b.first end)
           host.slots[wall.index] = slots
+          sign.taken = { list = slots, slot = taken } -- give back with M.release when the sign goes
           return sign
         end
         if ctx.out() then return nil, 'later' end
