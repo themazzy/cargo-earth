@@ -112,6 +112,9 @@ local z, why = trailers.trailerGround(vec3(0, -16, 1), 1)
 assert(not z and why:find('roof'), 'a roof or bridge over the spot: not there (' .. tostring(why) .. ')')
 world.roof = 8
 assert(trailers.trailerGround(vec3(0, -16, 1), 1) == 0, 'a high bridge 8 m up is fine (the old ray from 20 m landed on it)')
+world.roof = 2.2
+z, why = trailers.trailerGround(vec3(0, -16, 1), 1)
+assert(not z and why:find('roof'), 'a low carport roof under the ray start is not ground (' .. tostring(z) .. ')')
 world.roof = nil
 world.ground = -6
 assert(not trailers.trailerGround(vec3(0, -16, 1), 1), 'ground far below the truck (a road under a bridge): not there')
@@ -149,6 +152,10 @@ wreckPos = vec3(-995, 5, 1)          -- Earth shifted the origin by 1 km
 trailers.onRebased()
 local okW = pcall(trailers.watchTick, 0.1)
 assert(okW and (wreck:getPosition() - vec3(-995, 5, 1)):length() < 1e-6 and not wreckMoved, 'rebase: the wreck stays where the world put it')
+-- settling a little on its wheels is not a jump
+trailers.watchPlaced(90, wreckPos, vec3(0, 1, 0))
+wreckPos = vec3(-995, 5, 0.2)
+assert(pcall(trailers.watchTick, 0.1), 'settling 0.8 m down is left alone')
 scenetree.findObjectById, trailers.moveKeep = findObj, moveKeepWas
 
 local spots = { vec3(10, 0, 1), vec3(16, 0, 1) }
@@ -171,6 +178,12 @@ assert(trailers.roomForSwap(12.5), 'open space: room for a bus')
 others[1] = veh(2, vec3(0, 6, 1), vec3(0, 1, 0))
 assert(not trailers.roomForSwap(12.5), 'a parked car 6 m ahead: no room for a bus')
 assert(trailers.roomForSwap(6), 'but room for a van')
+others[1] = veh(2, vec3(2.6, 0, 1), vec3(0, 1, 0))
+assert(trailers.roomForSwap(12.5), 'a car in the next parking bay is not in the way')
+others[1] = veh(5, vec3(0, -5, 1), vec3(0, 1, 0))
+core_vehicles.vehsCouplings = { [1] = { [5] = true } }
+assert(trailers.roomForSwap(12.5), 'your own coupled trailer does not count')
+core_vehicles.vehsCouplings = nil
 others = {}
 world.wall = 4
 local ok, wwhy = trailers.roomForSwap(12.5)

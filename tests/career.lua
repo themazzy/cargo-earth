@@ -780,6 +780,31 @@ test('Unstuck puts back a knock only within 30 s of this session, never one from
   assert(core.undoShocks() == 1 and job.cargoCondition == 90, 'a fresh knock is put back')
 end)
 
+test('freight follows the road only for a GPS route to its own stop, scaled from where the player is', function()
+  local core, s = fresh()
+  local job = {haul = {tier = 'semi'}, km = 26, straightKm = 20, pickupKm = 2, pay = 1000, minutes = 60,
+    from = {g = {50, 14}, n = 'A'}, to = {g = {50.18, 14}, n = 'B'}}
+  s.job, s.phase, s.orders = job, 'toDelivery', {{job = job, phase = 'toDelivery'}}
+  s.dist = 20000
+  core.roadFixTick(job, 60000, {lat = 49, lon = 14, stops = 1})
+  assert(job.pay == 1000 and not job.roadFix, 'a GPS going somewhere else changes nothing')
+  core.roadFixTick(job, 60000, {lat = 50.18, lon = 14, stops = 3})
+  assert(job.pay == 1000 and not job.roadFix, 'a route with waypoints is not ours')
+  s.dist = 40000   -- the player drove 20 km away before the GPS knew the road
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
+  assert(job.pay == 1000 and job.roadFix and job.roadFix.delivery, 'the road is the straight line x 1.3 from here: no change')
+  job.roadFix, s.dist = nil, 20000
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
+  assert(job.km == 52 and job.pay == 1800, 'double the planned road: double the km, pay capped at twice')
+end)
+
+test('teleporting during a job lets a trailer left behind be restored where you are', function()
+  local core, s = fresh()
+  s.job = {trailerAt = {49, 13}}
+  core.onBeamNGEarthTeleported({})
+  assert(s.job.trailerAt == nil)
+end)
+
 test('BeamNG.Earth fallback addresses never replace a helper tile and merge across cells', function()
   local fidx = food.index({restaurants = {}, cats = {}, tile = 0.01}, function() return nil end)
   food.addArea(fidx, {key = 'h', release = 'r', restaurants = {}, grocers = {}, tiles = {tile = {{1}, {2}, {3}}}})

@@ -2518,7 +2518,7 @@ local function tick(dt)
     end
     -- freight follows the real road once the GPS knows it (Jan's review 2026-11-30: straight x 1.3 is wrong over water
     -- and in the mountains): more time, and more pay for the delivery leg
-    M.roadFixTick(S.job, rt.remaining)
+    M.roadFixTick(S.job, rt.remaining, rt)
   else
     S.roadM, S.etaS = nil, nil
   end
@@ -2539,17 +2539,24 @@ local function tick(dt)
   if S.phase == 'toPickup' then finishPickup() else finishDelivery(false) end
 end
 
-function M.roadFixTick(j, remainingM)
+M.ROADFIX_GPS_M = 300   -- the GPS destination must be the job's own stop (the player may route elsewhere)
+function M.roadFixTick(j, remainingM, rt)
   local roadfix = require('cargoEarth/roadfix')
-  if not (j and S.dist and roadfix.applies(j)) or remainingM < S.dist * 0.9 then return end
+  if not (j and S.dist and roadfix.applies(j)) or S.dist < 1000 or remainingM < S.dist * 0.9 then return end
   local leg = S.phase == 'toPickup' and 'pickup' or 'delivery'
   if type(j.roadFix) == 'table' and j.roadFix[leg] then return end
-  local legKm = leg == 'pickup' and (tonumber(j.pickupKm) or 0) or (tonumber(j.straightKm) or 0)
-  local doneKm = math.max(0, legKm - S.dist / 1000) * jobs.ROAD_FACTOR
+  -- only a route to this leg's stop (Earth reports where the GPS goes; a route with waypoints is not ours)
+  local d = target()
+  if not (d and type(rt) == 'table' and type(rt.lat) == 'number' and type(rt.lon) == 'number')
+    or (tonumber(rt.stops) or 1) > 1 or jobs.km(rt.lat, rt.lon, d.g[1], d.g[2]) * 1000 > M.ROADFIX_GPS_M then return end
+  -- how much longer the road is than the straight line x ROAD_FACTOR from HERE, applied to the leg as planned: wherever
+  -- the player is when the GPS first knows the road (driven on, or driven away), only the shape of the road counts
+  local planned = leg == 'pickup' and (tonumber(j.pickupKm) or 0) * jobs.ROAD_FACTOR or (tonumber(j.km) or 0)
+  local roadKm = planned * remainingM / (S.dist * jobs.ROAD_FACTOR)
   local tier = haul.tiers[j.haul.tier] or haul.tiers.semi
-  local res = roadfix.apply(j, leg, remainingM / 1000, doneKm, tier and tier.speed)
+  local res = roadfix.apply(j, leg, roadKm, 0, tier and tier.speed)
   if res then
-    say(roadfix.say(leg, res, remainingM / 1000 + doneKm), 8)
+    say(roadfix.say(leg, res, roadKm), 8)
     saveCareer()
   end
 end
@@ -6835,6 +6842,8 @@ function M.onBeamNGEarthTeleported(info)
   S.busDamageWatch = nil
   if S.busDwell then M.interruptBoarding() end
   trailers.onTeleported()
+  -- teleporting during a job is allowed (Jan, 2026-11-30): a trailer left behind may be restored where you are now
+  if S.job then S.job.trailerAt, S.trailerAtNext = nil, 0 end
   S.odometerPose = nil
   stopForceWatch()
   marker.reset()

@@ -121,6 +121,11 @@ local function trailerGround(p, refZ)
   if not d or d >= 10 then return nil, 'no ground behind you' end
   local z = top - d
   if math.abs(z - refZ) > M.SPAWN_SLOPE_M then return nil, 'no level ground behind you' end
+  -- a low roof (a carport, a shelter) under the start of the ray: ground below it nearer the truck's height
+  local under = castRayStatic(vec3(p.x, p.y, z - 0.3), vec3(0, 0, -1), 6)
+  if under and under < 6 and math.abs(z - 0.3 - under - refZ) < math.abs(z - refZ) then
+    return nil, 'a roof or a bridge is over the spot behind you'
+  end
   local up = castRayStatic(vec3(p.x, p.y, z + 0.3), vec3(0, 0, 1), M.HEADROOM_M)
   if up and up < M.HEADROOM_M then return nil, 'a roof or a bridge is over the spot behind you' end
   return z
@@ -249,9 +254,15 @@ function M.roomForSwap(lenM)
   dir = dir:normalized()
   local reach = (lenM or 8) * M.SWAP_SHARE
   local pos = veh:getPosition()
+  -- your own vehicles do not count: the job trailer, your trailers and whatever is coupled to the car
   local skip = { [veh:getID()] = true }
+  if id then skip[id] = true end
+  for _, vid in pairs(pool) do skip[vid] = true end
   for _, tid in ipairs(towed) do skip[tid] = true end
-  if vehicleIn(pos, dir, reach, 1.4, skip) then return false, 'another vehicle is too close' end
+  local couplings = core_vehicles and core_vehicles.vehsCouplings
+  for vid in pairs(couplings and couplings[veh:getID()] or {}) do skip[vid] = true end
+  -- half a vehicle's width to each side (a car parked in the next bay is not in the way)
+  if vehicleIn(pos, dir, reach, 1.0, skip) then return false, 'another vehicle is too close' end
   local eye = vec3(pos.x, pos.y, pos.z + 1.2)
   for _, way in ipairs({ dir, dir * -1 }) do
     local d = castRayStatic(eye, way, reach + 0.5)
@@ -1059,7 +1070,8 @@ function M.towedPlaced() return placedOut end
 M.STEADY_S = 1          -- the ground at the spots must stay the same this long before cars go there
 M.STEADY_DZ = 0.2       -- metres the ground may differ between two looks and still count as the same
 M.WATCH_S = 3           -- a car just put down is watched this long
-M.WATCH_JUMP_M = 1      -- and put back when it moved this far (a mesh streamed in around it)
+M.WATCH_JUMP_M = 1      -- and put back when it moved this far sideways (a mesh streamed in around it)...
+M.WATCH_RISE_M = 2.5    -- ...or this far up or down (settling on its wheels is less)
 M.WATCH_TRIES = 2
 
 -- Has the ground at these spots stayed the same for STEADY_S (now: a clock in seconds)? The first look starts the wait.
@@ -1094,8 +1106,9 @@ local function watchTick(dt)
     if not o or loaded[tid] then placedWatch[tid] = nil
     else
       w.left = w.left - (dt or 0)
-      local moved = (o:getPosition() - w.pos):length()
-      if moved > M.WATCH_JUMP_M and w.tries > 0 then
+      local d = o:getPosition() - w.pos
+      local moved = math.sqrt(d.x * d.x + d.y * d.y)
+      if (moved > M.WATCH_JUMP_M or math.abs(d.z) > M.WATCH_RISE_M) and w.tries > 0 then
         w.tries, w.left = w.tries - 1, M.WATCH_S
         local g = ground(vec3(w.pos.x, w.pos.y, w.pos.z), w.pos.z)
         local at = g and vec3(w.pos.x, w.pos.y, g.z - 0.5 + lowestBelow(o)) or w.pos
@@ -1187,7 +1200,11 @@ function M.spawnRoadside(kind, cars, wrecks)
     end
     if spots then
       for i, carModel in ipairs(cars) do
-        if spawnCar(carModel, spots[i], dir, wrecks and wrecks[i]) then M.watchPlaced(towed[#towed], spots[i], dir) end
+        if spawnCar(carModel, spots[i], dir, wrecks and wrecks[i]) then
+          -- watched from where the game put it (its ref node, above the ground spot)
+          local o = scenetree.findObjectById(towed[#towed])
+          M.watchPlaced(towed[#towed], o and o:getPosition() or spots[i], dir)
+        end
       end
       backToPlayer(veh)
       if #towed < #cars then removeTowed() return false, 'a broken-down car could not be spawned' end
