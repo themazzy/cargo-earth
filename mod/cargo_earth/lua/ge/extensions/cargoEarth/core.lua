@@ -4311,8 +4311,9 @@ local function garageTick(dt)
       pcall(M.G.applyCondition, g.car.km or 0, g.car.condition or 1, require('cargoEarth/faults').native(g.car))
     end
     S.breakdownApplyAt = S.clock + 1
-    local tyreFix = S.tyreFix == g.car
-    S.tyreFix = nil
+    -- a tyre mended while the car was parked (a service at the headquarters): its saved damage may still hold the flat
+    local tyreFix = S.tyreFix == g.car or g.car.tyreFixDue == true
+    S.tyreFix, g.car.tyreFixDue = nil, nil
     if g.car.physicalDamage then
       local car = g.car
       g.restoringDamage = {car = car, bill = g.repair or 0, tyreFix = tyreFix}
@@ -5127,7 +5128,8 @@ end
 function M.breakdownFixed(b)
   if M.G.stall and upkeep.stops(b) then pcall(M.G.stall, false) end
   M.reapplyFaults()   -- a hot engine and a failed brake: back to the car's own condition
-  if b.id == 'tyres' then M.fixFlat() end
+  local car = S.career.garage.car
+  if b.id == 'tyres' and car then car.tyreFixDue = not M.fixFlat() or nil end
 end
 
 -- A new tyre: the game mends a flat only with a repair, which mends the whole car. So the car's damage is saved
@@ -5222,9 +5224,8 @@ local function garageService(id, item)
   local broken = car.breakdown
   local ok, msg = upkeep.service(c, car, item and item ~= '' and { item } or nil, factor, where)
   if ok and car == g.car then
-    M.reapplyFaults()   -- serviced brakes stop as new again
+    M.reapplyFaults()   -- serviced brakes stop as new again (a brake breakdown not serviced now goes on again)
     if broken and not car.breakdown then M.breakdownFixed(broken) end
-    M.applyBreakdown()   -- (a brake breakdown not serviced now stays: the line above set every brake back)
   end
   return garageSay(ok, msg)
 end
@@ -5246,6 +5247,8 @@ function M.reapplyFaults()
   local g = S.career.garage
   if not g.car or not M.G.applyCondition or not garage.inOwnCar(M.G, g) then return end
   pcall(M.G.applyCondition, g.car.km or 0, g.car.condition or 1, require('cargoEarth/faults').native(g.car))
+  -- the condition sets every brake back: a failed brake still broken goes on again (Codex)
+  M.applyBreakdown()
 end
 local function garageRepairParked(id)
   local c = S.career

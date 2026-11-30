@@ -756,6 +756,8 @@ function M.repairParked(g, career, id, factor, now)
   car.parkedRepair = 0
   if type(car.breakdown) == 'table' then
     if type(car.service) == 'table' and car.service[car.breakdown.id] then car.service[car.breakdown.id] = 0 end
+    -- a mended tyre: its saved damage may still hold the flat, so core checks it when the car is driven again
+    if car.breakdown.id == 'tyres' then car.tyreFixDue = true end
     car.breakdown = nil
   end
   if car.driver then car.driver.waiting = nil end

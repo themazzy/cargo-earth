@@ -2879,6 +2879,17 @@ test('worn tyres and brakes break down on one wheel; a reset does not mend them,
   core.G.applyCondition = function() fixed = fixed + 1 end
   upkeep.service(s.career, g.car, { 'brakes' })
   assert(not g.car.breakdown, 'a brake service ends the breakdown')
+  -- a parked car's tyre mended at the headquarters is checked when it is driven again (its saved damage may hold the flat)
+  local parked = { model = 'pigeon', breakdown = upkeep.breakdown({ service = { tyres = 9000 } }) }
+  parked.breakdown.id = 'tyres'
+  upkeep.service(s.career, parked, { 'tyres' })
+  assert(not parked.breakdown and parked.tyreFixDue, 'a pending tyre check for the parked car')
+  -- a failed brake stays failed when another fault is repaired (the condition sets every brake back)
+  g.car.breakdown = upkeep.breakdown({ service = { brakes = 9000 } })
+  local before = #applied
+  core.reapplyFaults()
+  assert(#applied == before + 1 and applied[#applied][1] == 'brakes', 'the failed brake goes on again')
+  g.car.breakdown = nil
   -- a breakdown saved by an older build (it only stopped the engine) becomes the matching new one
   local old = upkeep.normalize({ id = 'tyres', text = 'A worn tyre burst.', cost = 500 })
   assert(old.v == 2 and old.wheel == 0 and not upkeep.stops(old) and old.text == upkeep.byId.tyres.breakdown)

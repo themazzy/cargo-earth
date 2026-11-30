@@ -147,7 +147,9 @@ function M.service(c, car, ids, factor, where)
   -- the service puts right a breakdown of that item (not a seized engine: that takes roadside help)
   local b = car.breakdown
   if type(b) == 'table' and not M.stops(b) then
-    for _, id in ipairs(list) do if id == b.id then car.breakdown = nil end end
+    for _, id in ipairs(list) do
+      if id == b.id then car.breakdown, car.tyreFixDue = nil, id == 'tyres' or nil end
+    end
   end
   return true, string.format('Serviced %s (%s) for %d CZK.', car.name or 'the car', table.concat(names, ', '), cost), cost
 end
