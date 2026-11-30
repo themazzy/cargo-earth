@@ -34,6 +34,12 @@ local lastTrailerPos, teleportFinished, worldWasMoving
 local restorePose = {}  -- placement retries retain the original pose
 local staged = {}    -- [vehicle id] = seconds until it is hidden (setActive 0), or 0 once hidden
 local placedOut = false   -- the staged cars stand by the road at the pickup
+-- Straps (cargoEarth/straps): [vehicle id] = seconds left to settle (0 once held). A car not in it rides loose.
+local strapped = {}
+local strapsBroke = false     -- read once by core (M.strapsBroke)
+local strapMeter = nil        -- the trailer's change of speed (created on first use)
+local excuseLeft = 0          -- seconds new damage on the towed cars is not the driver's (M.towExcusedDamage)
+local excusedDamage, lastDamage = 0, nil
 
 -- Tow trailers: the first stock model found is used (override with trailerModels.cartrailer / .flatbed).
 -- Each is a model, or { model, configuration }. BeamNG 0.40 has no 'cartrailer': the 22 ft tilt deck is its car
@@ -210,6 +216,8 @@ local function removeTowed()
   end
   deckPose, restorePose, lastTrailerPos, teleportFinished, worldWasMoving = {}, {}, nil, false, false
   towed, loaded, staged, placedOut = {}, {}, {}, false
+  strapped, strapsBroke, excuseLeft, excusedDamage, lastDamage = {}, false, 0, 0, nil
+  if strapMeter then strapMeter.reset() end
 end
 
 function M.adopted() return obj() ~= nil and adopted ~= false end
@@ -254,7 +262,8 @@ function M.towModel(kind)
 end
 
 -- Parked, engine off, hazard lights on (vehicle-side Lua, each call guarded).
-local PARK_CMD = 'if input and input.event then input.event("parkingbrake", 1, 2) end '
+-- parking brake (rear wheels in most cars) and the foot brake held (all four: Jan, 2026-11-30), engine off
+local PARK_CMD = 'if input and input.event then input.event("parkingbrake", 1, 2) input.event("brake", 1, 2) end '
   .. 'if electrics and electrics.setIgnitionLevel then electrics.setIgnitionLevel(0) end '
   .. 'if electrics and electrics.set_warn_signal then pcall(electrics.set_warn_signal, true) end'
 
@@ -344,6 +353,7 @@ local function spawnCar(model, p, dir, wreck, onDeckSpot, air, slot)
   towed[slot or (#towed + 1)] = v:getID()
   if onDeckSpot then
     loaded[v:getID()] = true
+    M.strap(v:getID())
     local frame = trailerFrame(obj())
     remember(frame, v)
     lastTrailerPos = frame.pos
@@ -464,10 +474,64 @@ function M.onRebased()
   lastTrailerPos = nil
 end
 
-local function followTick()
+-- Tie a towed car down (cargoEarth/straps): it settles for a moment first, then its place on the deck is held.
+function M.strap(tid)
+  strapped[tid] = require('cargoEarth/straps').SETTLE_S
+  excuseLeft = math.max(excuseLeft, strapped[tid] + 1)
+end
+
+-- Did the straps break since the last ask? (read once: true clears it)
+function M.strapsBroke()
+  local b = strapsBroke
+  strapsBroke = false
+  return b
+end
+
+-- How many of the towed cars are strapped down.
+function M.strappedCount()
+  local n = 0
+  for tid in pairs(strapped) do if loaded[tid] then n = n + 1 end end
+  return n
+end
+
+-- The trailer's velocity along the ground, or nil.
+local function velocityXY(o)
+  local ok, x, y = pcall(function()
+    if o.getVelocityXYZ then
+      local vx, vy = o:getVelocityXYZ()
+      return vx, vy
+    end
+    local v = o:getVelocity()
+    return v.x, v.y
+  end)
+  if ok and type(x) == 'number' and type(y) == 'number' then return x, y end
+end
+
+-- Put a strapped car back in its place and give it the trailer's speed (moveKeep zeroes it).
+local function pullBack(car, target, dir, up, vx, vy, vz)
+  return pcall(function()
+    local ref = car:getRefNodeId()
+    local cur = quatFromDir(vec3(car:getDirectionVector()), vec3(car:getDirectionVectorUp()))
+    local diff = cur:inversed() * quatFromDir(dir, up)
+    car:setClusterPosRelRot(ref, target.x, target.y, target.z, diff.x, diff.y, diff.z, diff.w)
+    car:applyClusterVelocityScaleAdd(ref, 0, vx or 0, vy or 0, vz or 0)
+  end)
+end
+
+-- dt: real seconds of this frame (a long one is a hitch in the game); dtSim: simulation seconds.
+local function followTick(dt, dtSim)
   if not next(loaded) then return end
+  local straps = require('cargoEarth/straps')
   local earth = require('cargoEarth/earth')
-  if earth.towWorldMoving() then worldWasMoving = true return end
+  strapMeter = strapMeter or straps.meter()
+  local lag = (dt or 0) > straps.LAG_S
+  if lag then excuseLeft = math.max(excuseLeft, straps.EXCUSE_S) end
+  if earth.towWorldMoving() then
+    worldWasMoving = true
+    strapMeter.reset()
+    excuseLeft = math.max(excuseLeft, straps.EXCUSE_S)
+    return
+  end
   -- The finish hook may run later in the first ready frame.
   if worldWasMoving then
     worldWasMoving = false
@@ -482,14 +546,23 @@ local function followTick()
   local jumped = lastTrailerPos and (frame.pos - lastTrailerPos):length() > M.TELEPORT_M
   if teleportFinished or jumped then
     for tid, pose in pairs(deckPose) do restorePose[tid] = pose end
+    strapMeter.reset()
+    excuseLeft = math.max(excuseLeft, straps.EXCUSE_S)
   end
   teleportFinished, lastTrailerPos = false, frame.pos
+  local vx, vy = velocityXY(trailer)
+  local g = nil
+  if lag or not vx or (dtSim or 0) <= 0 then strapMeter.reset()
+  else g = strapMeter.add(dtSim, vx, vy) end
+  local vz = 0
+  pcall(function() local _, _, z = trailer:getVelocityXYZ() vz = tonumber(z) or 0 end)
   for tid in pairs(loaded) do
     local car = scenetree.findObjectById(tid)
     if not car then
-      restorePose[tid] = nil
+      restorePose[tid], strapped[tid] = nil, nil
     else
       local pose = restorePose[tid]
+      local hold = strapped[tid]
       if pose then
         local target = frame.pos + worldVector(frame, pose.pos)
         local aligned = (relative(frame, car:getDirectionVector()) - pose.dir):length() < 0.02
@@ -498,14 +571,45 @@ local function followTick()
             moveKeep(car, target, worldVector(frame, pose.dir), worldVector(frame, pose.up)) then
           restorePose[tid] = nil
         end
+      elseif hold and hold <= 0 and deckPose[tid] then
+        -- strapped down: held in its place, unless a crash breaks the straps
+        local p = deckPose[tid]
+        local target = frame.pos + worldVector(frame, p.pos)
+        local drift = (car:getPosition() - target):length()
+        local turn = math.max((relative(frame, car:getDirectionVector()) - p.dir):length(),
+          (relative(frame, car:getDirectionVectorUp()) - p.up):length())
+        local what = straps.decide(drift, turn, g, lag)
+        if what == 'snap' then
+          strapped[tid], strapsBroke = nil, true
+          log('I', 'cargoEarth', string.format('straps broke (shift %.2f m, %.1f g)', drift, g or 0))
+        elseif what == 'pull' then
+          pullBack(car, target, worldVector(frame, p.dir), worldVector(frame, p.up), vx, vy, vz)
+          excuseLeft = math.max(excuseLeft, 0.3)
+        end
       elseif (car:getPosition() - frame.pos):length() <= require('cargoEarth/tow').ON_BOARD_M then
         remember(frame, car)
+        if hold then strapped[tid] = math.max(0, hold - (dtSim or dt or 0)) end   -- settling
       else
         deckPose[tid] = nil
       end
     end
   end
 end
+
+-- Damage on the towed cars that came while the driver could not help it (a hitch in the game, a teleport, the
+-- settling after loading, a strap pulling a car back): core takes it off what the job pays for.
+local function excuseTick(dt)
+  if #towed == 0 then lastDamage = nil return end
+  local d = M.towedDamage()
+  -- settling runs on simulation time (slow motion stretches it): excused for as long as any car settles
+  local settling = false
+  for tid, left in pairs(strapped) do if loaded[tid] and left > 0 then settling = true break end end
+  if lastDamage and (excuseLeft > 0 or settling) and d > lastDamage then excusedDamage = excusedDamage + (d - lastDamage) end
+  lastDamage = d
+  excuseLeft = math.max(0, excuseLeft - (dt or 0))
+end
+
+function M.towExcusedDamage() return excusedDamage end
 
 function M.restoringTow()
   return teleportFinished or next(restorePose) ~= nil or (next(loaded) ~= nil and require('cargoEarth/earth').towWorldMoving())
@@ -528,7 +632,8 @@ end
 function M.update(dt, dtSim)
   latchTick(dt or 0)
   stagedTick(dtSim or dt or 0)
-  followTick()
+  followTick(dt, dtSim)
+  excuseTick(dt)
   local h = hitchWanted
   if not h then return end
   if not scenetree.findObjectById(h[1]) or not scenetree.findObjectById(h[2]) then hitchWanted = nil return end
@@ -930,6 +1035,7 @@ function M.loadTowed(cars, wrecks)
     local o = scenetree.findObjectById(tid)
     if not (o and moveCar(o, spots[i], dir)) then moved = false break end
     loaded[tid] = true
+    M.strap(tid)
     local frame = trailerFrame(trailer)
     remember(frame, o)
     lastTrailerPos = frame.pos
@@ -971,6 +1077,7 @@ function M.recoverTowed(cars, wrecks)
       remember(frame, car)
       loaded[tid], lastTrailerPos = true, frame.pos
     end
+    M.strap(tid)   -- putting them back on ties them down again
   end
   return true
 end

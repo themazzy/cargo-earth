@@ -1630,8 +1630,8 @@ function M.towLoad()
   j.tow.waiting, j.tow.spawnedAt, j.tow.damage0, j.tow.onBoard = nil, S.clock, nil, #j.tow.cars
   local _, o = orderOf(j)
   if o then o.phase = 'toDelivery' end
-  say(string.format('Loaded. Drive gently to %s: %s not strapped down.', j.to.n,
-    #j.tow.cars > 1 and 'they are' or 'it is'), 8)
+  say(string.format('Loaded and strapped down. Take %s to %s: the straps can break in a crash.',
+    #j.tow.cars > 1 and 'them' or 'it', j.to.n), 8)
   nextStop()
   saveCareer()
   syncStorage()
@@ -1715,8 +1715,8 @@ local function finishDelivery(force)
       S.stopT = -10
       return
     end
-    j.cargoCondition = tow.condition((j.tow.damageDone or 0)
-      + math.max(0, trailers.towedDamage() - (j.tow.damage0 or trailers.towedDamage())))
+    j.cargoCondition = tow.condition((j.tow.damageDone or 0) + tow.newDamage(trailers.towedDamage(), j.tow.damage0,
+      trailers.towExcusedDamage(), j.tow.excused0))
   elseif not force and j.kind ~= 'food' and not j.taxi and S.config.requireTrailer and S.config.spawnTrailer and not trailers.withPlayer() then
     say('Bring the trailer: it is not with your truck.', 3)
     S.stopT = -10   -- don't repeat the message every tick
@@ -2445,7 +2445,10 @@ local function tick(dt)
   if S.job.tow and S.phase == 'toDelivery' and S.clock >= (S.towCheckAt or 0) then
     local t = S.job.tow
     S.towCheckAt = S.clock + 1
-    if not t.damage0 and t.spawnedAt and S.clock >= t.spawnedAt + 3 then t.damage0 = trailers.towedDamage() end
+    if not t.damage0 and t.spawnedAt and S.clock >= t.spawnedAt + 3 then
+      t.damage0, t.excused0 = trailers.towedDamage(), trailers.towExcusedDamage()
+    end
+    if trailers.strapsBroke() then say('The straps broke! The car is loose on the deck now: drive gently.', 6) end
     if trailers.towedCount() > 0 and not trailers.restoringTow() then
       local n = tow.onBoard(trailers.towedDistances())
       if n < (t.onBoard or #t.cars) then say('A car slid off the trailer! Put it back on from the phone (Work).', 6) end
@@ -5780,7 +5783,8 @@ function M.spawnTrailer(atPickup)
       if fee > 0 then economy.post(S.career, -fee, 'cancel_fee', economy.nextId(S.career, 'cancel_fee'), 'Tow: loading the cars again') end
       say(string.format('The cars are back on your trailer (%d CZK).', fee))
     else
-      local before = j.tow.damage0 and math.max(0, trailers.towedDamage() - j.tow.damage0) or 0
+      local before = j.tow.damage0 and tow.newDamage(trailers.towedDamage(), j.tow.damage0,
+        trailers.towExcusedDamage(), j.tow.excused0) or 0
       local ok, why = trailers.spawnTow(tow.CLASSES[j.tow.class].trailer, j.tow.cars, tow.wreckPlan(j))
       if not ok then say('The cars could not be loaded: ' .. tostring(why)) return end
       j.tow.damageDone = (j.tow.damageDone or 0) + before

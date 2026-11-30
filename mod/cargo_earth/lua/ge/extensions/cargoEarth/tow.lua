@@ -4,8 +4,9 @@
 -- trailer behind you (a car trailer behind a vehicle with a tow hitch, or a flatbed behind a tractor that takes two
 -- cars); you park the trailer next to it and press Load on the phone, which puts it on the deck; you couple the trailer
 -- and bring the car(s) to a workshop: your firm's headquarters, a real auto repair shop near the car, or (where no shop
--- is known) the workshop at a fuel station. The cars sit on the deck with their brakes on, not strapped down: drive
--- gently or they slide off. Damage to them costs pay.
+-- is known) the workshop at a fuel station. The cars are strapped down on the deck (cargoEarth/straps, Jan 2026-11-30:
+-- always) and the straps break in a crash; a loose car can slide off. New damage to them costs pay, except damage the
+-- driver could not help (a hitch in the game, a teleport, settling after loading: cargoEarth/trailers).
 -- Pure rules: no game calls here (the trailer and cars are spawned by cargoEarth/trailers).
 local jobs = require('cargoEarth/jobs')
 local M = {}
@@ -190,6 +191,14 @@ function M.onBoard(distances)
   local n = 0
   for _, d in ipairs(distances or {}) do if d and d <= M.ON_BOARD_M then n = n + 1 end end
   return n
+end
+
+-- New damage on the towed cars that counts against the pay: the damage now less the damage at the start (damage0)
+-- and less what was excused since then (excused, excused0: cargoEarth/trailers.towExcusedDamage).
+function M.newDamage(now, damage0, excused, excused0)
+  now = tonumber(now) or 0
+  local excuse = math.max(0, (tonumber(excused) or 0) - (tonumber(excused0) or 0))
+  return math.max(0, now - (tonumber(damage0) or now) - excuse)
 end
 
 -- The condition (0..100) of the towed cars after `damage` new damage on them.

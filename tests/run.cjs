@@ -59,6 +59,7 @@ require('./phone.cjs')
 require('./osm.cjs')
 
 run(fs.readFileSync('tests/tow-teleport.lua', 'utf8'), 'tests/tow-teleport.lua')
+run(fs.readFileSync('tests/straps.lua', 'utf8'), 'tests/straps.lua')
 
 run(fs.readFileSync('tests/vehicle-state.lua', 'utf8'), 'tests/vehicle-state.lua')
 
