@@ -54,21 +54,28 @@ var cargoEarthBadge = (function () {
 // How the phone looked last (folded, dark), kept by the page and its storage. The game rebuilds the UI apps when the
 // camera changes (cockpit and back): a rebuilt phone draws its first frame from this, not open and light until the
 // game answers. With nothing kept yet (the very first start) the phone stays invisible until the game's first answer.
+// Settings › Text size: the phone's and the Menu's content is zoomed; their boxes keep their size
+var TEXT_ZOOM = {small: 0.9, normal: 1, large: 1.15}
 var cargoEarthLook = (function () {
-  var look = {known: false, min: false, dark: false}
+  var look = {known: false, min: false, dark: false, text: 'normal'}
   try {
     var kept = JSON.parse(localStorage.getItem('cargoEarth.look') || 'null')
-    if (kept && typeof kept === 'object') { look.known = true; look.min = !!kept.min; look.dark = !!kept.dark }
+    if (kept && typeof kept === 'object') {
+      look.known = true; look.min = !!kept.min; look.dark = !!kept.dark
+      look.text = TEXT_ZOOM[kept.text] ? kept.text : 'normal'
+    }
   } catch (e) { /* private storage */ }
   return look
 })()
-function keepLook(min, dark) {
+function keepLook(min, dark, text) {
   var look = cargoEarthLook
   if (min !== undefined && min !== null) look.min = !!min
   if (dark !== undefined && dark !== null) look.dark = !!dark
-  if (look.known && look.saved === look.min + '/' + look.dark) return
-  look.known = true; look.saved = look.min + '/' + look.dark
-  try { localStorage.setItem('cargoEarth.look', JSON.stringify({min: look.min, dark: look.dark})) } catch (e) { /* private storage */ }
+  if (text && TEXT_ZOOM[text]) look.text = text
+  var key = look.min + '/' + look.dark + '/' + look.text
+  if (look.known && look.saved === key) return
+  look.known = true; look.saved = key
+  try { localStorage.setItem('cargoEarth.look', JSON.stringify({min: look.min, dark: look.dark, text: look.text})) } catch (e) { /* private storage */ }
 }
 function pagePlayer() {
   if (cargoEarthRadioPlayer || typeof Audio === 'undefined' || typeof bngApi === 'undefined') return cargoEarthRadioPlayer
@@ -967,6 +974,9 @@ angular.module('beamng.apps')
     'box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 0 0 2px #2b2926;font-family:"Segoe UI",Roboto,system-ui,sans-serif;' +
     'color:var(--ink);user-select:none;-webkit-user-select:none}' +
     '.cep *{box-sizing:border-box}' +
+    // text size: the phone's screen and the Menu's two columns are zoomed, the boxes around them keep their size
+    '.cep.t-small>.cep-screen,.cem.t-small .cem-side,.cem.t-small .cem-main>*{zoom:.9}' +
+    '.cep.t-large>.cep-screen,.cem.t-large .cem-side,.cem.t-large .cem-main>*{zoom:1.15}' +
     '.cep-screen{position:relative;width:100%;height:100%;border-radius:26px;overflow:hidden;background:var(--paper);' +
     'display:flex;flex-direction:column}' +
     '.cep-bar{display:flex;justify-content:space-between;align-items:center;min-height:34px;padding:2px 12px 2px 18px;font-size:12px;font-weight:600;border-bottom:1px solid var(--line)}' +
@@ -1554,7 +1564,7 @@ angular.module('beamng.apps')
         '<div class="cem-pad-foot"><button ng-click="sdo(\'dash\', \'reset\')">Start over</button>' +
           '<button class="ok" ng-click="closeMovePad()">Done</button></div>' +
         '<div class="cem-pad-error" ng-if="st.dash.error">{{ st.dash.error }}</div></div>' +
-      '<div class="cem" ng-class="{dark: dark}" ng-show="panel" role="dialog" aria-label="Cargo Earth menu">' +
+      '<div class="cem" ng-class="[{dark: dark}, \'t-\' + (textSize || \'normal\')]" ng-show="panel" role="dialog" aria-label="Cargo Earth menu">' +
       '<div class="cem-panel" ng-if="panel">' +
       '<nav class="cem-side" aria-label="Menu sections">' +
         '<div class="cem-brand">Cargo<b>Earth</b></div>' +
@@ -2122,6 +2132,10 @@ angular.module('beamng.apps')
         '<div class="cep-li" ng-click="sdo(\'dark\', !st.dark)">' +
           '<div><div class="cep-name">Dark mode</div><small>Dark phone and Menu, easier on the eyes at night and with HDR</small></div>' +
           '<b>{{ st.dark ? "On" : "Off" }}</b></div>' +
+        '<div class="cep-li" style="cursor:default"><div><div class="cep-name">Text size</div><small>Phone, dash phone and Menu</small></div>' +
+          '<div class="cep-row" role="radiogroup" aria-label="Text size">' +
+          '<button class="cep-sm" ng-repeat="t in [\'small\', \'normal\', \'large\']" role="radio" aria-checked="{{ (st.text || \'normal\') === t }}" ' +
+            'ng-class="{ghost: (st.text || \'normal\') !== t}" ng-click="sdo(\'text\', t)">{{ {small: "Small", normal: "Normal", large: "Large"}[t] }}</button></div></div>' +
         '<div class="cep-label" ng-if="st.dash">VR</div>' +
         '<div class="cep-li" ng-if="st.dash" ng-click="sdo(\'dash\', st.dash.on ? \'off\' : \'on\')">' +
           '<div><div class="cep-name">Phone on the dashboard</div><small>{{ !st.dash.on ? "Puts this phone on the dash of any car. In VR, point a controller at it and pull the trigger." : ' +
@@ -2182,7 +2196,7 @@ angular.module('beamng.apps')
       '<div class="cep-pill" ng-if="ready && min && !menuOnly" ng-click="fold(false)"><span>Cargo<b>Earth</b><span ng-if="radio.status === \'playing\'" style="font-weight:500"> ♪ {{ radio.station.name | limitTo: 18 }}</span></span>' +
         '<span><span class="cep-limit" ng-if="s.limit" ng-class="{over: s.limit.over}">{{ s.limit.sign }}</span>' +
         '{{ s.online ? "● online" : "" }} {{ fmt.money(s.money) }} ▴</span></div>' +
-      '<div class="cep" ng-class="{dark: dark}" ng-if="ready && !min && !menuOnly">' +
+      '<div class="cep" ng-class="[{dark: dark}, \'t-\' + (textSize || \'normal\')]" ng-if="ready && !min && !menuOnly">' +
       '<div class="cep-screen">' +
       // one slim status row for everything around the content: clock and the job's settings on the left,
       // the speed limit, the balance and online on the right (the tabs at the bottom say whether this is Work or Radio)
@@ -2868,11 +2882,12 @@ angular.module('beamng.apps')
           scope.s = shown = r || null
           if (r && r.currency) CUR = r.currency
           if (r && r.dark !== undefined) scope.dark = !!r.dark
+          if (r && TEXT_ZOOM[r.text]) scope.textSize = r.text
           // The game rebuilds the UI apps when the camera changes (cockpit and back) or the pause menu opens: the
           // phone comes back folded if it was folded (the game keeps it, like the tab).
           if (r && !foldKnown) { foldKnown = true; if (!scope.dash && !scope.menuOnly) scope.min = !!r.fold }
           scope.ready = true // any answer, even none (the game without the mod) shows the phone
-          if (r) keepLook(scope.dash || scope.menuOnly ? null : scope.min, r.dark)
+          if (r) keepLook(scope.dash || scope.menuOnly ? null : scope.min, r.dark, r.text)
           // the other phone chose Work or Radio (a choice made here a moment ago wins while the game hears of it)
           if (r && (r.tab === 'orders' || r.tab === 'radio' || r.tab === 'map') && r.tab !== scope.tab && !scope.menuOnly &&
             Date.now() - tabAt > 1500) showTab(r.tab, true)
@@ -2982,6 +2997,7 @@ angular.module('beamng.apps')
       // first frame as it looked last (cargoEarthLook); the dash phone never folds
       scope.min = !scope.dash && !scope.menuOnly && cargoEarthLook.min
       scope.dark = cargoEarthLook.dark
+      scope.textSize = cargoEarthLook.text
       scope.ready = cargoEarthLook.known || scope.dash || scope.menuOnly
       scope.career = null
       scope.places = null
@@ -3574,6 +3590,7 @@ angular.module('beamng.apps')
           if (epoch !== scope.settingsEpoch) return
           settingsResult(r)
           if (r && r.dark !== undefined) { scope.dark = !!r.dark; keepLook(null, r.dark) }
+          if (r && TEXT_ZOOM[r.text]) { scope.textSize = r.text; keepLook(null, null, r.text) }
         })
       }
       // The radio. One radio for both phones, kept by the game (cargoEarth_core.radioDo): what plays, the volume, the
@@ -3935,7 +3952,8 @@ angular.module('beamng.apps')
         if (!cv || !cv.getContext) return
         var w = cv.clientWidth, h = cv.clientHeight
         if (!w || !h) return
-        var ratio = (typeof window !== 'undefined' && window.devicePixelRatio) || 1
+        // a zoomed screen (Settings › Text size) has more device pixels per CSS pixel: draw at that, so it stays sharp
+        var ratio = ((typeof window !== 'undefined' && window.devicePixelRatio) || 1) * (TEXT_ZOOM[scope.textSize] || 1)
         if (cv.width !== Math.round(w * ratio) || cv.height !== Math.round(h * ratio)) { cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio) }
         var ctx = cv.getContext('2d')
         var col = MAP_COLORS[scope.dark ? 'dark' : 'light']

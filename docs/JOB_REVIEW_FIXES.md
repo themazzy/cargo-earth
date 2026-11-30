@@ -48,6 +48,9 @@ Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). 
 - **Narrow phone (round 7).** When the phone app is made narrower than its 290 px default, button words no longer break
   in the middle ("Compan / y contract"): a button that does not fit moves to its own line, and the Food / Freight / Taxi
   / Bus tabs shrink their text a little.
+- **Text size (round 8, Jan asked).** Settings › Look › Text size: Small, Normal or Large (90 %, 100 %, 115 %). The
+  phone, the dash phone and the Menu zoom their content and keep their size on screen. Kept with dark mode in
+  settings/cargoEarth/ui.json, outside any career. The live map draws at the zoomed resolution so it stays sharp.
 - **Late Earth answers (round 6).** An Earth places answer that arrives after its ask timed out still fills its cell,
   but no longer cancels the newer ask, so two asks no longer run side by side.
 

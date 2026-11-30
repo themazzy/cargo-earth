@@ -3287,6 +3287,7 @@ function M.phoneState()
       companyVehicle = c.employment and employment.vehicleLabel(c.employment),
       currency = moneyInfo(), update = M.updateInfo(), helperBehind = M.helperBehind(), tab = S.phoneTab or 'orders', radio = M.radioBrief(),
       fold = S.phoneFold or false, dark = M.uiPrefs().dark or false, quiet = M.uiPrefs().quiet or nil, mapPrefs = M.mapPrefs(),
+      text = M.uiPrefs().text or 'normal',
       canSwitch = S.job == nil and not c.employment, helperStart = M.helperStartInfo(), unstuck = M.unstuckInfo() }
   if S.pendingCareer or (not S.career.garage.started and S.career.play ~= 'free' and not c.employment) then
     -- the careers to pick from, on the resume and first-run screens
@@ -5651,7 +5652,8 @@ function M.settingsState()
   local bounds = M.jobSettings.bounds(id)
   local out = { mode = S.mode, jobType = id, jobTypes = M.jobSettings.types, careerEpoch = S.careerEpoch or 0,
     canSwitch = S.job == nil and not S.career.employment, canPause = S.career.savedAt ~= nil and S.career.garage.started == true, window = S.window,
-    savingDamage = S.pauseSaving ~= nil, reviewingParts = S.parts ~= nil, paused = S.pendingCareer ~= nil, dark = M.uiPrefs().dark or false, items = {},
+    savingDamage = S.pauseSaving ~= nil, reviewingParts = S.parts ~= nil, paused = S.pendingCareer ~= nil, dark = M.uiPrefs().dark or false,
+    text = M.uiPrefs().text or 'normal', items = {},
     canRestart = S.pendingCareer ~= nil or S.career.garage.started == true or nil, restartWord = M.RESTART_WORD }
   local labels = M.jobSettings.labels(id)
   for _, key in ipairs({'nearKm', 'minKm', 'maxKm'}) do
@@ -5693,7 +5695,7 @@ function M.settingsState()
 end
 
 -- name: mode (a = courier | trucking | taxi | bus), step (a = key, b = +1 | -1), autoReach (a = true | false), reset, window,
--- dark (a = true | false), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
+-- dark (a = true | false), text (a = small | normal | large), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
 function M.settingsDo(name, a, b)
   -- the dash phone is the player's own choice, outside the career: it works on the resume screen too
   if name == 'dash' then
@@ -5704,6 +5706,10 @@ function M.settingsDo(name, a, b)
   -- dark mode belongs to the player too, not the save
   if name == 'dark' then
     M.setDark(a)
+    return M.settingsState()
+  end
+  if name == 'text' then
+    M.setText(a)
     return M.settingsState()
   end
   -- restart (a = the word the player typed): works on the resume screen too, where it drops the saved career
@@ -6267,7 +6273,8 @@ function M.phoneFold(on, screen)
 end
 
 -- The player's look settings, outside any career (they work before a save loads): { dark = true | nil,
--- quiet = true | nil (no chime when driving over the limit) }
+-- quiet = true | nil (no chime when driving over the limit), text = 'small' | 'large' | nil (normal) }
+M.TEXT_SIZES = { small = true, large = true }
 M.UI_FILE = '/settings/cargoEarth/ui.json'
 M.uiStore = {
   read = function() return jsonReadFile and jsonReadFile(M.UI_FILE) or nil end,
@@ -6290,12 +6297,13 @@ function M.uiPrefs()
   if not S.ui then
     local ok, t = pcall(M.uiStore.read)
     S.ui = { dark = ok and type(t) == 'table' and t.dark == true or nil, quiet = ok and type(t) == 'table' and t.quiet == true or nil,
+      text = ok and type(t) == 'table' and M.TEXT_SIZES[t.text] and t.text or nil,
       map = M.mapPrefsOf(ok and type(t) == 'table' and t.map) }
   end
   if not S.ui.map then S.ui.map = M.mapPrefsOf(nil) end
   return S.ui
 end
-function M.writeUi(u) pcall(M.uiStore.write, { v = 1, dark = u.dark or false, quiet = u.quiet or false, map = u.map }) end
+function M.writeUi(u) pcall(M.uiStore.write, { v = 1, dark = u.dark or false, quiet = u.quiet or false, text = u.text or 'normal', map = u.map }) end
 function M.mapPrefs() return M.uiPrefs().map end
 -- One of the map's switches; returns all of them
 function M.setMapPref(key, on)
@@ -6305,6 +6313,13 @@ function M.setMapPref(key, on)
     M.writeUi(u)
   end
   return u.map
+end
+-- Text size for both phones and the Menu: 'small', 'normal' or 'large' (anything else is normal)
+function M.setText(size)
+  local u = M.uiPrefs()
+  u.text = M.TEXT_SIZES[size] and size or nil
+  M.writeUi(u)
+  return u.text or 'normal'
 end
 function M.setDark(on)
   local u = M.uiPrefs()

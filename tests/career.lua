@@ -2356,6 +2356,12 @@ test('a speed camera fines the driver and costs a star on the order on board', f
   core.uiStore.write = function(t) written = t end
   assert(core.settingsDo('dark', true).dark == true and written.dark == true and core.phoneState().dark == true)
   assert(core.settingsDo('dark', false).dark == false and written.dark == false)
+  -- text size: small, normal or large, kept beside dark mode; anything else is normal
+  assert(core.phoneState().text == 'normal' and core.settingsState().text == 'normal')
+  assert(core.settingsDo('text', 'large').text == 'large' and written.text == 'large' and core.phoneState().text == 'large')
+  assert(core.settingsDo('text', 'huge').text == 'normal' and written.text == 'normal', 'an unknown size is normal')
+  assert(core.settingsDo('text', 'small').text == 'small' and written.dark == false, 'dark mode kept')
+  core.settingsDo('text', 'normal')
   assert(core.setQuiet(true) == true and written.quiet == true and core.phoneState().quiet == true, 'the speeding chime off')
   assert(core.setQuiet(false) == false and written.quiet == false and core.phoneState().quiet == nil)
   -- the map's own switches: kept in the same file, only known names, only true / false
