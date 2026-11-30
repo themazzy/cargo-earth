@@ -43,6 +43,13 @@ local function inside(c, x, y)
   return odd
 end
 
+-- Countries that drive on the left (ISO 3166 alpha-2), for placing cars at the roadside on the right side.
+M.LEFT_HAND = {}
+for iso in ('GB IE IM JE GG MT CY JP AU NZ IN PK BD LK NP BT TH MY SG ID BN TL HK MO ZA NA BW ZW ZM MW MZ TZ KE UG '
+  .. 'LS SZ MU SC JM TT BB BS GY SR FK CK FJ PG SB TO WS KI TV NR AG DM GD KN LC VC AI BM KY MS TC VG VI SH PN NU '
+  .. 'NF CX CC'):gmatch('%u%u') do M.LEFT_HAND[iso] = true end
+function M.leftHand(iso) return iso ~= nil and M.LEFT_HAND[iso] == true end
+
 -- The ISO 3166 alpha-2 code of the country at (lat, lon), or nil (sea, or a gap in the simplified borders).
 function M.find(idx, lat, lon)
   if not idx or type(lat) ~= 'number' or type(lon) ~= 'number' then return nil end

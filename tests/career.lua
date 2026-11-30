@@ -689,6 +689,10 @@ test('streamed workplaces stay out of areas covered by the depot pack', function
   core.onHelperArea({key = '426_233', restaurants = {}, grocers = {}, tiles = {}, depots = {
     {id = 'overture:bg-yard', n = 'Sofia Yard', t = 'yard', g = {42.65, 23.35}}}})
   assert(s.idx.byId['overture:bg-yard'])
+  -- a BeamNG.Earth fallback cell (helper off) keeps to the same rule
+  core.onHelperArea({key = 'earth:2502_702', areaFormat = 'earth', release = 'earth-places:1', restaurants = {},
+    grocers = {}, tiles = {}, depots = {{id = 'earth:cz-yard', n = 'Earth Yard', t = 'yard', g = {50.05, 14.05}}}})
+  assert(not s.idx.byId['earth:cz-yard'], 'an Earth fallback cell near the pack adds no workplaces')
 end)
 
 test('streamed workplaces create local contracts without a country pack', function()
@@ -768,6 +772,89 @@ test('replacing a streamed release updates addresses and eviction respects tile 
   food.addArea(fidx, {key = 'b', release = 'new', restaurants = {}, grocers = {}, tiles = {tile = {{3}}}})
   food.dropArea(fidx, 'a')
   assert(fidx.extraTiles.tile[1][1] == 3)
+end)
+
+test('Unstuck puts back a knock only within 30 s of this session, never one from an older clock', function()
+  local core, s = fresh()
+  local job = {cargoCondition = 50, shockUndo = {before = 90, at = 1000}}
+  s.orders, s.clock = {{phase = 'toDelivery', job = job}}, 5
+  assert(core.undoShocks() == 0 and job.cargoCondition == 50 and not job.shockUndo, 'a stamp from the last session')
+  job.shockUndo = {before = 90, at = 0}
+  s.clock = 20
+  assert(core.undoShocks() == 1 and job.cargoCondition == 90, 'a fresh knock is put back')
+end)
+
+test('freight follows the road only for a GPS route to its own stop, scaled from where the player is', function()
+  local core, s = fresh()
+  local job = {haul = {tier = 'semi'}, km = 26, straightKm = 20, pickupKm = 2, pay = 1000, minutes = 60,
+    from = {g = {50, 14}, n = 'A'}, to = {g = {50.18, 14}, n = 'B'}}
+  s.job, s.phase, s.orders = job, 'toDelivery', {{job = job, phase = 'toDelivery'}}
+  s.dist = 20000
+  core.roadFixTick(job, 60000, {lat = 49, lon = 14, stops = 1})
+  assert(job.pay == 1000 and not job.roadFix, 'a GPS going somewhere else changes nothing')
+  core.roadFixTick(job, 60000, {lat = 50.18, lon = 14, stops = 3})
+  assert(job.pay == 1000 and not job.roadFix, 'a route with waypoints is not ours')
+  s.dist = 40000   -- the player drove 20 km away before the GPS knew the road
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
+  assert(job.pay == 1000 and job.roadFix and job.roadFix.delivery, 'the road is the straight line x 1.3 from here: no change')
+  job.roadFix, s.dist = nil, 20000
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1, off = 400})
+  assert(not job.roadFix, 'off the planned route: it is planned again first')
+  core.onBeamNGEarthTeleported({})
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
+  assert(not job.roadFix, 'right after a teleport the route is still the old one')
+  s.clock = s.clock + core.ROADFIX_HOLD_S + 1
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
+  assert(job.km == 52 and job.pay == 1800, 'double the planned road: double the km, pay capped at twice')
+end)
+
+test('teleporting during a job lets a trailer left behind be restored where you are', function()
+  local core, s = fresh()
+  s.job = {trailerAt = {49, 13}}
+  core.onBeamNGEarthTeleported({})
+  assert(s.job.trailerAt == nil)
+end)
+
+test('a helper area takes over the BeamNG.Earth rows it has, and leaves the rest with their cell', function()
+  local core, s = fresh()
+  s.idx, s.fidx = nil, nil
+  core.onHelperArea({key = 'earth:2133_1167', areaFormat = 'earth', release = 'earth-places:1', grocers = {}, tiles = {},
+    restaurants = {{'earth:r', 42.67, 23.35, 42.67, 23.35, 'Pizza Sofia', 'pizza', ''},
+      {'earth:out', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', ''}},
+    autos = {{'earth:t', 42.67, 23.35, 'Grand Hotel', 't', ''}, {'earth:t2', 42.701, 23.35, 'Edge Hotel', 't', ''}},
+    depots = {{id = 'earth:y', n = 'Sofia Yard', t = 'yard', g = {42.67, 23.35}}}})
+  assert(#s.fidx.restaurants == 2 and s.idx.byId['earth:y'])
+  core.onHelperArea({key = '426_233', release = 'r', grocers = {}, tiles = {},
+    restaurants = {{'o1', 42.67, 23.35, 42.67, 23.35, 'Pizza Sofia', 'pizza', 'Sofia'}},
+    autos = {{'o2', 42.67, 23.35, 'Grand Hotel', 't', 'Sofia'}},
+    depots = {{id = 'overture:y', n = 'Sofia Yard', t = 'yard', g = {42.67, 23.35}}}})
+  local ids = {}
+  for _, x in ipairs(s.fidx.restaurants) do ids[x.id] = true end
+  assert(ids.o1 and not ids['earth:r'] and ids['earth:out'], 'the helper row in, the Earth row out; the edge one stays')
+  assert(not s.idx.byId['earth:y'] and s.idx.byId['overture:y'], 'the Earth workplace inside went')
+  assert(s.autoIdx.ids.o2 and not s.autoIdx.ids['earth:t'] and s.autoIdx.ids['earth:t2'], 'car places: same rule')
+  -- the edge place's own helper area: handed over too, and dropping the Earth cell later loses nothing
+  core.onHelperArea({key = '427_233', release = 'r', grocers = {}, tiles = {},
+    restaurants = {{'o3', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', 'Sofia'}}})
+  food.dropArea(s.fidx, 'earth:2133_1167')
+  ids = {}
+  for _, x in ipairs(s.fidx.restaurants) do ids[x.id] = true end
+  assert(ids.o1 and ids.o3 and not ids['earth:out'], 'both helper rows stay after the cell is dropped')
+end)
+
+test('BeamNG.Earth fallback addresses never replace a helper tile and merge across cells', function()
+  local fidx = food.index({restaurants = {}, cats = {}, tile = 0.01}, function() return nil end)
+  food.addArea(fidx, {key = 'h', release = 'r', restaurants = {}, grocers = {}, tiles = {tile = {{1}, {2}, {3}}}})
+  food.addArea(fidx, {key = 'earth:1_1', release = 'earth-places', areaFormat = 'earth', restaurants = {}, grocers = {},
+    tiles = {tile = {{9}}, other = {{'a', 1, 1, 1, 1}}}})
+  food.addArea(fidx, {key = 'earth:1_2', release = 'earth-places', areaFormat = 'earth', restaurants = {}, grocers = {},
+    tiles = {other = {{'b', 2, 2, 2, 2}, {'a', 1, 1, 1, 1}}}})
+  assert(#fidx.extraTiles.tile == 3, 'the helper tile keeps its full list')
+  assert(#food.partialTile(fidx, 'other') == 2, 'two cells merge, the shared place once')
+  food.dropArea(fidx, 'earth:1_1')
+  assert(#food.partialTile(fidx, 'other') == 2 and #fidx.extraTiles.tile == 3)
+  food.dropArea(fidx, 'earth:1_2')
+  assert(food.partialTile(fidx, 'other') == nil)
 end)
 
 test('sparse contract search retains both viable recipients and existing range limits', function()

@@ -34,6 +34,11 @@ local lastTrailerPos, teleportFinished, worldWasMoving
 local restorePose = {}  -- placement retries retain the original pose
 local staged = {}    -- [vehicle id] = seconds until it is hidden (setActive 0), or 0 once hidden
 local placedOut = false   -- the staged cars stand by the road at the pickup
+-- Jan's review 2026-11-30: BeamNG.Earth may import a building or road mesh around a car just put down. Spots must hold
+-- the same ground for a moment first (groundSeen), and each car is watched for a few seconds after (placedWatch): one
+-- that jumped is put back.
+local groundSeen = nil    -- { key, zs = { ground z per spot }, t = clock when first seen }
+local placedWatch = {}    -- [vehicle id] = { pos, dir, left = seconds, tries }
 -- Straps (cargoEarth/straps): [vehicle id] = true for a strapped car. A car not in it rides loose.
 local strapped = {}
 local settling = {}           -- [vehicle id] = simulation seconds left to settle after loading (strapped or loose)
@@ -105,17 +110,46 @@ local function freightConfig(kind)
   return 'dryvan', config
 end
 
--- A trailer of this model (and configuration: a .pc path or a table) spawned on the ground behind the player's vehicle.
--- The vehicle, or nil and why.
-local function spawnBehind(veh, model, config)
+-- Where a trailer can stand at p, or nil: on a surface near the truck's height (a ray from a little above the truck,
+-- never from high up, where it stopped on a roof or a bridge over the yard), with headroom over it (not under a
+-- balcony, an overhang or a low bridge). refZ: the truck's height.
+M.SPAWN_SLOPE_M = 3.5   -- the ground behind may be this much higher or lower than the truck (a ramp, a hill)
+M.HEADROOM_M = 4       -- a box trailer is about 4 m tall
+local function trailerGround(p, refZ)
+  local top = refZ + 2.5
+  local d = castRayStatic(vec3(p.x, p.y, top), vec3(0, 0, -1), 10)
+  if not d or d >= 10 then return nil, 'no ground behind you' end
+  local z = top - d
+  if math.abs(z - refZ) > M.SPAWN_SLOPE_M then return nil, 'no level ground behind you' end
+  -- a low roof (a carport, a shelter) under the start of the ray: ground below it nearer the truck's height
+  local under = castRayStatic(vec3(p.x, p.y, z - 0.3), vec3(0, 0, -1), 6)
+  if under and under < 6 and math.abs(z - 0.3 - under - refZ) < math.abs(z - refZ) then
+    return nil, 'a roof or a bridge is over the spot behind you'
+  end
+  local up = castRayStatic(vec3(p.x, p.y, z + 0.3), vec3(0, 0, 1), M.HEADROOM_M)
+  if up and up < M.HEADROOM_M then return nil, 'a roof or a bridge is over the spot behind you' end
+  return z
+end
+M.trailerGround = trailerGround
+
+-- A direction flattened to the ground and of length 1 (north when it has none).
+function M.flatDir(d)
+  local v = vec3(d.x, d.y, 0)
+  return v:length() > 1e-3 and v:normalized() or vec3(0, 1, 0)
+end
+
+-- A trailer of this model (and configuration: a .pc path or a table) spawned on the ground behind the player's vehicle
+-- (or at `at` = { pos, dir }: where the trailer it replaces stood). The vehicle, or nil and why.
+local function spawnBehind(veh, model, config, at)
   local pos, dir = veh:getPosition(), veh:getDirectionVector()
+  if at then pos, dir = at.pos, vec3(at.dir) end
   dir.z = 0
   if dir:length() < 1e-3 then return nil, 'vehicle has no direction' end
   dir = dir:normalized()
-  local p = pos - dir * M.BEHIND_M
-  -- set it on the ground: a ray down from above
-  local d = castRayStatic(vec3(p.x, p.y, p.z + 20), vec3(0, 0, -1), 60)
-  if d and d < 60 then p.z = p.z + 20 - d + 0.3 else p.z = pos.z + 0.5 end
+  local p = at and vec3(pos.x, pos.y, pos.z) or pos - dir * M.BEHIND_M
+  local z, why = trailerGround(p, pos.z)
+  if not z then return nil, why, true end
+  p.z = z + 0.3
   local opt = { pos = p, rot = quatFromDir(dir, vec3(0, 0, 1)), autoEnterVehicle = false }
   if config and config ~= '' then opt.config = config end
   local ok, v = pcall(core_vehicles.spawnNewVehicle, model, opt)
@@ -135,11 +169,20 @@ function M.spawn(kind, freightKind)
     if not model then return false, 'The stock freight trailer configuration is unavailable.' end
     m = { model = model, config = config }
   end
+  -- room for it first (Jan's review, 2026-11-30: a company trailer landed wherever 16 m behind was)
+  local room, whyNot = M.roomBehind(kind, freightKind and M.FREIGHT_LEN or nil)
+  if not room then return false, M.noRoom(whyNot) end
   M.remove()
-  local v, why = spawnBehind(veh, m.model, m.config)
-  if not v then return false, why end
+  local v, why, noRoom = spawnBehind(veh, m.model, m.config)
+  if not v then return false, noRoom and M.noRoom(why) or why end
   id = v:getID()
   return true
+end
+
+M.FREIGHT_LEN = 16   -- metres a company semi trailer takes behind the tractor
+-- The player's message when a trailer has no place behind them.
+function M.noRoom(why)
+  return 'No room for the trailer (' .. tostring(why) .. '). Pull forward onto open, level ground and stop again.'
 end
 
 function M.coupledIds(vehicleId, trailerId)
@@ -198,6 +241,36 @@ function M.roomBehind(kind, lenM)
   return true
 end
 
+-- Is there room where the player's car stands for a vehicle lenM long to replace it (a company bus, coach or truck)?
+-- Checked lenM * SWAP_SHARE ahead and behind: the game puts the new vehicle where the old one is, and where its length
+-- goes from there depends on the model. True, or false and why.
+M.SWAP_SHARE = 0.6
+function M.roomForSwap(lenM)
+  local veh = getPlayerVehicle and getPlayerVehicle(0)
+  if not veh then return true end
+  local dir = veh:getDirectionVector()
+  dir.z = 0
+  if dir:length() < 1e-3 then return true end
+  dir = dir:normalized()
+  local reach = (lenM or 8) * M.SWAP_SHARE
+  local pos = veh:getPosition()
+  -- your own vehicles do not count: the job trailer, your trailers and whatever is coupled to the car
+  local skip = { [veh:getID()] = true }
+  if id then skip[id] = true end
+  for _, vid in pairs(pool) do skip[vid] = true end
+  for _, tid in ipairs(towed) do skip[tid] = true end
+  local couplings = core_vehicles and core_vehicles.vehsCouplings
+  for vid in pairs(couplings and couplings[veh:getID()] or {}) do skip[vid] = true end
+  -- half a vehicle's width to each side (a car parked in the next bay is not in the way)
+  if vehicleIn(pos, dir, reach, 1.0, skip) then return false, 'another vehicle is too close' end
+  local eye = vec3(pos.x, pos.y, pos.z + 1.2)
+  for _, way in ipairs({ dir, dir * -1 }) do
+    local d = castRayStatic(eye, way, reach + 0.5)
+    if d and d < reach then return false, 'a wall or a building is too close' end
+  end
+  return true
+end
+
 -- Metres between the trailer and the player's vehicle, or nil.
 function M.distanceToPlayer()
   local o = obj()
@@ -218,6 +291,7 @@ local function removeTowed()
   end
   deckPose, restorePose, lastTrailerPos, teleportFinished, worldWasMoving = {}, {}, nil, false, false
   towed, loaded, staged, placedOut = {}, {}, {}, false
+  groundSeen, placedWatch = nil, {}
   strapped, settling, strapsBroke, excuseLeft, excusedDamage, lastDamage = {}, {}, false, 0, 0, nil
   -- strapping stays: the load paths clear the deck first and then spawn the cars (core sets it before each)
   if strapMeter then strapMeter.reset() end
@@ -475,6 +549,16 @@ end
 
 function M.onRebased()
   lastTrailerPos = nil
+  -- the world moved under every car: a watched car starts again from where it stands now (Codex), and ground seen
+  -- before the move is looked at again
+  groundSeen = nil
+  for tid, w in pairs(placedWatch) do
+    local o = scenetree.findObjectById(tid)
+    if o then
+      local p = o:getPosition()
+      w.pos, w.left = vec3(p.x, p.y, p.z), M.WATCH_S
+    else placedWatch[tid] = nil end
+  end
 end
 
 -- Are the cars loaded next strapped down? Set before loadTowed, recoverTowed and spawnTow (the player's choice
@@ -641,6 +725,7 @@ end
 function M.update(dt, dtSim)
   latchTick(dt or 0)
   stagedTick(dtSim or dt or 0)
+  M.watchTick(dtSim or dt or 0)
   followTick(dt, dtSim)
   excuseTick(dt)
   local h = hitchWanted
@@ -686,7 +771,8 @@ local function deckSpots(trailer, n)
   dir.z = 0
   dir = dir:length() > 1e-3 and dir:normalized() or vec3(0, 1, 0)
   local m = kindOut and M.models[kindOut]
-  local deck = M.DECK[type(adopted) == 'string' and adopted or (m and m.model) or ''] or M.DECK_DEFAULT
+  local model = type(adopted) == 'string' and adopted or (m and m.model) or ''
+  local deck = M.DECK[model] or M.DECK_DEFAULT
   local mid = vec3(pos.x, pos.y, pos.z)
   local okBox, box = pcall(function() return trailer:getSpawnWorldOOBB() end)
   if okBox and box then
@@ -697,15 +783,47 @@ local function deckSpots(trailer, n)
   local floor = pos.z
   local d = castRayStatic(vec3(mid.x, mid.y, mid.z + 3), vec3(0, 0, -1), 20)
   if d and d < 20 then floor = mid.z + 3 - d end
+  -- a trailer we have no numbers for (a modded one of your own): its deck measured from its nodes
+  local h = deck.h
+  if not M.DECK[model] then h = M.measuredDeck(trailer, dir, floor) or h end
   local spots = {}
   for i = 1, n do
     local along = n > 1 and (i == 1 and 3.2 or -3.2) or 0
-    spots[i] = vec3(mid.x, mid.y, floor + deck.h + M.DECK_LIFT) + dir * along
+    spots[i] = vec3(mid.x, mid.y, floor + h + M.DECK_LIFT) + dir * along
   end
   return spots, dir
 end
 
 M.deckSpotsFor = function(trailer, n) return deckSpots(trailer, n) end
+
+-- The deck height above the ground (floor) of a trailer without numbers in M.DECK: the highest node near its middle
+-- line in the middle third of its length (the deck surface; side rails, ramps and the drawbar left out). nil when the
+-- game can't tell or the answer looks wrong (outside 0.3-2 m).
+function M.measuredDeck(trailer, dir, floor)
+  local ok, h = pcall(function()
+    local pos = trailer:getPosition()
+    local right = vec3(dir.y, -dir.x, 0)
+    local count = trailer:getNodeCount()
+    local lo, hi
+    for i = 0, count - 1 do
+      local a = vec3(trailer:getNodePosition(i)):dot(dir)
+      lo, hi = lo and math.min(lo, a) or a, hi and math.max(hi, a) or a
+    end
+    if not lo then return nil end
+    local third = (hi - lo) / 3
+    local top
+    for i = 0, count - 1 do
+      local q = vec3(trailer:getNodePosition(i))
+      local a = q:dot(dir)
+      if a >= lo + third and a <= hi - third and math.abs(q:dot(right)) <= 0.6 then
+        top = top and math.max(top, q.z) or q.z
+      end
+    end
+    return top and (pos.z + top - floor) or nil
+  end)
+  if ok and type(h) == 'number' and h >= 0.3 and h <= 2 then return h end
+  return nil
+end
 M.moveCarTo = function(o, p, dir) return moveCar(o, p, dir) end
 
 -- New cars on the deck of the trailer that is out. How many were placed.
@@ -737,7 +855,7 @@ end
 -- behind. True, or false and why.
 function M.spawnBorrowed(kind)
   local room, why = M.roomBehind(kind)
-  if not room then return false, why end
+  if not room then return false, M.noRoom(why) end
   return towTrailer(kind, true)
 end
 
@@ -778,13 +896,22 @@ function M.takePool(poolId, model, config, tow, lenM, swap)
     if m ~= model or not config then model, config = m, c end
   end
   if not M.modelExists(model) then return false, 'this game has no ' .. tostring(model) .. ' trailer' end
-  M.parkPool(poolId)
-  if not swap then
+  -- a load swap: the new trailer stands where the old one stood (not in line behind the truck: it may be at an angle)
+  local at = nil
+  if swap then
+    local old = pool[poolId] and scenetree.findObjectById(pool[poolId])
+    if old then at = { pos = old:getPosition(), dir = old:getDirectionVector() } end
+  else
     local room, why = M.roomBehind(nil, lenM)
-    if not room then return false, why end
+    if not room then return false, M.noRoom(why) end
   end
-  local v, err = spawnBehind(veh, model, config)
-  if not v then return false, err end
+  -- the spot is checked before the trailer that is out goes (Codex: a failed swap left no trailer at all)
+  local spot = at and at.pos or (veh:getPosition() - M.flatDir(veh:getDirectionVector()) * M.BEHIND_M)
+  local okSpot, whySpot = trailerGround(spot, at and at.pos.z or veh:getPosition().z)
+  if not okSpot then return false, M.noRoom(whySpot) end
+  M.parkPool(poolId)
+  local v, err, noRoom = spawnBehind(veh, model, config, at)
+  if not v then return false, noRoom and M.noRoom(err) or err end
   pool[poolId] = v:getID()
   hitchWanted, hitchFailed = { veh:getID(), pool[poolId], M.HITCH_TRIES }, false
   return true
@@ -885,7 +1012,8 @@ function M.spawnTow(kind, cars, wrecks)
   return true
 end
 
-M.ROADSIDE_SPOTS = { { 10, 0 }, { 5, 4 }, { 5, -4 }, { -6, 4 }, { -6, -4 } }   -- metres ahead, right of the player
+M.ROADSIDE_SPOTS = { { 10, 0 }, { 5, 4 }, { 5, -4 }, { -6, 4 }, { -6, -4 } }   -- metres ahead, curb side of the player
+M.leftHand = false    -- traffic keeps left here (core, from the country): the curb side is the left
 M.CAR_GAP_M = 6.5     -- between two broken-down cars, one behind the other
 M.LOAD_M = 30         -- the trailer must be this close to each car to load it
 
@@ -915,7 +1043,9 @@ end
 
 M.HIDE_UP_M = 500      -- staged cars are spawned this high above the player, out of sight
 M.HIDE_AFTER_S = 2.5   -- and hidden (physics off) this long after, once their crumple is done
-M.PLACE_M = 300        -- they are put by the road when the player is this close to the pickup
+M.PLACE_M = 300        -- they are put by the road when the player is this close to the pickup...
+M.PLACE_NEAR_M = 120   -- ...and either this close or slower than PLACE_SLOW_MS (Earth imports more when slow)
+M.PLACE_SLOW_MS = 8.5
 
 -- Spawn the broken-down cars for a job out of sight (high above the player) and crumple them there. True when they
 -- are out (or already were).
@@ -937,9 +1067,66 @@ end
 function M.towedStaged() return next(staged) ~= nil and not placedOut end
 function M.towedPlaced() return placedOut end
 
+M.STEADY_S = 1          -- the ground at the spots must stay the same this long before cars go there
+M.STEADY_DZ = 0.2       -- metres the ground may differ between two looks and still count as the same
+M.WATCH_S = 3           -- a car just put down is watched this long
+M.WATCH_JUMP_M = 1      -- and put back when it moved this far sideways (a mesh streamed in around it)...
+M.WATCH_RISE_M = 2.5    -- ...or this far up or down (settling on its wheels is less)
+M.WATCH_TRIES = 2
+
+-- Has the ground at these spots stayed the same for STEADY_S (now: a clock in seconds)? The first look starts the wait.
+function M.groundSteady(spots, now)
+  now = now or os.clock()
+  local key = {}
+  for i, p in ipairs(spots) do key[i] = string.format('%.0f,%.0f', p.x, p.y) end
+  key = table.concat(key, '|')
+  local same = groundSeen and groundSeen.key == key
+  if same then
+    for i, p in ipairs(spots) do
+      if math.abs((groundSeen.zs[i] or math.huge) - p.z) > M.STEADY_DZ then same = false break end
+    end
+  end
+  if not same then
+    local zs = {}
+    for i, p in ipairs(spots) do zs[i] = p.z end
+    groundSeen = { key = key, zs = zs, t = now }
+    return false
+  end
+  return now - groundSeen.t >= M.STEADY_S
+end
+
+-- Watch a car that was just put down (by the road or by a spawn) and put it back if the world moves it.
+function M.watchPlaced(tid, pos, dir)
+  placedWatch[tid] = { pos = vec3(pos.x, pos.y, pos.z), dir = vec3(dir.x, dir.y, 0), left = M.WATCH_S, tries = M.WATCH_TRIES }
+end
+
+local function watchTick(dt)
+  for tid, w in pairs(placedWatch) do
+    local o = scenetree.findObjectById(tid)
+    if not o or loaded[tid] then placedWatch[tid] = nil
+    else
+      -- at most 0.1 s a frame: a stutter of seconds (a slow PC streaming Earth) must not end the watch in one frame
+      w.left = w.left - math.min(dt or 0, 0.1)
+      local d = o:getPosition() - w.pos
+      local moved = math.sqrt(d.x * d.x + d.y * d.y)
+      if (moved > M.WATCH_JUMP_M or math.abs(d.z) > M.WATCH_RISE_M) and w.tries > 0 then
+        w.tries, w.left = w.tries - 1, M.WATCH_S
+        local g = ground(vec3(w.pos.x, w.pos.y, w.pos.z), w.pos.z)
+        local at = g and vec3(w.pos.x, w.pos.y, g.z - 0.5 + lowestBelow(o)) or w.pos
+        moveKeep(o, at, w.dir)
+        excuseLeft = math.max(excuseLeft, 2)
+        log('I', 'cargoEarth', string.format('broken-down car moved %.1f m after it was put down: put back', moved))
+      elseif w.left <= 0 then
+        placedWatch[tid] = nil
+      end
+    end
+  end
+end
+M.watchTick = watchTick
+
 -- Put the staged cars by the road at world x, y (the pickup), one behind the other along the road, kept damaged.
 -- refZ: a height near there (the player's). True when they stand there.
-function M.placeTowed(x, y, refZ)
+function M.placeTowed(x, y, refZ, now)
   if placedOut or not next(staged) then return placedOut end
   for _, tid in ipairs(towed) do if (staged[tid] or 0) > 0 then return false end end   -- still crumpling
   local marker = require('cargoEarth/marker')
@@ -964,16 +1151,19 @@ function M.placeTowed(x, y, refZ)
     local p = vec3(cx, cy, ez) - dir * ((i - 1) * M.CAR_GAP_M)
     -- ground near the road's height with free headroom (not loaded yet, a roof or an overhang: not here), no vehicle
     local g = ground(p, ez)
-    if not g or vehicleIn(g, dir, 2.6, 1.2, skip) then return false end
+    if not g or vehicleIn(g, dir, 2.6, 1.2, skip) then groundSeen = nil return false end
     spots[i] = vec3(g.x, g.y, g.z - 0.5)
   end
+  if not M.groundSteady(spots, now) then return false end
   for i, tid in ipairs(towed) do
     local o = scenetree.findObjectById(tid)
     if not o then return false end
     pcall(function() o:setActive(1) end)
-    if not moveKeep(o, vec3(spots[i].x, spots[i].y, spots[i].z + lowestBelow(o)), dir) then return false end
+    local at = vec3(spots[i].x, spots[i].y, spots[i].z + lowestBelow(o))
+    if not moveKeep(o, at, dir) then return false end
+    M.watchPlaced(tid, at, dir)
   end
-  placedOut, staged = true, {}
+  placedOut, staged, groundSeen = true, {}, nil
   log('I', 'cargoEarth', string.format('broken-down cars put by the road (%d)', #towed))
   return true
 end
@@ -986,7 +1176,7 @@ function M.spawnRoadside(kind, cars, wrecks)
   if not veh then return false, 'no player vehicle' end
   if not obj() then
     local room, whyNot = M.roomBehind(kind)
-    if not room then return false, 'no room for the trailer: ' .. whyNot end
+    if not room then return false, M.noRoom(whyNot) end
   end
   local ok, why = towTrailer(kind)
   if not ok then return false, why end
@@ -996,6 +1186,8 @@ function M.spawnRoadside(kind, cars, wrecks)
   dir.z = 0
   dir = dir:length() > 1e-3 and dir:normalized() or vec3(0, 1, 0)
   local right = vec3(dir.y, -dir.x, 0)
+  -- the spots' "right" is the curb side: on the left where traffic keeps left (set by core from the country)
+  if M.leftHand then right = right * -1 end
   local eye = vec3(pos.x, pos.y, pos.z + 1)
   for _, spot in ipairs(M.ROADSIDE_SPOTS) do
     local spots = {}
@@ -1008,7 +1200,13 @@ function M.spawnRoadside(kind, cars, wrecks)
       spots[i] = g
     end
     if spots then
-      for i, carModel in ipairs(cars) do spawnCar(carModel, spots[i], dir, wrecks and wrecks[i]) end
+      for i, carModel in ipairs(cars) do
+        if spawnCar(carModel, spots[i], dir, wrecks and wrecks[i]) then
+          -- watched from where the game put it (its ref node, above the ground spot)
+          local o = scenetree.findObjectById(towed[#towed])
+          M.watchPlaced(towed[#towed], o and o:getPosition() or spots[i], dir)
+        end
+      end
       backToPlayer(veh)
       if #towed < #cars then removeTowed() return false, 'a broken-down car could not be spawned' end
       return true

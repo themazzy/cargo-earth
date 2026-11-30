@@ -53,8 +53,9 @@ local menus = {
     { 'Cappuccino', 'Iced latte', 'Orange juice' } },
   fastfood = { { 'Chicken tenders', 'Fish sandwich', 'Grilled chicken wrap', 'Nugget meal' },
     { 'Fries', 'Coleslaw', 'Lemonade' } },
-  czech = { { 'Pork schnitzel', 'Goulash with dumplings', 'Fried cheese', 'Roast pork and cabbage' },
-    { 'Potato pancakes', 'Cucumber salad', 'Kofola' } },
+  -- local and pub food anywhere on Earth (the category id stays 'czech' for older saves and the helper's rows)
+  czech = { { 'Roast chicken with potatoes', 'Beef stew', 'Schnitzel with salad', 'Grilled pork with vegetables' },
+    { 'Potato wedges', 'House salad', 'Lemonade' } },
   pub = { { 'Roast chicken', 'Sausage and mash', 'Grilled pork chops', 'Mushroom stew' },
     { 'Roast potatoes', 'Pickles', 'Sparkling water' } },
   other = { { 'Grilled chicken bowl', 'Roasted vegetable wrap', 'Soup and sandwich', 'Baked pasta' },
@@ -144,14 +145,29 @@ function M.addArea(idx, data, onDrop)
     table.insert(grid[k], r)
   end
   for _, r in ipairs(idx.restaurants) do remember(r) end
+  local partial = data.areaFormat == 'earth'
+  idx.partialOwner = idx.partialOwner or {}   -- [restaurant id] = the Earth fallback cell that brought it
+  local handed = {}
   local function dup(row)
     local lat, lon = row[4], row[5]
     for dy = -1, 1 do
       for dx = -1, 1 do
         local k = math.floor(lat / 0.002) + dy .. ':' .. math.floor(lon / 0.003) + dx
         for _, r in ipairs(grid[k] or {}) do
-          if r.n == row[6] and (r.cat == 'grocery') == (row[7] == 'grocery')
-            and M.km(lat, lon, r.g[1], r.g[2]) * 1000 <= M.DUP_M then return true end
+          if not handed[r.id] and r.n == row[6] and (r.cat == 'grocery') == (row[7] == 'grocery')
+            and M.km(lat, lon, r.g[1], r.g[2]) * 1000 <= M.DUP_M then
+            -- a helper row takes the place of an Earth fallback row: the full data wins, and it stays when the
+            -- fallback cell is dropped (Codex)
+            local owner = not partial and idx.partialOwner[r.id]
+            if owner then
+              handed[r.id] = true
+              local a = idx.areas.byKey[owner]
+              if a then a.ids[r.id] = nil end
+              idx.partialOwner[r.id] = nil
+              return false
+            end
+            return true
+          end
         end
       end
     end
@@ -169,17 +185,32 @@ function M.addArea(idx, data, onDrop)
         idx.restaurants[#idx.restaurants + 1] = pickup
         remember(pickup)
         ids[row[1]] = true
+        if partial then idx.partialOwner[row[1]] = data.key end
         added = added + 1
       end
     end
   end
+  if next(handed) then
+    local keep = {}
+    for _, r in ipairs(idx.restaurants) do if not handed[r.id] then keep[#keep + 1] = r end end
+    idx.restaurants = keep
+  end
   local tiles = {}
   for k, rows in pairs(data.tiles or {}) do
-    idx.extraTiles[k] = rows
-    idx.extraTileOwners[k] = data.key
+    if partial then
+      -- BeamNG.Earth's places cover 3 km, not whole tiles: kept apart per cell, merged, and used only where no helper
+      -- tile has the full address list (Codex)
+      idx.partialTiles = idx.partialTiles or {}
+      idx.partialTiles[k] = idx.partialTiles[k] or {}
+      idx.partialTiles[k][data.key] = rows
+      if idx.partialMerged then idx.partialMerged[k] = nil end
+    else
+      idx.extraTiles[k] = rows
+      idx.extraTileOwners[k] = data.key
+    end
     tiles[#tiles + 1] = k
   end
-  idx.areas.byKey[data.key] = { ids = ids, tiles = tiles, hasGrocers = hasGrocers, revision = revision }
+  idx.areas.byKey[data.key] = { ids = ids, tiles = tiles, hasGrocers = hasGrocers, revision = revision, partial = partial }
   table.insert(idx.areas.order, data.key)
   while #idx.areas.order > M.MAX_AREAS do
     local key = idx.areas.order[1]
@@ -193,10 +224,21 @@ function M.dropArea(idx, key)
   local a = idx.areas and idx.areas.byKey[key]
   if not a then return end
   local keep = {}
-  for _, r in ipairs(idx.restaurants) do if not a.ids[r.id] then keep[#keep + 1] = r end end
+  for _, r in ipairs(idx.restaurants) do
+    if a.ids[r.id] then
+      if idx.partialOwner then idx.partialOwner[r.id] = nil end
+    else keep[#keep + 1] = r end
+  end
   idx.restaurants = keep
   for _, k in ipairs(a.tiles) do
-    if not idx.extraTileOwners or idx.extraTileOwners[k] == key then
+    if a.partial then
+      local parts = idx.partialTiles and idx.partialTiles[k]
+      if parts then
+        parts[key] = nil
+        if next(parts) == nil then idx.partialTiles[k] = nil end
+      end
+      if idx.partialMerged then idx.partialMerged[k] = nil end
+    elseif not idx.extraTileOwners or idx.extraTileOwners[k] == key then
       idx.extraTiles[k] = nil
       if idx.extraTileOwners then idx.extraTileOwners[k] = nil end
     end
@@ -217,7 +259,26 @@ local function tile(idx, row, col)
     if #idx.order > M.TILE_CACHE then idx.tiles[table.remove(idx.order, 1)] = nil end
   end
   -- The bundled addresses already have road-side stop points. Fill the gaps with streamed tiles.
-  return t or (idx.extraTiles and idx.extraTiles[key]) or nil
+  return t or (idx.extraTiles and idx.extraTiles[key]) or M.partialTile(idx, key)
+end
+
+-- The BeamNG.Earth fallback rows of one tile, from every cell that sent some, merged once (no duplicate places).
+function M.partialTile(idx, key)
+  local parts = idx.partialTiles and idx.partialTiles[key]
+  if not parts then return nil end
+  idx.partialMerged = idx.partialMerged or {}
+  local m = idx.partialMerged[key]
+  if m then return m end
+  m = {}
+  local seen = {}
+  for _, rows in pairs(parts) do
+    for _, r in ipairs(rows) do
+      local id = tostring(r[1]) .. ',' .. tostring(r[2]) .. ',' .. tostring(r[5])
+      if not seen[id] then seen[id] = true m[#m + 1] = r end
+    end
+  end
+  idx.partialMerged[key] = m
+  return m
 end
 
 -- address rows in the tiles touching a box of maxKm round (lat, lon)

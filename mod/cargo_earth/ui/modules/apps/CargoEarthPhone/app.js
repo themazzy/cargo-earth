@@ -2552,7 +2552,7 @@ angular.module('beamng.apps')
           'ng-click="act(\'handover\')">{{ s.active.handoverPickup ? "Load here" : "Hand over here" }}: {{ fmt.money(s.active.handoverPay) }}</button>' +
         '<button class="cep-sm ghost" ng-if="!s.company" ng-click="act(s.online ? \'offline\' : \'online\')">' +
           '{{ s.online ? "Go offline" : "Go online" }}</button>' +
-        '<div class="cep-row"><button class="cep-btn ghost" ng-click="confirmCancel()">{{ s.company ? "Company contract" : ((cancelAsk || s.active.cancelAsk) ? "Cancel −" + fmt.money(s.active.cancelFee) + "?" : "Cancel order") }}</button>' +
+        '<div class="cep-row"><button class="cep-btn ghost" ng-click="confirmCancel()">{{ s.company ? "Company contract" : ((cancelAsk || s.active.cancelAsk) ? (s.active.cancelFee > 0 ? "Cancel −" + fmt.money(s.active.cancelFee) + "?" : "Cancel for free?") : "Cancel order") }}</button>' +
           '<button class="cep-btn" ng-click="act(\'gps\')">Navigate</button></div></div></div>' +
       '</div>' +
 
