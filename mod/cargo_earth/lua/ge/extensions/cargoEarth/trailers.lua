@@ -234,11 +234,27 @@ function M.roomBehind(kind, lenM)
   for _, vid in pairs(pool) do skip[vid] = true end
   for _, tid in ipairs(towed) do skip[tid] = true end
   if vehicleIn(c, dir, len / 2, 1.3, skip) then return false, 'another car stands behind you' end
-  local eye = vec3(pos.x, pos.y, pos.z + 1)
-  local tail = pos - dir * (half + len)
-  local d = castRayStatic(eye - dir * half, -dir, len + 0.5)
-  if d and d < len then return false, 'a wall or a building is behind you' end
+  if M.wallAlong(pos - dir * half, -dir, len, pos.z) then return false, 'a wall or a building is behind you' end
   return true
+end
+
+-- Is there a wall or a building within len metres from `from` along the flat direction dir? Looked for 1.2 m above
+-- the ground, following the ground's slope (a horizontal ray hit the rising road behind a truck parked facing
+-- downhill). refZ: the vehicle's height.
+function M.wallAlong(from, dir, len, refZ)
+  local endP = from + dir * len
+  local function ground(p)
+    local top = refZ + 4
+    local down = castRayStatic(vec3(p.x, p.y, top), vec3(0, 0, -1), 12)
+    return (down and down < 12) and (top - down) or refZ
+  end
+  local a = vec3(from.x, from.y, ground(from) + 1.2)
+  local b = vec3(endP.x, endP.y, ground(endP) + 1.2)
+  local d = b - a
+  local dist = d:length()
+  if dist < 0.1 then return false end
+  local hit = castRayStatic(a, d * (1 / dist), dist + 0.5)
+  return hit ~= nil and hit < dist
 end
 
 -- Is there room where the player's car stands for a vehicle lenM long to replace it (a company bus, coach or truck)?
@@ -263,10 +279,8 @@ function M.roomForSwap(lenM)
   for vid in pairs(couplings and couplings[veh:getID()] or {}) do skip[vid] = true end
   -- half a vehicle's width to each side (a car parked in the next bay is not in the way)
   if vehicleIn(pos, dir, reach, 1.0, skip) then return false, 'another vehicle is too close' end
-  local eye = vec3(pos.x, pos.y, pos.z + 1.2)
   for _, way in ipairs({ dir, dir * -1 }) do
-    local d = castRayStatic(eye, way, reach + 0.5)
-    if d and d < reach then return false, 'a wall or a building is too close' end
+    if M.wallAlong(pos, way, reach, pos.z) then return false, 'a wall or a building is too close' end
   end
   return true
 end

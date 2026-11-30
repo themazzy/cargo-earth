@@ -38,6 +38,10 @@ Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). 
   rest may never come). A wreck stays watched for its 3 s even through a stutter of several seconds. The road check
   waits 15 s after a teleport or a world move, and skips a route you are off (it is about to be planned again). The
   phone says "Cancel for free?" instead of "Cancel −0".
+- **Hills (round 6).** The wall check behind a trailer or around a company vehicle now follows the ground's slope.
+  On a hill, the flat ray hit the rising road behind a truck parked facing downhill and said "No room".
+- **Late Earth answers (round 6).** An Earth places answer that arrives after its ask timed out still fills its cell,
+  but no longer cancels the newer ask, so two asks no longer run side by side.
 
 Left as they are (deliberate exceptions to "native containers"): the invisible one-slot food bag for a car that fits
 no parcel box (L4), and stock loads on your own trailers, which are part swaps (L5).

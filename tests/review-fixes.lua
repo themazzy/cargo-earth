@@ -82,6 +82,16 @@ assert(#got == 1 and #got[1].restaurants == 1, 'what Earth has now is used')
 calls[1].cb({ places = { { id = 'p', name = 'Cafe', category = 'cafe', lat = 50.21, lon = 14.41 },
   { id = 'q', name = 'Pizza', category = 'restaurant', lat = 50.211, lon = 14.41 } } })
 assert(#got == 2 and got[2].release ~= got[1].release and #got[2].restaurants == 2, 'the full answer replaces it')
+-- an ask that ran out of time (Earth answers up to 2 minutes later) and was asked again: its late answer lands for its
+-- cell but does not end the newer ask, so no third ask starts beside it
+state, calls, got = {}, {}, {}
+ep.tick(state, 30, 50.31, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+ep.tick(state, 200, 50.41, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+assert(#calls == 2, 'after 160 s a new spot is asked')
+calls[1].cb({ places = { { id = 'o', name = 'Cafe', category = 'cafe', lat = 50.31, lon = 14.41 } } })
+assert(#got == 1 and state.asking == 200, 'the late answer is used, the newer ask still runs')
+ep.tick(state, 201, 50.51, 14.41, true, places, function() end, function() return true end)
+assert(#calls == 2, 'nothing asked beside the running ask')
 -- a neighbour that shared places with a dropped cell is asked again too, as a new release that replaces it (Codex)
 state = {}
 calls, got = {}, {}
@@ -116,12 +126,19 @@ log = log or function() end
 package.loaded['cargoEarth/trailers'] = nil
 local trailers = require('cargoEarth/trailers')
 local world = { ground = 0, roof = nil, wall = nil }
-castRayStatic = function(from, dir)
-  if dir.z < 0 then
+-- world.slope: the ground rises this many metres per metre towards -y (a truck facing downhill along +y)
+local function groundAt(x, y) return world.ground + (world.slope or 0) * -y end
+castRayStatic = function(from, dir, maxLen)
+  if dir.z < -0.9 then
     if world.roof and from.z > world.roof then return from.z - world.roof end
-    return from.z - world.ground
-  elseif dir.z > 0 then
+    return from.z - groundAt(from.x, from.y)
+  elseif dir.z > 0.9 then
     return world.roof and world.roof > from.z and world.roof - from.z or nil
+  end
+  -- along the ground: the first point under the ground, else the wall
+  for t = 0, (maxLen or 50), 0.25 do
+    local p = from + dir * t
+    if p.z < groundAt(p.x, p.y) then return t end
   end
   return world.wall
 end
@@ -139,6 +156,14 @@ world.ground = -6
 assert(not trailers.trailerGround(vec3(0, -16, 1), 1), 'ground far below the truck (a road under a bridge): not there')
 world.ground = 0
 assert(trailers.noRoom('a wall'):find('^No room'))
+
+-- parked facing downhill (12 %): the rising road behind is not a wall (a flat ray 1 m up hit it within 18 m)
+world.slope = 0.12
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == false, 'a slope behind is not a wall')
+world.slope = nil
+world.wall = 5
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == true, 'a real wall 5 m behind is')
+world.wall = nil
 
 -- a stock-load swap under a low roof keeps the trailer it has (Codex)
 local deleted = false
