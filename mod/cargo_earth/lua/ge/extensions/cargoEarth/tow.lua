@@ -4,8 +4,8 @@
 -- trailer behind you (a car trailer behind a vehicle with a tow hitch, or a flatbed behind a tractor that takes two
 -- cars); you park the trailer next to it and press Load on the phone, which puts it on the deck; you couple the trailer
 -- and bring the car(s) to a workshop: your firm's headquarters, a real auto repair shop near the car, or (where no shop
--- is known) the workshop at a fuel station. The cars are strapped down on the deck (cargoEarth/straps, Jan 2026-11-30:
--- always) and the straps break in a crash; a loose car can slide off. New damage to them costs pay, except damage the
+-- is known) the workshop at a fuel station. At Load the player picks loose or strapped down (cargoEarth/straps,
+-- experimental, Jan 2026-11-30); straps break in a crash, and a loose car can slide off. New damage to them costs pay, except damage the
 -- driver could not help (a hitch in the game, a teleport, settling after loading: cargoEarth/trailers).
 -- Pure rules: no game calls here (the trailer and cars are spawned by cargoEarth/trailers).
 local jobs = require('cargoEarth/jobs')
@@ -215,6 +215,7 @@ function M.info(job)
   for i, id in ipairs(job.tow.wrecks or {}) do looks[i] = WRECK_NAMES[id] end
   return { class = job.tow.class, trailer = c.name, cars = #job.tow.cars, onBoard = job.tow.onBoard,
     wreck = #looks > 0 and table.concat(looks, ', ') or nil, borrow = job.tow.borrow, stage = job.tow.stage,
+    strapped = job.tow.strapped or nil,
     weak = job.tow.weak or nil }
 end
 

@@ -1618,20 +1618,23 @@ function M.towHitch()
 end
 
 -- Tow job, at the pickup: put the waiting car(s) on the trailer parked next to them.
-function M.towLoad()
+function M.towLoad(strap)
   local j = S.job
   if not (j and j.tow and j.tow.waiting and S.phase == 'toPickup') then return end
   local p = earth.pose()
   if p and (p.speed or 0) > M.STOP_SPEED then say('Stop before loading.') return end
   local near, why = trailers.towedNear(trailers.LOAD_M or 30)
   if not near then say(why, 5) return end
+  trailers.setStrapping(strap == true)
   local ok, err = trailers.loadTowed(j.tow.cars, tow.wreckPlan(j))
   if not ok then say('Could not load: ' .. tostring(err), 5) return end
   j.tow.waiting, j.tow.spawnedAt, j.tow.damage0, j.tow.onBoard = nil, S.clock, nil, #j.tow.cars
+  j.tow.strapped = strap == true or nil
   local _, o = orderOf(j)
   if o then o.phase = 'toDelivery' end
-  say(string.format('Loaded and strapped down. Take %s to %s: the straps can break in a crash.',
-    #j.tow.cars > 1 and 'them' or 'it', j.to.n), 8)
+  local it = #j.tow.cars > 1 and 'them' or 'it'
+  say(j.tow.strapped and string.format('Loaded and strapped down (experimental). Take %s to %s: the straps can break in a crash.', it, j.to.n)
+    or string.format('Loaded, not strapped down. Drive gently to %s or %s may slide off.', j.to.n, it), 8)
   nextStop()
   saveCareer()
   syncStorage()
@@ -3442,7 +3445,7 @@ function M.phoneAction(a, orderId)
       saveCareer()
     end
   elseif a == 'towLoad' then
-    M.towLoad()
+    M.towLoad(orderId == 'strap')
   elseif a == 'towHitch' then
     M.towHitch()
   elseif a == 'busDoors' then
@@ -5777,6 +5780,7 @@ function M.spawnTrailer(atPickup)
     local fee = towRecoveryFee(j)
     if fee == nil then return end
     if fee > 0 and (S.career.money or 0) < fee then say('Not enough money to load the cars again.') return end
+    trailers.setStrapping(j.tow.strapped == true)
     if trailers.id() then
       local ok, why = trailers.recoverTowed(j.tow.cars, tow.wreckPlan(j))
       if not ok then say(why) return end

@@ -72,6 +72,10 @@ local damage = 0
 map = { objects = { [2] = { damage = 0 } } }
 local function setDamage(d) damage = d map.objects[2].damage = d end
 assert(trailers.adopt('cartrailer'))
+-- loose unless the player picks the straps when loading (Jan: experimental choice)
+assert(trailers.loadTowed({ 'covet' }))
+assert(trailers.strappedCount() == 0, 'loose by default')
+trailers.setStrapping(true)
 assert(trailers.loadTowed({ 'covet' }))
 assert(trailers.strappedCount() == 1)
 local function tick(dt) trailers.update(dt or 1 / 60, dt or 1 / 60) end

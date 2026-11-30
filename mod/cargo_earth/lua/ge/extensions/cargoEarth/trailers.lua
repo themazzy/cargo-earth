@@ -36,6 +36,7 @@ local staged = {}    -- [vehicle id] = seconds until it is hidden (setActive 0),
 local placedOut = false   -- the staged cars stand by the road at the pickup
 -- Straps (cargoEarth/straps): [vehicle id] = seconds left to settle (0 once held). A car not in it rides loose.
 local strapped = {}
+local strapping = false       -- Jan, 2026-11-30: straps are an experimental choice when loading (M.setStrapping)
 local strapsBroke = false     -- read once by core (M.strapsBroke)
 local strapMeter = nil        -- the trailer's change of speed (created on first use)
 local excuseLeft = 0          -- seconds new damage on the towed cars is not the driver's (M.towExcusedDamage)
@@ -217,6 +218,7 @@ local function removeTowed()
   deckPose, restorePose, lastTrailerPos, teleportFinished, worldWasMoving = {}, {}, nil, false, false
   towed, loaded, staged, placedOut = {}, {}, {}, false
   strapped, strapsBroke, excuseLeft, excusedDamage, lastDamage = {}, false, 0, 0, nil
+  -- strapping stays: the load paths clear the deck first and then spawn the cars (core sets it before each)
   if strapMeter then strapMeter.reset() end
 end
 
@@ -474,8 +476,14 @@ function M.onRebased()
   lastTrailerPos = nil
 end
 
+-- Are the cars loaded next strapped down? Set before loadTowed, recoverTowed and spawnTow (the player's choice
+-- when loading, kept on the job).
+function M.setStrapping(on) strapping = on == true end
+
 -- Tie a towed car down (cargoEarth/straps): it settles for a moment first, then its place on the deck is held.
+-- Only when the player chose straps (M.setStrapping).
 function M.strap(tid)
+  if not strapping then return end
   strapped[tid] = require('cargoEarth/straps').SETTLE_S
   excuseLeft = math.max(excuseLeft, strapped[tid] + 1)
 end
