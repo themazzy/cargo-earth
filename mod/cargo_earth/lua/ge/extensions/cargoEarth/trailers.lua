@@ -34,8 +34,9 @@ local lastTrailerPos, teleportFinished, worldWasMoving
 local restorePose = {}  -- placement retries retain the original pose
 local staged = {}    -- [vehicle id] = seconds until it is hidden (setActive 0), or 0 once hidden
 local placedOut = false   -- the staged cars stand by the road at the pickup
--- Straps (cargoEarth/straps): [vehicle id] = seconds left to settle (0 once held). A car not in it rides loose.
+-- Straps (cargoEarth/straps): [vehicle id] = true for a strapped car. A car not in it rides loose.
 local strapped = {}
+local settling = {}           -- [vehicle id] = simulation seconds left to settle after loading (strapped or loose)
 local strapping = false       -- Jan, 2026-11-30: straps are an experimental choice when loading (M.setStrapping)
 local strapsBroke = false     -- read once by core (M.strapsBroke)
 local strapMeter = nil        -- the trailer's change of speed (created on first use)
@@ -217,7 +218,7 @@ local function removeTowed()
   end
   deckPose, restorePose, lastTrailerPos, teleportFinished, worldWasMoving = {}, {}, nil, false, false
   towed, loaded, staged, placedOut = {}, {}, {}, false
-  strapped, strapsBroke, excuseLeft, excusedDamage, lastDamage = {}, false, 0, 0, nil
+  strapped, settling, strapsBroke, excuseLeft, excusedDamage, lastDamage = {}, {}, false, 0, 0, nil
   -- strapping stays: the load paths clear the deck first and then spawn the cars (core sets it before each)
   if strapMeter then strapMeter.reset() end
 end
@@ -481,11 +482,11 @@ end
 function M.setStrapping(on) strapping = on == true end
 
 -- Tie a towed car down (cargoEarth/straps): it settles for a moment first, then its place on the deck is held.
--- Only when the player chose straps (M.setStrapping).
+-- Every loaded car settles (its damage then excused); it is held only when the player chose straps (M.setStrapping).
 function M.strap(tid)
-  if not strapping then return end
-  strapped[tid] = require('cargoEarth/straps').SETTLE_S
-  excuseLeft = math.max(excuseLeft, strapped[tid] + 1)
+  settling[tid] = require('cargoEarth/straps').SETTLE_S
+  excuseLeft = math.max(excuseLeft, settling[tid] + 1)
+  strapped[tid] = strapping or nil
 end
 
 -- Did the straps break since the last ask? (read once: true clears it)
@@ -567,10 +568,10 @@ local function followTick(dt, dtSim)
   for tid in pairs(loaded) do
     local car = scenetree.findObjectById(tid)
     if not car then
-      restorePose[tid], strapped[tid] = nil, nil
+      restorePose[tid], strapped[tid], settling[tid] = nil, nil, nil
     else
       local pose = restorePose[tid]
-      local hold = strapped[tid]
+      local settle = settling[tid]
       if pose then
         local target = frame.pos + worldVector(frame, pose.pos)
         local aligned = (relative(frame, car:getDirectionVector()) - pose.dir):length() < 0.02
@@ -579,7 +580,7 @@ local function followTick(dt, dtSim)
             moveKeep(car, target, worldVector(frame, pose.dir), worldVector(frame, pose.up)) then
           restorePose[tid] = nil
         end
-      elseif hold and hold <= 0 and deckPose[tid] then
+      elseif strapped[tid] and (settle or 0) <= 0 and deckPose[tid] then
         -- strapped down: held in its place, unless a crash breaks the straps
         local p = deckPose[tid]
         local target = frame.pos + worldVector(frame, p.pos)
@@ -596,7 +597,7 @@ local function followTick(dt, dtSim)
         end
       elseif (car:getPosition() - frame.pos):length() <= require('cargoEarth/tow').ON_BOARD_M then
         remember(frame, car)
-        if hold then strapped[tid] = math.max(0, hold - (dtSim or dt or 0)) end   -- settling
+        if settle then settling[tid] = math.max(0, settle - (dtSim or dt or 0)) end
       else
         deckPose[tid] = nil
       end
@@ -610,9 +611,9 @@ local function excuseTick(dt)
   if #towed == 0 then lastDamage = nil return end
   local d = M.towedDamage()
   -- settling runs on simulation time (slow motion stretches it): excused for as long as any car settles
-  local settling = false
-  for tid, left in pairs(strapped) do if loaded[tid] and left > 0 then settling = true break end end
-  if lastDamage and (excuseLeft > 0 or settling) and d > lastDamage then excusedDamage = excusedDamage + (d - lastDamage) end
+  local settle = false
+  for tid, left in pairs(settling) do if loaded[tid] and left > 0 then settle = true break end end
+  if lastDamage and (excuseLeft > 0 or settle) and d > lastDamage then excusedDamage = excusedDamage + (d - lastDamage) end
   lastDamage = d
   excuseLeft = math.max(0, excuseLeft - (dt or 0))
 end
