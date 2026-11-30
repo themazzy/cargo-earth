@@ -27,8 +27,8 @@ M.NEAR_KM = 8              -- broken-down cars this close to the player...
 M.LIKELY_KM = 3            -- ...all equally likely this close, less and less likely further out
 M.WORKSHOP_KM = { 3, 30 }  -- straight km from the car to a workshop
 M.ON_BOARD_M = 6           -- a car this close to the trailer's centre is still on it
-M.DAMAGE_PER_PCT = 60      -- this much new damage on a towed car costs 1 % of the pay
-M.MAX_LOSS = 80
+M.DAMAGE_PER_PCT = 200     -- this much new damage on a towed car costs 1 % of the pay
+M.MAX_LOSS = 25            -- Jan, 2026-11-30: at least 75 % of the pay; the car is broken and going to a workshop anyway
 M.BORROW_RATE = 1.0        -- share of the tow rate paid per km of the legs to and from the workshop with no car on
 M.HITCH_MINUTES = 5        -- time allowed for hitching the borrowed trailer
 
