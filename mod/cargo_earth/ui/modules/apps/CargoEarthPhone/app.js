@@ -2133,7 +2133,7 @@ angular.module('beamng.apps')
         '<div class="cep-li" ng-click="sdo(\'dark\', !st.dark)">' +
           '<div><div class="cep-name">Dark mode</div><small>Dark phone and Menu, easier on the eyes at night and with HDR</small></div>' +
           '<b>{{ st.dark ? "On" : "Off" }}</b></div>' +
-        '<div class="cep-li" style="cursor:default"><div><div class="cep-name">Text size</div><small>Phone, dash phone and Menu</small></div>' +
+        '<div class="cep-li" style="cursor:default;flex-wrap:wrap"><div><div class="cep-name">Text size</div><small>Phone, dash phone and Menu</small></div>' +
           '<div class="cep-row" role="radiogroup" aria-label="Text size">' +
           '<button class="cep-sm" ng-repeat="t in [\'small\', \'normal\', \'large\']" role="radio" aria-checked="{{ (st.text || \'normal\') === t }}" ' +
             'ng-class="{ghost: (st.text || \'normal\') !== t}" ng-click="sdo(\'text\', t)">{{ {small: "Small", normal: "Normal", large: "Large"}[t] }}</button></div></div>' +

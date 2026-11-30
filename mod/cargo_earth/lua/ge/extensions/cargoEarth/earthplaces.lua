@@ -136,6 +136,7 @@ function M.tick(state, now, lat, lon, helperDown, places, onArea, has)
   end
   state.active = true
   state.done = state.done or {}
+  state.clock = now   -- the time an answer lands (answers come in later frames)
   local key = M.key(lat, lon)
   local d = state.done[key]
   if d and d.ok and (d.stale or (has and not has(key))) then state.done[key], d = nil, nil end
@@ -147,10 +148,19 @@ function M.tick(state, now, lat, lon, helperDown, places, onArea, has)
   local token = {}
   state.token = token
   local function current() return state.token == token end
+  state.askKey = key
+  -- a late answer for a cell a newer ask covers (running, or done after this one began) is dropped: it would replace
+  -- the newer places with older ones
+  local function stale()
+    if current() then return false end
+    if state.asking and state.askKey == key then return true end
+    local d2 = state.done[key]
+    return d2 ~= nil and (d2.at or 0) > now
+  end
   local rows, pages = {}, 0
   local function ask(cursor)
     local ok, id = pcall(places, lat, lon, { radius = M.RADIUS_M, limit = M.LIMIT, cursor = cursor }, function(r)
-      if type(r) ~= 'table' then return end
+      if type(r) ~= 'table' or stale() then return end
       if r.pending then
         -- the full answer comes again once Earth has every cell (up to 2 minutes, or never on a dropped connection):
         -- what it has now is used meanwhile, and replaced by the full answer (a new release)
@@ -165,7 +175,8 @@ function M.tick(state, now, lat, lon, helperDown, places, onArea, has)
       pages = pages + 1
       if r.next and pages < M.PAGES then ask(r.next) return end
       if current() then state.asking, state.provisional, state.token = nil, nil, nil end
-      state.done[key] = { ok = #rows > 0, at = now, n = #rows }
+      -- when it came, not when it was asked: an empty answer that took 2 minutes waits RETRY_S from now
+      state.done[key] = { ok = #rows > 0, at = state.clock or now, n = #rows }
       -- each answer is a new release, so an area asked again replaces the old one and takes back shared places
       state.gen = (state.gen or 0) + 1
       if #rows > 0 then onArea(M.area(key, rows, state.gen)) end

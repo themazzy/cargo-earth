@@ -234,16 +234,20 @@ function M.roomBehind(kind, lenM)
   for _, vid in pairs(pool) do skip[vid] = true end
   for _, tid in ipairs(towed) do skip[tid] = true end
   if vehicleIn(c, dir, len / 2, 1.3, skip) then return false, 'another car stands behind you' end
-  if M.wallAlong(pos - dir * half, -dir, len, pos.z) then return false, 'a wall or a building is behind you' end
+  -- measured from under the vehicle itself: the ground there is known (a truck facing downhill has higher ground
+  -- behind it than its own height), and the rays only see static things, not the vehicle
+  if M.wallAlong(pos, -dir, half + len, pos.z) then return false, 'a wall or a building is behind you' end
   return true
 end
 
 -- Is there a wall or a building within len metres from `from` along the flat direction dir? The ground is sampled
 -- every WALL_STEP_M and looked along 1.2 m above it, so a truck parked facing downhill does not take the rising road
--- behind it for a wall. Ground that rises faster than a road can (WALL_RISE_M per step) is the top of something
+-- behind it for a wall. Ground that rises faster than a road can (WALL_GRADE, at least WALL_RISE_M) is the top of something
 -- standing there, not ground (Codex: a low building at the far end lifted the ray over it). refZ: the vehicle's height.
 M.WALL_STEP_M = 2
-M.WALL_RISE_M = 0.6
+M.WALL_GRADE = 0.35        -- ground rising faster than this (35 %) between two samples is something standing there
+M.WALL_RISE_M = 0.35       -- ... and at least this much (a curb is not a wall)
+M.WALL_RAYS = { 1.2, 0.5 } -- looked along at these heights above the ground: a low barrier between two samples too
 function M.wallAlong(from, dir, len, refZ)
   if not (len and len > 0.1) then return false end
   -- each sample looks down from no higher than the ray it follows, so a roof or a bridge over the spot is never taken
@@ -252,22 +256,25 @@ function M.wallAlong(from, dir, len, refZ)
     local down = castRayStatic(vec3(p.x, p.y, top), vec3(0, 0, -1), 12)
     return (down and down < 12) and (top - down) or nil
   end
-  local g0 = ground(from, refZ + 0.5) or refZ
-  local prev = vec3(from.x, from.y, g0 + 1.2)
+  local prevG = ground(from, refZ + 0.5) or refZ
+  local prevP = from
   local steps = math.max(1, math.ceil(len / M.WALL_STEP_M))
+  local run = len / steps
   for i = 1, steps do
     local p = from + dir * (len * i / steps)
-    local g = ground(p, prev.z)
+    local g = ground(p, prevG + 1.2)
     if not g then return true end   -- nothing under the ray's height there: inside a slope or a block, or a drop
-    local here = vec3(p.x, p.y, g + 1.2)
-    if here.z - prev.z > M.WALL_RISE_M then return true end
-    local d = here - prev
-    local dist = d:length()
-    if dist > 0.01 then
-      local hit = castRayStatic(prev, d * (1 / dist), dist + 0.1)
-      if hit ~= nil and hit < dist then return true end
+    if g - prevG > math.max(M.WALL_RISE_M, M.WALL_GRADE * run) then return true end
+    for _, h in ipairs(M.WALL_RAYS) do
+      local a, b = vec3(prevP.x, prevP.y, prevG + h), vec3(p.x, p.y, g + h)
+      local d = b - a
+      local dist = d:length()
+      if dist > 0.01 then
+        local hit = castRayStatic(a, d * (1 / dist), dist + 0.1)
+        if hit ~= nil and hit < dist then return true end
+      end
     end
-    prev = here
+    prevG, prevP = g, p
   end
   return false
 end

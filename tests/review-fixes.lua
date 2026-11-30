@@ -92,6 +92,22 @@ calls[1].cb({ places = { { id = 'o', name = 'Cafe', category = 'cafe', lat = 50.
 assert(#got == 1 and state.asking == 200, 'the late answer is used, the newer ask still runs')
 ep.tick(state, 201, 50.51, 14.41, true, places, function() end, function() return true end)
 assert(#calls == 2, 'nothing asked beside the running ask')
+-- the same cell asked again after a timeout: the newer full answer stays, the old late one is dropped (review)
+state, calls, got = {}, {}, {}
+ep.tick(state, 300, 50.61, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+ep.tick(state, 470, 50.61, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+assert(#calls == 2, 'asked again after 160 s')
+calls[2].cb({ places = { { id = 'n1', name = 'Cafe', category = 'cafe', lat = 50.61, lon = 14.41 },
+  { id = 'n2', name = 'Pizza', category = 'restaurant', lat = 50.611, lon = 14.41 } } })
+calls[1].cb({ places = {} })
+assert(#got == 1 and #got[1].restaurants == 2 and state.done[ep.key(50.61, 14.41)].ok, 'the old empty answer changes nothing')
+-- an empty answer that took long waits RETRY_S from when it came
+state, calls = {}, {}
+ep.tick(state, 600, 50.71, 14.41, true, places, function() end, function() return true end)
+ep.tick(state, 700, 50.71, 14.41, true, places, function() end, function() return true end)
+calls[1].cb({ places = {} })
+ep.tick(state, 720, 50.71, 14.41, true, places, function() end, function() return true end)
+assert(#calls == 1, 'not asked again right away: ' .. #calls)
 -- a neighbour that shared places with a dropped cell is asked again too, as a new release that replaces it (Codex)
 state = {}
 calls, got = {}, {}
@@ -132,6 +148,7 @@ local world = { ground = 0, roof = nil, wall = nil }
 local function groundAt(x, y)
   local g = world.ground + (world.slope or 0) * -y
   if world.box and y <= world.box.y then g = g + world.box.h end
+  if world.bar and y <= world.bar.y and y > world.bar.y - world.bar.w then g = g + world.bar.h end
   return g
 end
 castRayStatic = function(from, dir, maxLen)
@@ -167,6 +184,16 @@ assert(trailers.noRoom('a wall'):find('^No room'))
 world.slope = 0.12
 assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == false, 'a slope behind is not a wall')
 world.slope = nil
+-- a very steep street (30 %), measured from under the truck as roomBehind does: still a road
+world.slope = 0.30
+assert(trailers.wallAlong(vec3(0, 0, 0.7), vec3(0, -1, 0), 22, 0.7) == false, 'a 30 % street is not a wall')
+world.slope = 0.18
+assert(trailers.wallAlong(vec3(0, 0, 0.7), vec3(0, -1, 0), 2.4 + 14, 0.7) == false, 'parked facing downhill on 18 %: room behind')
+world.slope = nil
+-- a low concrete barrier, 0.9 m high and 0.4 m thick, between two samples: the low ray finds it
+world.bar = { y = -7.1, w = 0.4, h = 0.9 }
+assert(trailers.wallAlong(vec3(0, 0, 0.7), vec3(0, -1, 0), 18, 0.7) == true, 'a low barrier 7 m behind is in the way')
+world.bar = nil
 world.wall = 5
 assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == true, 'a real wall 5 m behind is')
 world.wall = nil
