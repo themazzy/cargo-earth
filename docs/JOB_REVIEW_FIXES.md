@@ -51,6 +51,13 @@ Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). 
 - **Text size (round 8, Jan asked).** Settings › Look › Text size: Small, Normal or Large (90 %, 100 %, 115 %). The
   phone, the dash phone and the Menu zoom their content and keep their size on screen. Kept with dark mode in
   settings/cargoEarth/ui.json, outside any career. The live map draws at the zoomed resolution so it stays sharp.
+- **Round 9.** The wall check is measured from under the vehicle (a truck facing downhill has higher ground behind
+  it), lets streets up to 35 % pass, and looks along a second ray 0.5 m up for low barriers between samples. A late Earth
+  answer for a cell a newer ask covers is dropped, and an empty answer waits its retry time from when it came.
+- **Dash phone shape (round 9, Jan asked).** The phone on the dash is now a rounded case with a rounded screen, like
+  the phone app, instead of a flat block showing the phone's frame drawn inside it. The page on the dash draws no frame
+  of its own; the mesh's rounded screen cuts the corners. About 170 triangles per phone, the same screen texture: no
+  extra cost while driving.
 - **Late Earth answers (round 6).** An Earth places answer that arrives after its ask timed out still fills its cell,
   but no longer cancels the newer ask, so two asks no longer run side by side.
 

@@ -6,15 +6,70 @@ cargo_earth_phone_body<suffix> and cargo_earth_phone_screen<suffix>. The game pi
 head in each car (lua/ge/extensions/cargoEarth/dash.lua, meshSuffix).
 
 Two meshes, in metres, centred on the middle of the screen, in jbeam axes (the car faces -y, z is up):
-  cargo_earth_phone_body    the phone's dark case, a flat box behind the screen
-  cargo_earth_phone_screen  the screen, a quad facing the driver (+y), UV 0..1 over the whole page
-The screen keeps the phone app's 290 x 560 shape.
+  cargo_earth_phone_body    the phone's dark case behind the screen, a slab with rounded corners
+  cargo_earth_phone_screen  the screen facing the driver (+y), with the same rounded corners as the phone app's screen,
+                            UV 0..1 over the whole page (the page draws no phone frame of its own on the dash)
+The screen keeps the phone app's 290 x 560 shape. Rounded with CORNER_SEGS segments per corner: about 120 triangles.
 """
 import os
 
 SCREEN_W, SCREEN_H = 0.100, 0.100 * 560 / 290
-RIM, DEPTH = 0.006, 0.012
+RIM, DEPTH = 0.006, 0.012   # keep RIM the same as M.RIM in dash.lua (the buttons beside the phone sit past it)
+# the phone app's screen corner: 26 px of a 272 px wide screen (.cep-screen in app.js)
+SCREEN_R = SCREEN_W * 26 / 272
+CORNER_SEGS = 6
 import math
+
+
+def outline(w, h, r):
+    """a rounded rectangle w (x) by h (z) round 0, corner radius r: points counter-clockwise seen from +y"""
+    pts = []
+    for cx, cz, a0 in ((w / 2 - r, h / 2 - r, 0), (-w / 2 + r, h / 2 - r, 90), (-w / 2 + r, -h / 2 + r, 180),
+                       (w / 2 - r, -h / 2 + r, 270)):
+        for i in range(CORNER_SEGS + 1):
+            a = math.radians(a0 + 90 * i / CORNER_SEGS)
+            pts.append((cx + r * math.cos(a), cz + r * math.sin(a)))
+    return pts
+
+
+def slab(w, h, r, d, y0):
+    """the case: a rounded slab w by h, d deep, its front face at y = y0, as (positions, normals, triangles)"""
+    ring = outline(w, h, r)
+    n = len(ring)
+    ya, yb = y0 - d, y0
+    pos, nor, tris = [], [], []
+    for y, ny in ((yb, 1), (ya, -1)):   # front and back: a fan round the middle
+        base = len(pos)
+        pos.append((0, y, 0)); nor.append((0, ny, 0))
+        for x, z in ring:
+            pos.append((x, y, z)); nor.append((0, ny, 0))
+        for i in range(n):
+            a, b = base + 1 + i, base + 1 + (i + 1) % n
+            # seen from +y the ring runs counter-clockwise when x grows to the LEFT, i.e. clockwise in (x, z)
+            tris.append((base, b, a) if ny > 0 else (base, a, b))
+    for i in range(n):                  # the sides
+        (x0, z0), (x1, z1) = ring[i], ring[(i + 1) % n]
+        nx, nz = (z1 - z0), -(x1 - x0)
+        ln = math.hypot(nx, nz) or 1
+        nx, nz = nx / ln, nz / ln
+        base = len(pos)
+        pos += [(x0, ya, z0), (x1, ya, z1), (x1, yb, z1), (x0, yb, z0)]
+        nor += [(nx, 0, nz)] * 4
+        tris += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
+    return pos, nor, fix_winding(pos, nor, tris)
+
+
+def fix_winding(pos, nor, tris):
+    """every triangle counter-clockwise seen from where its normal points"""
+    out = []
+    for t in tris:
+        a, b, c = (pos[i] for i in t)
+        u = [b[i] - a[i] for i in range(3)]
+        v = [c[i] - a[i] for i in range(3)]
+        cr = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        n = nor[t[0]]
+        out.append(t if sum(cr[i] * n[i] for i in range(3)) >= 0 else (t[0], t[2], t[1]))
+    return out
 
 
 def box(w, h, d, y0):
@@ -77,14 +132,15 @@ def turn(points, yaw):
 
 def meshes(suffix='', yaw=0.0):
     """(geometries, nodes) COLLADA text for the phone turned by yaw, its meshes named with suffix"""
-    bpos, bnor, btris = box(SCREEN_W + 2 * RIM, SCREEN_H + 2 * RIM, DEPTH, -0.0005)
+    bpos, bnor, btris = slab(SCREEN_W + 2 * RIM, SCREEN_H + 2 * RIM, SCREEN_R + RIM, DEPTH, -0.0005)
     buv = [(0, 0)] * len(bpos)
     w, h, y = SCREEN_W / 2, SCREEN_H / 2, 0.0
     # seen by the driver (looking toward -y), +x is on the left: the page's left edge (u = 0) goes there
-    spos = [(w, y, -h), (-w, y, -h), (-w, y, h), (w, y, h)]
-    snor = [(0, 1, 0)] * 4
-    suv = [(0, 0), (1, 0), (1, 1), (0, 1)]
-    stris = [(0, 1, 2), (0, 2, 3)]
+    ring = outline(SCREEN_W, SCREEN_H, SCREEN_R)
+    spos = [(0, y, 0)] + [(x, y, z) for x, z in ring]
+    snor = [(0, 1, 0)] * len(spos)
+    suv = [(0.5, 0.5)] + [((w - x) / (2 * w), (z + h) / (2 * h)) for x, z in ring]
+    stris = fix_winding(spos, snor, [(0, 1 + i, 1 + (i + 1) % len(ring)) for i in range(len(ring))])
     bpos, bnor, spos, snor = turn(bpos, yaw), turn(bnor, yaw), turn(spos, yaw), turn(snor, yaw)
     body, screen = MATS[0] + suffix, MATS[1] + suffix
     return (geometry(body, MATS[0], bpos, bnor, buv, btris) + geometry(screen, MATS[1], spos, snor, suv, stris),
