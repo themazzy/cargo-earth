@@ -3658,10 +3658,33 @@ local function areaCentre(key)
 end
 M.areaCentre = areaCentre
 
+-- A helper area came: the BeamNG.Earth fallback cells inside it go, so its full rows are not taken for duplicates of
+-- theirs (food skips a place of the same name nearby; fuel, car places and workplaces would be listed twice).
+function M.dropEarthUnder(key)
+  local r, c = tostring(key):match('^(%-?%d+)_(%-?%d+)$')
+  if not (r and S.fidx and S.fidx.areas) then return end
+  r, c = tonumber(r), tonumber(c)
+  local per = math.floor(0.1 / require('cargoEarth/earthplaces').CELL + 0.5)   -- earth cells across a helper area
+  local gone = {}
+  for _, k in ipairs(S.fidx.areas.order) do
+    local er, ec = k:match('^earth:(%-?%d+)_(%-?%d+)$')
+    if er and math.floor(tonumber(er) / per) == r and math.floor(tonumber(ec) / per) == c then gone[#gone + 1] = k end
+  end
+  for _, k in ipairs(gone) do
+    food.dropArea(S.fidx, k)
+    if S.fuelIdx then fuel.dropArea(S.fuelIdx, k) end
+    if S.autoIdx then fuel.dropArea(S.autoIdx, k) end
+    if S.idx then jobs.dropArea(S.idx, k) end
+    if S.earthPlaces and S.earthPlaces.done then S.earthPlaces.done[k] = nil end
+  end
+  return #gone
+end
+
 local function onHelperArea(data)
   if not S.fidx then
     S.fidx = food.index({restaurants = {}, cats = {}, tile = 0.05}, function() return nil end)
   end
+  if data.areaFormat ~= 'earth' then M.dropEarthUnder(data.key) end
   local n, stores = food.addArea(S.fidx, data, function(key)
     helper.forget(key)
     if S.earthPlaces then require('cargoEarth/earthplaces').dropped(S.earthPlaces, key) end

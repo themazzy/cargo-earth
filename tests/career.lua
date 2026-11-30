@@ -809,6 +809,25 @@ test('teleporting during a job lets a trailer left behind be restored where you 
   assert(s.job.trailerAt == nil)
 end)
 
+test('a helper area takes over from the BeamNG.Earth fallback cells inside it', function()
+  local core, s = fresh()
+  s.idx, s.fidx = nil, nil
+  s.earthPlaces = {done = {['earth:2133_1167'] = {ok = true}}}
+  core.onHelperArea({key = 'earth:2133_1167', areaFormat = 'earth', release = 'earth-places:1', grocers = {}, tiles = {},
+    restaurants = {{'earth:r', 42.67, 23.35, 42.67, 23.35, 'Pizza Sofia', 'pizza', ''}},
+    autos = {{'earth:t', 42.67, 23.35, 'Grand Hotel', 't', ''}},
+    depots = {{id = 'earth:y', n = 'Sofia Yard', t = 'yard', g = {42.67, 23.35}}}})
+  assert(#s.fidx.restaurants == 1 and s.idx.byId['ce:stream:earth:y'] or s.idx.byId['earth:y'])
+  core.onHelperArea({key = '426_233', release = 'r', grocers = {}, tiles = {},
+    restaurants = {{'o1', 42.67, 23.35, 42.67, 23.35, 'Pizza Sofia', 'pizza', 'Sofia'}},
+    autos = {{'o2', 42.67, 23.35, 'Grand Hotel', 't', 'Sofia'}},
+    depots = {{id = 'overture:y', n = 'Sofia Yard', t = 'yard', g = {42.67, 23.35}}}})
+  assert(#s.fidx.restaurants == 1 and s.fidx.restaurants[1].id == 'o1', 'the helper row, not the Earth one')
+  assert(not food.hasArea(s.fidx, 'earth:2133_1167') and s.earthPlaces.done['earth:2133_1167'] == nil)
+  assert(not s.idx.byId['earth:y'] and not s.idx.byId['ce:stream:earth:y'], 'the Earth workplace went')
+  assert(s.autoIdx.ids.o2 and not s.autoIdx.ids['earth:t'], 'car places are not listed twice')
+end)
+
 test('BeamNG.Earth fallback addresses never replace a helper tile and merge across cells', function()
   local fidx = food.index({restaurants = {}, cats = {}, tile = 0.01}, function() return nil end)
   food.addArea(fidx, {key = 'h', release = 'r', restaurants = {}, grocers = {}, tiles = {tile = {{1}, {2}, {3}}}})

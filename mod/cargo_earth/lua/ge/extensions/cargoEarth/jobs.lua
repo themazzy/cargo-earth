@@ -185,6 +185,15 @@ function M.addArea(idx, data, onDrop)
   return #rows
 end
 
+-- Forget one streamed area's workplaces (a BeamNG.Earth fallback cell a helper area now covers).
+function M.dropArea(idx, key)
+  local st = idx and idx.stream
+  if not (st and st.areas[key]) then return end
+  st.areas[key] = nil
+  for i, k in ipairs(st.order) do if k == key then table.remove(st.order, i) break end end
+  rebuild(idx)
+end
+
 local function merged(opts)
   local o = {}
   for k, v in pairs(M.defaults) do o[k] = v end
