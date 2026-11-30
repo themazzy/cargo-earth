@@ -128,7 +128,7 @@ local trailers = require('cargoEarth/trailers')
 local world = { ground = 0, roof = nil, wall = nil }
 -- world.slope: the ground rises this many metres per metre towards -y (a truck facing downhill along +y);
 -- world.box: something solid world.box.h high from y = world.box.y on (its top looks like ground from above);
--- world.wall: a wall round the spot, world.wall metres from (0, 0)
+-- world.wall: a wall round the spot, world.wall metres from (0, 0), up to world.wallTop (no top when nil)
 local function groundAt(x, y)
   local g = world.ground + (world.slope or 0) * -y
   if world.box and y <= world.box.y then g = g + world.box.h end
@@ -144,7 +144,7 @@ castRayStatic = function(from, dir, maxLen)
   for t = 0, (maxLen or 50), 0.05 do
     local p = from + dir * t
     if p.z < groundAt(p.x, p.y) then return t end
-    if world.wall and math.sqrt(p.x * p.x + p.y * p.y) >= world.wall then return t end
+    if world.wall and math.sqrt(p.x * p.x + p.y * p.y) >= world.wall and p.z < (world.wallTop or math.huge) then return t end
   end
   return nil
 end
@@ -176,6 +176,12 @@ assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == true, 'a low
 world.box = { y = -14, h = 0.3 }
 assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == false, 'a curb is not')
 world.box = nil
+-- parked under a carport roof 3 m up, a wall 5 m behind: the samples find the ground, not the roof (Codex)
+world.roof, world.wall, world.wallTop = 3, 5, 3
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == true, 'a wall under a roof is still a wall')
+world.wall, world.wallTop = nil, nil
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == false, 'a roof alone is not a wall')
+world.roof = nil
 
 -- a stock-load swap under a low roof keeps the trailer it has (Codex)
 local deleted = false

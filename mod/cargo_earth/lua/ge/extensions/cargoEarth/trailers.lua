@@ -246,16 +246,20 @@ M.WALL_STEP_M = 2
 M.WALL_RISE_M = 0.6
 function M.wallAlong(from, dir, len, refZ)
   if not (len and len > 0.1) then return false end
-  local function ground(p)
-    local top = refZ + 4
+  -- each sample looks down from no higher than the ray it follows, so a roof or a bridge over the spot is never taken
+  -- for the ground (Codex: under a carport every sample landed on its roof and the rays ran over the walls)
+  local function ground(p, top)
     local down = castRayStatic(vec3(p.x, p.y, top), vec3(0, 0, -1), 12)
-    return (down and down < 12) and (top - down) or refZ
+    return (down and down < 12) and (top - down) or nil
   end
+  local g0 = ground(from, refZ + 0.5) or refZ
+  local prev = vec3(from.x, from.y, g0 + 1.2)
   local steps = math.max(1, math.ceil(len / M.WALL_STEP_M))
-  local prev = vec3(from.x, from.y, ground(from) + 1.2)
   for i = 1, steps do
     local p = from + dir * (len * i / steps)
-    local here = vec3(p.x, p.y, ground(p) + 1.2)
+    local g = ground(p, prev.z)
+    if not g then return true end   -- nothing under the ray's height there: inside a slope or a block, or a drop
+    local here = vec3(p.x, p.y, g + 1.2)
     if here.z - prev.z > M.WALL_RISE_M then return true end
     local d = here - prev
     local dist = d:length()
