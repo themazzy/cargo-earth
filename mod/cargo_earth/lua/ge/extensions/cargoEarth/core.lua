@@ -577,6 +577,7 @@ local function loadCareer(c)
     local j = type(o) == 'table' and o.data
     if type(j) == 'table' and j.from and j.to and j.from.g and j.to.g then
       j.trailerSpawned = false
+      j.shockUndo = nil   -- its clock belonged to the last session (Codex)
       if type(j.tow) == 'table' and j.tow.stage == 'hitch' then j.tow.stage = 'shop' end
       careerClock.restoreJob(c, j)
       j.paymentId = j.paymentId or economy.nextId(c, 'delivery')
@@ -4870,7 +4871,8 @@ function M.undoShocks()
   local n = 0
   for _, order in ipairs(S.orders) do
     local u = order.job.shockUndo
-    if order.phase == 'toDelivery' and type(u) == 'table' and S.clock - (u.at or -math.huge) <= M.SHOCK_UNDO_S then
+    local age = type(u) == 'table' and S.clock - (tonumber(u.at) or -math.huge)
+    if order.phase == 'toDelivery' and age and age >= 0 and age <= M.SHOCK_UNDO_S then
       if (tonumber(u.before) or 0) > cargo.condition(order.job) then
         order.job.cargoCondition, n = u.before, n + 1
       end

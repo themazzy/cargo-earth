@@ -770,6 +770,16 @@ test('replacing a streamed release updates addresses and eviction respects tile 
   assert(fidx.extraTiles.tile[1][1] == 3)
 end)
 
+test('Unstuck puts back a knock only within 30 s of this session, never one from an older clock', function()
+  local core, s = fresh()
+  local job = {cargoCondition = 50, shockUndo = {before = 90, at = 1000}}
+  s.orders, s.clock = {{phase = 'toDelivery', job = job}}, 5
+  assert(core.undoShocks() == 0 and job.cargoCondition == 50 and not job.shockUndo, 'a stamp from the last session')
+  job.shockUndo = {before = 90, at = 0}
+  s.clock = 20
+  assert(core.undoShocks() == 1 and job.cargoCondition == 90, 'a fresh knock is put back')
+end)
+
 test('BeamNG.Earth fallback addresses never replace a helper tile and merge across cells', function()
   local fidx = food.index({restaurants = {}, cats = {}, tile = 0.01}, function() return nil end)
   food.addArea(fidx, {key = 'h', release = 'r', restaurants = {}, grocers = {}, tiles = {tile = {{1}, {2}, {3}}}})
