@@ -74,13 +74,18 @@ local function hide(key)
 end
 
 local function ask(key, p, now)
-  local entry = { status = 'asking', at = now }
+  -- open: Earth still owes an answer (also after a first answer that said more is coming); counted in S.asking
+  local entry = { status = 'asking', at = now, open = true }
   S.buildings[key] = entry
   S.asking = S.asking + 1
+  local function close()
+    if entry.open then entry.open = false S.asking = math.max(0, S.asking - 1) end
+  end
+  entry.close = close
   local buildings = earth.buildings or function() return nil, 'BeamNG.Earth without building data' end
   local id, why = buildings(p.lat, p.lon, function(result)
     if S.buildings[key] ~= entry then return end
-    if entry.status == 'asking' then S.asking = math.max(0, S.asking - 1) end
+    if not (type(result) == 'table' and result.pending and not result.error) then close() end
     if type(result) ~= 'table' or result.error then
       entry.status, entry.at = 'failed', now
       S.lastError = result and result.error
@@ -98,7 +103,7 @@ local function ask(key, p, now)
     hide(key) -- placed again with what came (a later answer can have the building an earlier one had not)
   end)
   if not id then
-    S.asking = math.max(0, S.asking - 1)
+    close()
     -- no building data in this BeamNG.Earth: every sign stands on posts
     entry.status, entry.rows = (why == 'BeamNG.Earth without building data') and 'ready' or 'failed', {}
     if entry.status == 'failed' then S.lastError = why end
@@ -131,9 +136,9 @@ function M.tick(pose, now, candidates)
   end
   -- requests Earth never answered
   for key, entry in pairs(S.buildings) do
-    if (entry.status == 'asking' or entry.status == 'waiting') and now - entry.at > M.ASK_TIMEOUT then
-      if entry.status == 'asking' then S.asking = math.max(0, S.asking - 1) end
-      entry.status, entry.at = 'failed', now
+    if entry.open and now - entry.at > M.ASK_TIMEOUT then
+      entry.close()
+      if entry.status ~= 'ready' then entry.status, entry.at = 'failed', now end
     elseif entry.status == 'failed' and now - entry.at > M.ASK_RETRY then
       S.buildings[key] = nil
     end

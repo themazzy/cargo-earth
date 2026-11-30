@@ -175,6 +175,21 @@ clock = clock + 1.1 signs.tick(pose, clock, candidates)
 assert(mesh.count() == 1 and wallSpots() ~= '', 'moved onto its building once the full answer came')
 signs.forget()
 
+-- answers still pending keep their request counted: never more than two asked at once
+local asked = 0
+package.loaded['cargoEarth/earth'].buildings = function(_, _, cb)
+  asked = asked + 1
+  cb({ buildings = {}, pending = true })
+  return asked
+end
+places = {}
+for i = 1, 6 do places[i] = { key = 'r:' .. i, name = 'Bistro ' .. i, style = 'restaurant', lat = rLat, lon = rLon } end
+for _ = 1, 3 do clock = clock + 1.1 signs.tick(pose, clock, candidates) end
+assert(asked == 2 and signs.status().asking == 2, 'two requests at once while they are pending, got ' .. asked)
+clock = clock + 200 signs.tick(pose, clock, candidates)
+assert(signs.status().asking <= 2, 'timed-out requests are let go')
+signs.forget()
+
 castRayStatic, vec3, map, scenetree, createObject = saved.castRayStatic, saved.vec3, saved.map, saved.scenetree, saved.createObject
 writeFile, FS, loadJsonMaterialsFile = saved.writeFile, saved.FS, saved.loadJsonMaterialsFile
 package.loaded['cargoEarth/earth'], package.loaded['cargoEarth/signs'] = saved.earth, saved.signs
