@@ -7,12 +7,19 @@
        The texture is twice the phone's layout size, so the phone is scaled 2x to stay sharp. -->
   <style>
     html, body { margin: 0; height: 100%; background: #141312; overflow: hidden; }
+    /* no scroll bars, like the phone in the game's UI (the game's own UI style hides them; a car screen page has none) */
+    ::-webkit-scrollbar { width: 0; height: 0; display: none; }
+    * { scrollbar-width: none; }
     .device { width: 290px; height: 560px; transform: scale(2); transform-origin: 0 0; }
     /* the HQ view sizes itself to the window, but here it sits inside the 2x scaled phone: half the window fills it */
     .device .cehq { width: 50vw; height: 50vh; }
     .device .cehq-panel { width: 48vw; max-width: none; height: 48vh; max-height: none; padding: 10px; }
+    /* the phone's case and its rounded corners are the mesh here (tools/make-phone-mesh.py): the page draws no phone
+       frame of its own, so the screen fills the texture edge to edge and the mesh's rounded screen cuts the corners */
+    .device .cep { padding: 0; border-radius: 0; box-shadow: none; background: transparent; }
+    .device .cep-screen { border-radius: 0; }
     /* the menu window stays inside the phone here and covers its screen */
-    .device .cem { position: absolute; width: 290px; height: 560px; border-radius: 34px; overflow: hidden; }
+    .device .cem { position: absolute; width: 290px; height: 560px; border-radius: 0; overflow: hidden; }
     .device .cem-panel { width: 100%; height: 100%; max-height: none; }
     /* the tap mark; not .cep-dot, which is the phone's own stop marker in the delivery card */
     .cep-tapdot { position: fixed; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;

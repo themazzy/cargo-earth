@@ -32,6 +32,7 @@ run(fs.readFileSync('tests/career.lua', 'utf8'), 'tests/career.lua')
 run(fs.readFileSync('tests/dash.lua', 'utf8'), 'tests/dash.lua')
 run(fs.readFileSync('tests/wreck.lua', 'utf8'), 'tests/wreck.lua')
 run(fs.readFileSync('tests/bus-controls.lua', 'utf8'), 'tests/bus-controls.lua')
+run(fs.readFileSync('tests/signs.lua', 'utf8'), 'tests/signs.lua')
 // Exercise the actual supplied freight pack as well as the small rule fixtures.
 function toLua(value) {
   if (value === null || value === undefined) return 'nil'
@@ -59,6 +60,7 @@ require('./phone.cjs')
 require('./osm.cjs')
 
 run(fs.readFileSync('tests/tow-teleport.lua', 'utf8'), 'tests/tow-teleport.lua')
+run(fs.readFileSync('tests/straps.lua', 'utf8'), 'tests/straps.lua')
 
 run(fs.readFileSync('tests/vehicle-state.lua', 'utf8'), 'tests/vehicle-state.lua')
 
@@ -72,6 +74,7 @@ run(fs.readFileSync('tests/job-settings.lua', 'utf8'), 'tests/job-settings.lua')
 run(fs.readFileSync('tests/longhaul.lua', 'utf8'), 'tests/longhaul.lua')
 run(fs.readFileSync('tests/coach.lua', 'utf8'), 'tests/coach.lua')
 run(fs.readFileSync('tests/phonemap.lua', 'utf8'), 'tests/phonemap.lua')
+run(fs.readFileSync('tests/review-fixes.lua', 'utf8'), 'tests/review-fixes.lua')
 {
   // The dash phone screen must be lit like the game's own screens: the page only as the emissive map (as base colour
   // too, the cabin light shaded it grey and washed out) at a fixed brightness in nits.

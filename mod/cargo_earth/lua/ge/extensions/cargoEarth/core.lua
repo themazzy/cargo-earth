@@ -62,6 +62,8 @@ M.RULES.taxi = M.TAXI_RULES
 M.jobSettings = require('cargoEarth/jobSettings')
 M.TOW_RELOAD_FEE = 150  -- putting a car that slid off back on the trailer
 M.STOP_SPEED = 1.5     -- m/s that counts as standing still
+M.EARTH_WAIT_S = 90   -- the helper busy this long without an answer: BeamNG.Earth's places fill in meanwhile
+M.SWAP_LEN = { van = 6, rigid = 9, semi = 7, bus = 12.5, coach = 13 }   -- metres a company vehicle takes (room check)
 M.random = function(...) return math.random(...) end   -- (tests replace it)
 M.INTACT_TIP = 0.06      -- a customer tips this share of the pay when the order arrives in perfect condition
 M.PARCEL_TIP_SHARE = 0.5 -- a parcel route's tip for speed is figured on this share of its pay
@@ -96,7 +98,7 @@ M.PHONE = {
 }
 
 -- Settings that a new career keeps from free play. Money, ratings, stats, home and firm start again.
-M.KEEP_ON_START = { 'mode', 'options', 'camerasOff', 'updateHidden', 'country', 'currency', 'location' }
+M.KEEP_ON_START = { 'mode', 'options', 'camerasOff', 'signsOff', 'updateHidden', 'country', 'currency', 'location' }
 
 local S = {
   idx = nil, fidx = nil, packInfo = '', loadError = nil, mode = 'courier',
@@ -128,6 +130,46 @@ local forceWatch, forceToken = nil, 0
 local cams = cameras.index()
 local roadLimit = { at = -math.huge }
 local function camerasOn() return not M.CAMERAS_PAUSED and S.career.garage.started and not S.career.camerasOff end
+
+-- Business signs (cargoEarth/signs): the places the mod knows within `metres` of (lat, lon), for their signs.
+function M.signPlaces(lat, lon, metres)
+  local signs = require('cargoEarth/signs')
+  local out = {}
+  local km = metres / 1000
+  local dLat = km / 111.32
+  local function add(key, name, style, pLat, pLon)
+    if type(name) == 'string' and name ~= '' and pLat and pLon and math.abs(pLat - lat) <= dLat
+      and jobs.km(lat, lon, pLat, pLon) <= km then
+      out[#out + 1] = { key = key, name = name, style = style, lat = pLat, lon = pLon }
+    end
+  end
+  for _, r in ipairs(S.fidx and S.fidx.restaurants or {}) do
+    local at = r.d or r.g
+    if at then add('r:' .. tostring(r.id), r.n, signs.style('restaurant', r.cat), at[1], at[2]) end
+  end
+  for _, d in ipairs(S.idx and S.idx.depots or {}) do
+    if d.g and not d.far then add('d:' .. tostring(d.id), d.n, signs.style('depot', nil, d.t), d.g[1], d.g[2]) end
+  end
+  for _, idx in ipairs({ S.fuelIdx, S.autoIdx }) do
+    for _, list in pairs(idx and idx.cells or {}) do
+      for _, st in ipairs(list) do
+        if st.kind ~= 'sight' then add('f:' .. tostring(st.id), st.n, signs.style(st.kind), st.g[1], st.g[2]) end
+      end
+    end
+  end
+  return out
+end
+
+function M.signsTick(pose)
+  local signs = require('cargoEarth/signs')
+  if S.career.signsOff then
+    if S.signsUp then signs.clear(true) S.signsUp = nil end
+    return
+  end
+  S.signsUp = true
+  local ok, err = pcall(signs.tick, pose, S.clock, M.signPlaces)
+  if not ok and not S.signsErr then S.signsErr = tostring(err) problem('W', 'signs: ' .. S.signsErr) end
+end
 
 function M.elapsed(job) return careerClock.elapsed(S.career, job) end
 
@@ -576,6 +618,7 @@ local function loadCareer(c)
     local j = type(o) == 'table' and o.data
     if type(j) == 'table' and j.from and j.to and j.from.g and j.to.g then
       j.trailerSpawned = false
+      j.shockUndo = nil   -- its clock belonged to the last session (Codex)
       if type(j.tow) == 'table' and j.tow.stage == 'hitch' then j.tow.stage = 'shop' end
       careerClock.restoreJob(c, j)
       j.paymentId = j.paymentId or economy.nextId(c, 'delivery')
@@ -1507,7 +1550,7 @@ local function finishPickup()
     S.stopT = -10
     if j.tow.stage == 'hitch' and trailers.id() then return end
     local ok, why = trailers.spawnBorrowed(tow.CLASSES[j.tow.class].trailer)
-    if not ok then say('No room for the trailer here (' .. tostring(why) .. '). Stop where it is free behind you.', 6) return end
+    if not ok then say(tostring(why), 6) return end
     j.tow.stage, j.trailerSpawned = 'hitch', true
     say(string.format('Putting the %s on your hitch…', tow.CLASSES[j.tow.class].name:lower()), 5)
     saveCareer()
@@ -1518,7 +1561,7 @@ local function finishPickup()
     if j.tow.waiting and trailers.id() and trailers.towedAlive() >= #j.tow.cars then return end
     local ok, why = trailers.spawnRoadside(tow.CLASSES[j.tow.class].trailer, j.tow.cars, tow.wreckPlan(j))
     if not ok then
-      say('The broken-down car could not be placed: ' .. tostring(why), 6)
+      say(tostring(why):match('^No room') and why or ('The broken-down car could not be placed: ' .. tostring(why)), 6)
       return
     end
     j.trailerSpawned, j.tow.waiting, j.tow.onBoard = true, true, 0
@@ -1553,7 +1596,7 @@ local function finishPickup()
       local ok, why = trailers.spawn(j.trailer)
       j.trailerSpawned = ok
       if ok then say('Loaded. Couple the ' .. (S.idx.trailers[j.trailer] or j.trailer) .. ' trailer behind you.')
-      else say('Trailer not spawned: ' .. tostring(why)) end
+      else say(tostring(why):match('^No room') and why or ('Trailer not spawned: ' .. tostring(why)), 6) end
     else
       say('Loaded: ' .. j.cargoName .. '.')
     end
@@ -1583,9 +1626,11 @@ M.towStageTick = function()
   if not trailers.towedStaged() then trailers.stageTowed(j.tow.cars, tow.wreckPlan(j)) return end
   local p = earth.pose()
   local g = j.from and j.from.g
-  if not (p and p.z and g) or jobs.km(p.lat, p.lon, g[1], g[2]) * 1000 > trailers.PLACE_M then return end
+  if not (p and p.z and g) then return end
+  local m = jobs.km(p.lat, p.lon, g[1], g[2]) * 1000
+  if m > trailers.PLACE_M or (m > trailers.PLACE_NEAR_M and (p.speed or 0) > trailers.PLACE_SLOW_MS) then return end
   local x, y = earth.worldXY(p, g)
-  if x then trailers.placeTowed(x, y, p.z) end
+  if x then trailers.placeTowed(x, y, p.z, S.clock) end
 end
 
 -- Tow job, at the workshop: put the borrowed trailer on the hitch and head for the broken-down car.
@@ -1618,20 +1663,23 @@ function M.towHitch()
 end
 
 -- Tow job, at the pickup: put the waiting car(s) on the trailer parked next to them.
-function M.towLoad()
+function M.towLoad(strap)
   local j = S.job
   if not (j and j.tow and j.tow.waiting and S.phase == 'toPickup') then return end
   local p = earth.pose()
   if p and (p.speed or 0) > M.STOP_SPEED then say('Stop before loading.') return end
   local near, why = trailers.towedNear(trailers.LOAD_M or 30)
   if not near then say(why, 5) return end
+  trailers.setStrapping(strap == true)
   local ok, err = trailers.loadTowed(j.tow.cars, tow.wreckPlan(j))
   if not ok then say('Could not load: ' .. tostring(err), 5) return end
   j.tow.waiting, j.tow.spawnedAt, j.tow.damage0, j.tow.onBoard = nil, S.clock, nil, #j.tow.cars
+  j.tow.strapped = strap == true or nil
   local _, o = orderOf(j)
   if o then o.phase = 'toDelivery' end
-  say(string.format('Loaded. Drive gently to %s: %s not strapped down.', j.to.n,
-    #j.tow.cars > 1 and 'they are' or 'it is'), 8)
+  local it = #j.tow.cars > 1 and 'them' or 'it'
+  say(j.tow.strapped and string.format('Loaded and strapped down (experimental). Take %s to %s: the straps can break in a crash.', it, j.to.n)
+    or string.format('Loaded, not strapped down. Drive gently to %s or %s may slide off.', j.to.n, it), 8)
   nextStop()
   saveCareer()
   syncStorage()
@@ -1715,8 +1763,8 @@ local function finishDelivery(force)
       S.stopT = -10
       return
     end
-    j.cargoCondition = tow.condition((j.tow.damageDone or 0)
-      + math.max(0, trailers.towedDamage() - (j.tow.damage0 or trailers.towedDamage())))
+    j.cargoCondition = tow.condition((j.tow.damageDone or 0) + tow.newDamage(trailers.towedDamage(), j.tow.damage0,
+      trailers.towExcusedDamage(), j.tow.excused0))
   elseif not force and j.kind ~= 'food' and not j.taxi and S.config.requireTrailer and S.config.spawnTrailer and not trailers.withPlayer() then
     say('Bring the trailer: it is not with your truck.', 3)
     S.stopT = -10   -- don't repeat the message every tick
@@ -2047,7 +2095,9 @@ function M.taxiState(fresh)
     end
   end
   local h = helper.status()
-  if h.state == 'off' then out.search = 'Start the Cargo Earth helper to find passenger pickup addresses and destinations.'
+  if h.state == 'off' and S.earthPlaces and S.earthPlaces.active and #S.offers > 0 then
+    out.search = 'The helper is off: rides come from BeamNG.Earth\'s own places nearby. Start the helper for more.'
+  elseif h.state == 'off' then out.search = 'Start the Cargo Earth helper to find passenger pickup addresses and destinations.'
   elseif h.state == 'error' then out.search = 'The helper could not load taxi locations. ' .. (h.msg or 'It will retry automatically.')
   elseif h.supportsAutos == false then out.search = 'Update the Cargo Earth helper to load taxi destinations.'
   elseif h.state == 'loading' or h.state == 'searching' then out.search = 'Loading passenger pickup addresses and destinations nearby.'
@@ -2230,6 +2280,9 @@ function M.cancel(free, all)
   end
   repeat
     local fee = rules(S.job).cancelFee
+    -- a job whose road turned out far longer than planned (cargoEarth/roadfix) goes without a fee
+    local waived = S.job.freeCancel == true and not free
+    if waived then free = true end
     if not free then
       S.career.money = (S.career.money or 0) - fee
       economy.reconcile(S.career, 'cancel_fee', S.job.cargoName)
@@ -2240,6 +2293,7 @@ function M.cancel(free, all)
     end
     say((S.job.kind == 'food' and 'Order cancelled' or 'Job cancelled') .. (free and '.' or (' (-' .. fee .. ' CZK).')))
     local done = dropOrder(S.job)
+    if waived then free = false end
   until done or not all
   saveCareer()
   syncStorage()
@@ -2308,7 +2362,14 @@ function M.onCargoEarthShock(id, token, peak)
   local ruined, damaged = {}, 0
   for _, order in ipairs(S.orders) do
     local job = order.job
+    -- Unstuck soon after can undo this (Earth road bugs: tile steps, bridge stubs): the condition from before the
+    -- first shock of the window is kept
+    local undo = job.shockUndo
+    local before = cargo.condition(job)
     if cargo.supports(job) and order.phase == 'toDelivery' and cargo.shock(job, peak) then
+      if not (type(undo) == 'table' and S.clock - (undo.at or -math.huge) <= M.SHOCK_UNDO_S) then
+        job.shockUndo = { before = before, at = S.clock }
+      end
       if cargo.condition(job) == 0 and not M.speedOnly(job) then ruined[job] = true else damaged = damaged + 1 end
     end
   end
@@ -2423,7 +2484,10 @@ local function countryTick(p)
   S.countryAt = S.clock + M.COUNTRY_S
   S.countryTrack = S.countryTrack or {}
   local c = S.career
-  local change = currency.observe(c, S.countryTrack, borders.find(S.borders, p.lat, p.lon))
+  local iso = borders.find(S.borders, p.lat, p.lon)
+  -- a tow job's roadside spots go to the curb side of the road (left-hand traffic: the left)
+  if iso then trailers.leftHand = borders.leftHand(iso) end
+  local change = currency.observe(c, S.countryTrack, iso)
   if change then
     say(currency.welcome(change, c.money or 0), 8)
     saveCareer()
@@ -2439,13 +2503,21 @@ local function tick(dt)
       and not (S.freightLoad.command or ''):match('^stop'))) then
     workFreight(S.job, false)
   end
+  -- where the job's trailer was last with you: after a reload it can be restored only near there (Jan's review)
+  if S.job.trailerSpawned and p and not p.camera and S.clock >= (S.trailerAtNext or 0) then
+    S.trailerAtNext = S.clock + 2
+    if trailers.withPlayer() then S.job.trailerAt = { p.lat, p.lon } end
+  end
   -- a borrowed trailer the player coupled with the game's own coupling counts as hitched
   if S.job.tow and S.job.tow.stage == 'hitch' and M.G.playerId and trailers.coupled(M.G.playerId()) then M.towHitch() end
   -- a tow job: the damage the cars came with is not yours; a car that slides off is noticed
   if S.job.tow and S.phase == 'toDelivery' and S.clock >= (S.towCheckAt or 0) then
     local t = S.job.tow
     S.towCheckAt = S.clock + 1
-    if not t.damage0 and t.spawnedAt and S.clock >= t.spawnedAt + 3 then t.damage0 = trailers.towedDamage() end
+    if not t.damage0 and t.spawnedAt and S.clock >= t.spawnedAt + 3 then
+      t.damage0, t.excused0 = trailers.towedDamage(), trailers.towExcusedDamage()
+    end
+    if trailers.strapsBroke() then say('The straps broke! The car is loose on the deck now: drive gently.', 6) end
     if trailers.towedCount() > 0 and not trailers.restoringTow() then
       local n = tow.onBoard(trailers.towedDistances())
       if n < (t.onBoard or #t.cars) then say('A car slid off the trailer! Put it back on from the phone (Work).', 6) end
@@ -2485,6 +2557,9 @@ local function tick(dt)
     if S.job.bus and S.dist and rt.remaining >= S.dist * 0.9 then
       require('cargoEarth/bus').roadKnown(S.job, rt.remaining / 1000, M.elapsed(S.job))
     end
+    -- freight follows the real road once the GPS knows it (Jan's review 2026-11-30: straight x 1.3 is wrong over water
+    -- and in the mountains): more time, and more pay for the delivery leg
+    M.roadFixTick(S.job, rt.remaining, rt)
   else
     S.roadM, S.etaS = nil, nil
   end
@@ -2503,6 +2578,32 @@ local function tick(dt)
   S.stopT = S.stopT + dt
   if S.stopT < r.stopS then return end
   if S.phase == 'toPickup' then finishPickup() else finishDelivery(false) end
+end
+
+M.ROADFIX_OFF_M = 150  -- metres off the planned route: it is about to be planned again
+M.ROADFIX_HOLD_S = 15  -- after a teleport or a world move
+M.ROADFIX_GPS_M = 300   -- the GPS destination must be the job's own stop (the player may route elsewhere)
+function M.roadFixTick(j, remainingM, rt)
+  local roadfix = require('cargoEarth/roadfix')
+  if not (j and S.dist and roadfix.applies(j)) or S.dist < 1000 or remainingM < S.dist * 0.9 then return end
+  local leg = S.phase == 'toPickup' and 'pickup' or 'delivery'
+  if type(j.roadFix) == 'table' and j.roadFix[leg] then return end
+  -- not right after a teleport or a world move (the route still measured from where you were), nor off the route
+  if S.clock < (S.roadFixHold or 0) or (tonumber(type(rt) == 'table' and rt.off) or 0) > M.ROADFIX_OFF_M then return end
+  -- only a route to this leg's stop (Earth reports where the GPS goes; a route with waypoints is not ours)
+  local d = target()
+  if not (d and type(rt) == 'table' and type(rt.lat) == 'number' and type(rt.lon) == 'number')
+    or (tonumber(rt.stops) or 1) > 1 or jobs.km(rt.lat, rt.lon, d.g[1], d.g[2]) * 1000 > M.ROADFIX_GPS_M then return end
+  -- how much longer the road is than the straight line x ROAD_FACTOR from HERE, applied to the leg as planned: wherever
+  -- the player is when the GPS first knows the road (driven on, or driven away), only the shape of the road counts
+  local planned = leg == 'pickup' and (tonumber(j.pickupKm) or 0) * jobs.ROAD_FACTOR or (tonumber(j.km) or 0)
+  local roadKm = planned * remainingM / (S.dist * jobs.ROAD_FACTOR)
+  local tier = haul.tiers[j.haul.tier] or haul.tiers.semi
+  local res = roadfix.apply(j, leg, roadKm, 0, tier and tier.speed)
+  if res then
+    say(roadfix.say(leg, res, roadKm), 8)
+    saveCareer()
+  end
 end
 
 -- The stop at the current target: { inZone, stopping, frac (0..1 of the wait), leftS, stopS, moving } or nil.
@@ -2843,6 +2944,17 @@ local function companyStart(id, independent)
   if jobs.km(p.lat, p.lon, offer.yard.g[1], offer.yard.g[2]) * 1000 > radius then
     return false, 'Drive to the company yard, then park to start.'
   end
+  -- the company vehicle takes the place of your car: room for its length first, before anything is saved for the
+  -- swap (Jan's review 2026-11-30)
+  if not independent then
+    local tier = offer.tier or 'van'
+    local len = M.SWAP_LEN[offer.coach and 'coach' or tier] or 8
+    local room, why = trailers.roomForSwap(len)
+    if not room then
+      local label = offer.coach and 'coach' or (haul.loaners[tier] and haul.loaners[tier].label) or 'vehicle'
+      return false, string.format('No room for the %s here: %s. Park in open space and stop again.', label, why), 'room'
+    end
+  end
   local snapshot
   if free then
     -- free play: the vehicle the player came in is put back after the shift (it is no career car: nothing is owed)
@@ -2947,7 +3059,7 @@ function M.busDepotInfo(p)
   if not d or S.job or S.career.employment or not p then return nil end
   local inside = jobs.km(p.lat, p.lon, d.offer.yard.g[1], d.offer.yard.g[2]) * 1000 <= bus.depotRadius(d.offer)
   return {depot = true, inZone = inside, stopping = inside and (d.parked or 0) > 0,
-    frac = math.min(1, (d.parked or 0) / bus.PARK_S), leftS = math.max(0, bus.PARK_S - (d.parked or 0)),
+    frac = math.max(0, math.min(1, (d.parked or 0) / bus.PARK_S)), leftS = math.max(0, bus.PARK_S - math.max(0, d.parked or 0)),
     title = d.error and 'Bus unavailable' or (d.offer.coach and 'Park here to collect your coach' or 'Park here to collect your bus'),
     detail = d.error or 'Your own car will be stored when the bus replaces it.', stopS = bus.PARK_S}
 end
@@ -2969,8 +3081,14 @@ function M.busDepotTick(p, dt)
     if offer.id == d.offer.id then S[field][i], found = d.offer, true break end
   end
   if not found then S[field][#S[field] + 1] = d.offer end
-  local ok, why = companyStart(d.offer.id)
-  if ok or S.career.employment then S.busDepot = nil else d.error = why end
+  local ok, why, retry = companyStart(d.offer.id)
+  if ok or S.career.employment then S.busDepot = nil
+  elseif retry == 'room' then
+    -- not a lasting error: park elsewhere in the ring and it is tried again
+    d.parked = -5
+    S.contractMsg = { text = why, at = S.clock }
+    say(why, 6)
+  else d.error = why end
 end
 
 function M.companyTick()
@@ -3063,9 +3181,24 @@ function M.busHomeTick(shift)
       if not ok then trip.untilT = S.clock end
     end
   end
-  if p and not p.camera and (atLocation(p, yard, M.RESUME_ARRIVAL_M) or S.clock >= trip.untilT) then
+  local there = p and atLocation(p, yard, M.RESUME_ARRIVAL_M)
+  -- a long coach ride: BeamNG.Earth may need longer than RESUME_TIMEOUT_S to load the far depot; try once more
+  -- before settling where you are (Jan's review 2026-11-30)
+  if p and not p.camera and not there and S.clock >= trip.untilT and not trip.retried then
+    trip.retried = true
+    local ok = earth.teleport(yard.lat, yard.lon, shift.yard.n)
+    if ok then
+      trip.untilT = S.clock + M.RESUME_TIMEOUT_S
+      say('Still taking you back to ' .. shift.yard.n .. '…', 5)
+      return
+    end
+  end
+  if p and not p.camera and (there or S.clock >= trip.untilT) then
     local ok, why = companyReturn(shift.handover == 'aborted', true)
-    if ok then say(why, 8) else S.companyError, trip.untilT = why, S.clock + 5 end
+    if ok and not there then
+      why = why .. ' BeamNG.Earth could not take you back to ' .. shift.yard.n .. ': your car is waiting here.'
+    end
+    if ok then say(why, 10) else S.companyError, trip.untilT = why, S.clock + 5 end
   end
 end
 
@@ -3154,6 +3287,7 @@ function M.phoneState()
       companyVehicle = c.employment and employment.vehicleLabel(c.employment),
       currency = moneyInfo(), update = M.updateInfo(), helperBehind = M.helperBehind(), tab = S.phoneTab or 'orders', radio = M.radioBrief(),
       fold = S.phoneFold or false, dark = M.uiPrefs().dark or false, quiet = M.uiPrefs().quiet or nil, mapPrefs = M.mapPrefs(),
+      text = M.uiPrefs().text or 'normal',
       canSwitch = S.job == nil and not c.employment, helperStart = M.helperStartInfo(), unstuck = M.unstuckInfo() }
   if S.pendingCareer or (not S.career.garage.started and S.career.play ~= 'free' and not c.employment) then
     -- the careers to pick from, on the resume and first-run screens
@@ -3266,7 +3400,7 @@ function M.phoneState()
         and math.floor(food.pickupMinutes(j) * 60 - M.elapsed(j) + 0.5) or nil,
       cancelAsk = S.phone.cancelAskUntil ~= nil and S.clock <= S.phone.cancelAskUntil, trailer = j.trailer and ((j.tow and tow.CLASSES[j.tow.class].name) or (j.haul and j.haul.trailerName) or S.idx and S.idx.trailers[j.trailer] or j.trailer) or nil,
       trailerM = j.trailerSpawned and trailers.distanceToPlayer() and math.floor(trailers.distanceToPlayer()) or nil,
-      cancelFee = rules(j).cancelFee, count = #S.orders, carrying = carrying, orders = {},
+      cancelFee = j.freeCancel and 0 or rules(j).cancelFee, count = #S.orders, carrying = carrying, orders = {},
       canHandover = M.canHandover() or nil, handoverPickup = S.phase == 'toPickup' or nil,
       handoverPay = M.canHandover() and (j.handover and j.pay or math.floor(j.pay * M.HANDOVER_PAY + 0.5)) or nil,
       handedOver = j.handover or nil,
@@ -3439,7 +3573,7 @@ function M.phoneAction(a, orderId)
       saveCareer()
     end
   elseif a == 'towLoad' then
-    M.towLoad()
+    M.towLoad(orderId == 'strap')
   elseif a == 'towHitch' then
     M.towHitch()
   elseif a == 'busDoors' then
@@ -3563,14 +3697,39 @@ M.packDepotsNear = packDepotsNear
 local function areaCentre(key)
   local r, c = tostring(key):match('^(%-?%d+)_(%-?%d+)$')
   if r then return (tonumber(r) + 0.5) * 0.1, (tonumber(c) + 0.5) * 0.1 end
+  -- a BeamNG.Earth fallback cell (cargoEarth/earthplaces): the same checked-depots rule applies there (Codex)
+  r, c = tostring(key):match('^earth:(%-?%d+)_(%-?%d+)$')
+  local cell = require('cargoEarth/earthplaces').CELL
+  if r then return (tonumber(r) + 0.5) * cell, (tonumber(c) + 0.5) * cell end
+end
+M.areaCentre = areaCentre
+
+-- A helper area came: the BeamNG.Earth fallback rows standing inside it go from the fuel, car-place and workplace
+-- lists (the helper's own rows for the same places come with it; ids differ, so both would be listed). Rows outside it
+-- stay with their cell (Codex). Restaurants are handed over by food.addArea itself (a helper row takes the place of
+-- an Earth row of the same name nearby).
+function M.dropEarthUnder(key)
+  local r, c = tostring(key):match('^(%-?%d+)_(%-?%d+)$')
+  if not r then return 0 end
+  r, c = tonumber(r), tonumber(c)
+  local function inside(lat, lon)
+    return type(lat) == 'number' and type(lon) == 'number' and math.floor(lat / 0.1) == r and math.floor(lon / 0.1) == c
+  end
+  local n = 0
+  if S.fuelIdx then n = n + fuel.dropRowsWhere(S.fuelIdx, '^earth:', inside) end
+  if S.autoIdx then n = n + fuel.dropRowsWhere(S.autoIdx, '^earth:', inside) end
+  if S.idx then n = n + jobs.dropRowsWhere(S.idx, '^earth:', inside) end
+  return n
 end
 
 local function onHelperArea(data)
   if not S.fidx then
     S.fidx = food.index({restaurants = {}, cats = {}, tile = 0.05}, function() return nil end)
   end
+  if data.areaFormat ~= 'earth' then M.dropEarthUnder(data.key) end
   local n, stores = food.addArea(S.fidx, data, function(key)
     helper.forget(key)
+    if S.earthPlaces then require('cargoEarth/earthplaces').dropped(S.earthPlaces, key) end
     fuel.dropArea(S.fuelIdx, key)
     if S.autoIdx then fuel.dropArea(S.autoIdx, key) end
   end)
@@ -3739,6 +3898,16 @@ local function helperTick(p)
   if areas or wantCameras or helper.asking() then
     helper.tick(p.lat, p.lon, S.clock, onHelperArea, wantCameras, not areas)
   end
+  -- the helper is off or failing: BeamNG.Earth's own places keep the game playable (fewer of them, no addresses)
+  local hs = helper.status().state
+  S.earthPlaces = S.earthPlaces or {}
+  -- a slow PC or connection: the helper still searching or loading after EARTH_WAIT_S counts as down for now
+  if hs == 'searching' or hs == 'loading' then S.helperBusySince = S.helperBusySince or S.clock
+  else S.helperBusySince = nil end
+  local slow = S.helperBusySince ~= nil and S.clock - S.helperBusySince >= M.EARTH_WAIT_S
+  require('cargoEarth/earthplaces').tick(S.earthPlaces, S.clock, p.lat, p.lon,
+    areas and (helper.enabled == false or hs == 'off' or hs == 'error' or slow), earth.placesFn and earth.placesFn(), onHelperArea,
+    function(key) return S.fidx ~= nil and food.hasArea(S.fidx, key) end)
 end
 
 ------------------------------------------------------------------------------------------ radio
@@ -4780,6 +4949,23 @@ function M.unstuckInfo()
   local why, left = garage.unstuckBlock(M.G, g, os.time(), pose and pose.speed, S.career.unstuckAt)
   return { can = why == nil, why = why, left = left }
 end
+M.SHOCK_UNDO_S = 30
+-- Puts back the condition of orders on board that a knock within SHOCK_UNDO_S lowered. How many.
+function M.undoShocks()
+  local n = 0
+  for _, order in ipairs(S.orders) do
+    local u = order.job.shockUndo
+    local age = type(u) == 'table' and S.clock - (tonumber(u.at) or -math.huge)
+    if order.phase == 'toDelivery' and age and age >= 0 and age <= M.SHOCK_UNDO_S then
+      if (tonumber(u.before) or 0) > cargo.condition(order.job) then
+        order.job.cargoCondition, n = u.before, n + 1
+      end
+    end
+    order.job.shockUndo = nil
+  end
+  return n
+end
+
 function M.unstuckCar()
   local g, pose = S.career.garage, earth.pose()
   local ok, msg, saved = garage.unstuck(M.G, g, os.time(), pose and pose.speed, S.career.unstuckAt)
@@ -4790,6 +4976,11 @@ function M.unstuckCar()
   -- a bus's passengers get back the comfort the collision cost them
   if ok and S.job and S.job.bus and require('cargoEarth/bus').forgive(S.job) > 0 then
     msg = msg .. string.format('. Passenger comfort back to %d %%', require('cargoEarth/bus').comfort(S.job))
+  end
+  -- orders, parcels and taxi passengers get back what a knock in the last SHOCK_UNDO_S cost them, as the bus does
+  if ok then
+    local n = M.undoShocks()
+    if n > 0 then msg = msg .. string.format('. %d order%s back to the condition before the knock', n, n == 1 and '' or 's') end
   end
   return garageSay(ok, msg)
 end
@@ -5461,7 +5652,8 @@ function M.settingsState()
   local bounds = M.jobSettings.bounds(id)
   local out = { mode = S.mode, jobType = id, jobTypes = M.jobSettings.types, careerEpoch = S.careerEpoch or 0,
     canSwitch = S.job == nil and not S.career.employment, canPause = S.career.savedAt ~= nil and S.career.garage.started == true, window = S.window,
-    savingDamage = S.pauseSaving ~= nil, reviewingParts = S.parts ~= nil, paused = S.pendingCareer ~= nil, dark = M.uiPrefs().dark or false, items = {},
+    savingDamage = S.pauseSaving ~= nil, reviewingParts = S.parts ~= nil, paused = S.pendingCareer ~= nil, dark = M.uiPrefs().dark or false,
+    text = M.uiPrefs().text or 'normal', items = {},
     canRestart = S.pendingCareer ~= nil or S.career.garage.started == true or nil, restartWord = M.RESTART_WORD }
   local labels = M.jobSettings.labels(id)
   for _, key in ipairs({'nearKm', 'minKm', 'maxKm'}) do
@@ -5490,6 +5682,9 @@ function M.settingsState()
   out.dash.moving = M.dashMoving()
   aboutHelper()
   out.update = M.updateInfo() or { mod = M.VERSION, unknown = true }
+  local signState = require('cargoEarth/signs').status()
+  out.signs = { on = not S.career.signsOff, shown = signState.shown, buildings = signState.buildings,
+    earth = earth.available ~= nil and earth.available() or false }
   out.cameras = { on = not M.CAMERAS_PAUSED and not S.career.camerasOff, paused = M.CAMERAS_PAUSED, known = #cams.list,
     helper = cams.state or (helper.status().cameras == 'off' and 'off' or nil) }
   if id == 'courier' then
@@ -5500,7 +5695,7 @@ function M.settingsState()
 end
 
 -- name: mode (a = courier | trucking | taxi | bus), step (a = key, b = +1 | -1), autoReach (a = true | false), reset, window,
--- dark (a = true | false), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
+-- dark (a = true | false), text (a = small | normal | large), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
 function M.settingsDo(name, a, b)
   -- the dash phone is the player's own choice, outside the career: it works on the resume screen too
   if name == 'dash' then
@@ -5511,6 +5706,10 @@ function M.settingsDo(name, a, b)
   -- dark mode belongs to the player too, not the save
   if name == 'dark' then
     M.setDark(a)
+    return M.settingsState()
+  end
+  if name == 'text' then
+    M.setText(a)
     return M.settingsState()
   end
   -- restart (a = the word the player typed): works on the resume screen too, where it drops the saved career
@@ -5560,6 +5759,9 @@ function M.settingsDo(name, a, b)
       end
     end
   elseif name == 'autoReach' then S.optsByMode.courier.autoReach = a and true or false
+  elseif name == 'signs' then
+    S.career.signsOff = (not a) or nil
+    if not a then require('cargoEarth/signs').clear(true) S.signsUp = nil end
   elseif name == 'cameras' then
     if M.CAMERAS_PAUSED and a then return M.settingsState() end
     S.career.camerasOff = (not a) or nil
@@ -5764,9 +5966,18 @@ function M.teleport(which, i)
   if not ok then say('Teleport refused: ' .. tostring(why)) end
 end
 
+M.RESTORE_NEAR_KM = 1   -- a lost job trailer is restored only this close to where it was last with you
 function M.spawnTrailer(atPickup)
   local j, p = S.job, earth.pose()
   if not j or not j.trailer or not p or p.camera or earth.status() ~= 'ok' then return end
+  -- (your own trailers stay where they were: cargoEarth/rigs; at the pickup a new one is due anyway)
+  local at = j.trailerAt
+  if not (j.haul and j.haul.pool) and not trailers.id() and S.phase == 'toDelivery' and type(at) == 'table'
+    and at[1] and jobs.km(p.lat, p.lon, at[1], at[2]) > M.RESTORE_NEAR_KM then
+    say(string.format('Your trailer was last with you %.1f km from here. Drive back there to bring it back.',
+      jobs.km(p.lat, p.lon, at[1], at[2])), 6)
+    return
+  end
   if j.tow then
     -- Only a car physically present off the deck incurs the recovery fee.
     if S.phase ~= 'toDelivery' then return end
@@ -5774,15 +5985,17 @@ function M.spawnTrailer(atPickup)
     local fee = towRecoveryFee(j)
     if fee == nil then return end
     if fee > 0 and (S.career.money or 0) < fee then say('Not enough money to load the cars again.') return end
+    trailers.setStrapping(j.tow.strapped == true)
     if trailers.id() then
       local ok, why = trailers.recoverTowed(j.tow.cars, tow.wreckPlan(j))
       if not ok then say(why) return end
       if fee > 0 then economy.post(S.career, -fee, 'cancel_fee', economy.nextId(S.career, 'cancel_fee'), 'Tow: loading the cars again') end
       say(string.format('The cars are back on your trailer (%d CZK).', fee))
     else
-      local before = j.tow.damage0 and math.max(0, trailers.towedDamage() - j.tow.damage0) or 0
+      local before = j.tow.damage0 and tow.newDamage(trailers.towedDamage(), j.tow.damage0,
+        trailers.towExcusedDamage(), j.tow.excused0) or 0
       local ok, why = trailers.spawnTow(tow.CLASSES[j.tow.class].trailer, j.tow.cars, tow.wreckPlan(j))
-      if not ok then say('The cars could not be loaded: ' .. tostring(why)) return end
+      if not ok then say(tostring(why):match('^No room') and why or ('The cars could not be loaded: ' .. tostring(why)), 6) return end
       j.tow.damageDone = (j.tow.damageDone or 0) + before
       j.tow.spawnedAt, j.tow.damage0 = S.clock, nil
       say('Tow trailer restored for free. Couple it again.')
@@ -5824,7 +6037,7 @@ function M.spawnTrailer(atPickup)
     saveCareer()
   elseif not ok then
     S.stopT = -6
-    say('Trailer not spawned: ' .. tostring(why))
+    say(tostring(why):match('^No room') and why or ('Trailer not spawned: ' .. tostring(why)), 6)
   end
 end
 
@@ -6060,7 +6273,8 @@ function M.phoneFold(on, screen)
 end
 
 -- The player's look settings, outside any career (they work before a save loads): { dark = true | nil,
--- quiet = true | nil (no chime when driving over the limit) }
+-- quiet = true | nil (no chime when driving over the limit), text = 'small' | 'large' | nil (normal) }
+M.TEXT_SIZES = { small = true, large = true }
 M.UI_FILE = '/settings/cargoEarth/ui.json'
 M.uiStore = {
   read = function() return jsonReadFile and jsonReadFile(M.UI_FILE) or nil end,
@@ -6083,12 +6297,13 @@ function M.uiPrefs()
   if not S.ui then
     local ok, t = pcall(M.uiStore.read)
     S.ui = { dark = ok and type(t) == 'table' and t.dark == true or nil, quiet = ok and type(t) == 'table' and t.quiet == true or nil,
+      text = ok and type(t) == 'table' and M.TEXT_SIZES[t.text] and t.text or nil,
       map = M.mapPrefsOf(ok and type(t) == 'table' and t.map) }
   end
   if not S.ui.map then S.ui.map = M.mapPrefsOf(nil) end
   return S.ui
 end
-function M.writeUi(u) pcall(M.uiStore.write, { v = 1, dark = u.dark or false, quiet = u.quiet or false, map = u.map }) end
+function M.writeUi(u) pcall(M.uiStore.write, { v = 1, dark = u.dark or false, quiet = u.quiet or false, text = u.text or 'normal', map = u.map }) end
 function M.mapPrefs() return M.uiPrefs().map end
 -- One of the map's switches; returns all of them
 function M.setMapPref(key, on)
@@ -6098,6 +6313,13 @@ function M.setMapPref(key, on)
     M.writeUi(u)
   end
   return u.map
+end
+-- Text size for both phones and the Menu: 'small', 'normal' or 'large' (anything else is normal)
+function M.setText(size)
+  local u = M.uiPrefs()
+  u.text = M.TEXT_SIZES[size] and size or nil
+  M.writeUi(u)
+  return u.text or 'normal'
 end
 function M.setDark(on)
   local u = M.uiPrefs()
@@ -6120,6 +6342,7 @@ M.arrivalRadius = arrivalRadius
 ------------------------------------------------------------------------------------------ hooks
 
 function M.onExtensionLoaded()
+  pcall(require('cargoEarth/signmesh').sweep)
   dash.load()
   local okIo, jbeamIO = pcall(require, 'jbeam/io')
   if okIo and not dash.install(jbeamIO) then log('W', 'cargoEarth', 'dash phone: the game\'s jbeam part lookup was not found') end
@@ -6218,6 +6441,7 @@ function M.dashSides(labels)
     if type(l) == 'string' and l ~= '' then t[b.id] = l:sub(1, 60) end
   end
   M.dashSideLabels[id] = t
+  require('cargoEarth/dashlive').setLabels(id, t)
   return true
 end
 function M.onVehicleTriggerActionLabel(data)
@@ -6234,6 +6458,25 @@ end
 function M.dashPhonePart(vehId)
   log('I', 'cargoEarth', 'dash phone holder running in car ' .. tostring(vehId))
   dash.partCar(tonumber(vehId))
+  -- the boxes' fix this car was built with (its model's, as the part was made a moment ago)
+  -- (the model as gamecar names it: the car's vdata.model)
+  local vd = M.G.vehicleData and M.G.vehicleData(tonumber(vehId))
+  local model = vd and vd.vdata and vd.vdata.model
+  if not model then
+    local veh = getObjectByID and getObjectByID(tonumber(vehId) or -1)
+    local okM, m = pcall(function() return veh and veh:getJBeamFilename() end)
+    model = okM and m or nil
+  end
+  -- the labels the page said before a respawn stay until it says them again
+  -- and where this car's phone was built, so a nudge made in another car of the model is not read as a shift
+  local place
+  local spot = model and dash.spot(model)
+  if spot then
+    local c, y = dash.placement(spot, dash.nudgeOf(model))
+    place = { centre = c, yaw = y }
+  end
+  require('cargoEarth/dashlive').started(tonumber(vehId), model and dash.fixOf(model) or nil,
+    M.dashSideLabels[tonumber(vehId) or -1], place)
 end
 
 -- The dash phone asks the same few questions over and over (its state twice a second): each is compiled once.
@@ -6323,6 +6566,7 @@ function M.dashFit(on, opts)
         if M.dashWhereBack then
           dash.setWhere(M.dashWhereBack)
           M.dashWhereBack = nil
+          M.dashKeepPending()
           dashPending = { rebuild = true, why = why } -- the reason stays shown after the phone is back
           M.dashCheckSoon()
         end
@@ -6366,7 +6610,12 @@ end
 local dashDoInner
 -- Moving the phone reloads the car, so presses that come close together are applied with one reload, once they stop.
 M.DASH_MOVE_S = 1.5
-local function dashMoveSoon()
+-- a box rebuild still waiting for another car is kept for when you get back in that car
+function M.dashKeepPending(id)
+  if dashPending and dashPending.car and dashPending.car ~= id then M.dashStale[dashPending.car] = true end
+end
+local function dashMoveSoon(id)
+  M.dashKeepPending(id)
   dashPending = { rebuild = true }
   dashCheckAt = dashClock + M.DASH_MOVE_S
   return true
@@ -6376,6 +6625,7 @@ function M.dashDo(a)
   local ok, why, busy = dashDoInner(a)
   if busy then
     -- kept until the car is free (being changed, or in the parts editor)
+    M.dashKeepPending()
     dashPending = { rebuild = dash.isOn() }
     M.dashCheckSoon()
   end
@@ -6423,6 +6673,22 @@ end
 -- every frame, even before a career is loaded: a new car gets the phone a moment after it appears
 local function dashTick(dt)
   dashClock = dashClock + (dt or 0)
+  -- the phone's boxes and buttons in a car that has just started its screen, 4 times a second
+  M.dashLiveDt = (M.dashLiveDt or 0) + (dt or 0)
+  if M.dashLiveDt >= 0.25 then
+    local live = require('cargoEarth/dashlive')
+    local liveDt = M.dashLiveDt
+    M.dashLiveDt = 0
+    if live.busy(be and be.getPlayerVehicleID and be:getPlayerVehicleID(0)) then
+      local pv = M.G.vehicle and M.G.vehicle()
+      -- the boxes found off the screen: moved with one rebuild of the car, like a nudge. Not while a move of the
+      -- phone waits (the car still has the old place), not while the car is busy.
+      live.tick(liveDt, pv and pv.id, pv and pv.model, function(id)
+        dashMoveSoon(id)
+        dashPending.car = id -- this car only: switched to another meanwhile, it is rebuilt when you get back in
+      end, function() return dashPending ~= nil or dashBusy() end)
+    end
+  end
   if not dashCheckAt or dashClock < dashCheckAt then return end
   dashCheckAt = nil
   local v = M.G.vehicle and M.G.vehicle()
@@ -6434,6 +6700,12 @@ local function dashTick(dt)
     if dashBusy() then dashCheckAt = dashClock + 2 return end
     local pending = dashPending
     dashPending = nil
+    if pending.car and pending.car ~= v.id then
+      -- the measured car is rebuilt when you get back in; this car gets its own check now
+      M.dashStale[pending.car] = true
+      M.dashCheckSoon()
+      return
+    end
     local ok, why = M.dashFit(on, { rebuild = on and pending.rebuild })
     S.dashError = (not ok and why) or pending.why or nil
     return
@@ -6514,6 +6786,10 @@ function M.onUpdate(dtReal, dtSim)
   end
   if worldReady then
     if pose and camerasOn() and marker.drawCameras then marker.drawCameras(pose, cams.near, S.clock) end
+    if S.clock >= (S.signsAt or 0) then
+      S.signsAt = S.clock + 1
+      M.signsTick(pose or earth.pose())
+    end
     -- Rested: a few minutes parked at a home with a Rest room
     local parkedHome = pose and not pose.camera and (pose.speed or 0) <= M.STOP_SPEED and S.career.garage.started
       and home.near(S.career, pose) and garage.inOwnCar(M.G, S.career.garage)
@@ -6659,14 +6935,20 @@ end
 -- BeamNG.Earth moved the world's origin (modding API 1.7): positions worked out in the old frame are stale.
 function M.onBeamNGEarthRebased()
   S.busDamageWatch = nil
+  S.roadFixHold = S.clock + M.ROADFIX_HOLD_S
   marker.reset()
+  require('cargoEarth/signs').clear(true)
   trailers.onRebased()
 end
 
 function M.onBeamNGEarthTeleported(info)
   S.busDamageWatch = nil
+  require('cargoEarth/signs').clear(true)
   if S.busDwell then M.interruptBoarding() end
   trailers.onTeleported()
+  -- teleporting during a job is allowed (Jan, 2026-11-30): a trailer left behind may be restored where you are now
+  if S.job then S.job.trailerAt, S.trailerAtNext = nil, 0 end
+  S.roadFixHold = S.clock + M.ROADFIX_HOLD_S
   S.odometerPose = nil
   stopForceWatch()
   marker.reset()
@@ -6692,7 +6974,7 @@ function M.onBeforeVehicleReplaced(id)
   end
 end
 
-function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
+function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil require('cargoEarth/dashlive').drop(id) dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
 -- the game is putting a car together: its nodes still carry all their groups (cargoEarth/dash.lua)
 function M.onJbeamLoadingPhase2(_, objID, vehicle) dash.captureLoading(objID, vehicle) end
 function M.onVehicleSwitched() M.dashCheckSoon() end
@@ -6746,9 +7028,11 @@ function M.onPartsTreeConfigChanged(_, respawn)
 end
 
 function M.onClientEndMission()
+  require('cargoEarth/signs').forget()
   dash.forgetLoaded()
   dash.forget()
   M.dashSideLabels = {}
+  require('cargoEarth/dashlive').forget()
   S.resumeTrip, S.busHome = nil, nil
   releaseStorage()
   clearFreight()
@@ -6758,6 +7042,7 @@ function M.onClientEndMission()
 end
 
 function M.onExtensionUnloaded()
+  pcall(require('cargoEarth/signs').clear)
   dash.remove()
   dash.uninstall()
   releaseStorage()

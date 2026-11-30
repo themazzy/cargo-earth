@@ -35,9 +35,11 @@ local function tap(col, row)
   js(string.format('window.cargoEarthDash && cargoEarthDash.tap(%.4f, %.4f)', (col - 0.5) / cols, (row - 0.5) / rows))
 end
 
--- a press on one of the buttons beside the phone (cargoEarth/dash.lua M.BUTTONS: l1-l3 left, r1-r3 right, top first).
+-- a press on one of the buttons around the phone (cargoEarth/dash.lua M.BUTTONS: l1-l3 left, r1-r3 right, top first;
+-- b1-b4 below, left first).
 -- What it does depends on the screen the phone shows, so the page decides (cargoEarthDash.side).
-local SLOTS = { l1 = true, l2 = true, l3 = true, r1 = true, r2 = true, r3 = true }
+local SLOTS = { l1 = true, l2 = true, l3 = true, r1 = true, r2 = true, r3 = true,
+  b1 = true, b2 = true, b3 = true, b4 = true }
 local function button(name)
   if SLOTS[name] then
     js(string.format('window.cargoEarthDash && cargoEarthDash.side && cargoEarthDash.side(%q)', name))

@@ -67,6 +67,13 @@ function M.worldXY(p, pt)
   return east, north
 end
 
+-- Earth's own places (modding API 1.4): a function(lat, lon, opts, callback), or nil on an Earth without it.
+function M.placesFn()
+  local a = api()
+  if not has(a, 'places') or type(a.places) ~= 'function' then return nil end
+  return function(lat, lon, opts, cb) return a.places(lat, lon, opts, cb) end
+end
+
 function M.place()
   local a = api()
   return a and a.place and a.place() or nil
@@ -142,6 +149,23 @@ function M.teleport(lat, lon, name)
   if not a then return false, 'BeamNG.Earth not installed' end
   if not a.teleport then return false, 'BeamNG.Earth teleport is unavailable' end
   return a.teleport(lat, lon, name)
+end
+
+-- Building footprints round a point (modding API 1.4, 'buildings'): cb(result) with result.buildings
+-- { {id, lat, lon, class, outline = { {lat, lon}, ... }}, ... } nearest first, once from the disk and once more when the
+-- missing map cells came (result.pending). Returns the request's id, or nil and why.
+function M.buildings(lat, lon, cb)
+  local a = api()
+  if not has(a, 'buildings') or type(a.buildings) ~= 'function' then return nil, 'BeamNG.Earth without building data' end
+  local ok, id, why = pcall(a.buildings, lat, lon, { radius = 100, limit = 1 }, cb)
+  if not ok then return nil, tostring(id) end
+  return id, why
+end
+
+-- True between a rebase's two frames: positions in the game are not to be trusted until it ends.
+function M.rebasing()
+  local a = api()
+  return a ~= nil and type(a.rebasing) == 'function' and a.rebasing() == true
 end
 
 function M.notify(text, seconds)

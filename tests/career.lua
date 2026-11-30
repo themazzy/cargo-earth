@@ -689,6 +689,10 @@ test('streamed workplaces stay out of areas covered by the depot pack', function
   core.onHelperArea({key = '426_233', restaurants = {}, grocers = {}, tiles = {}, depots = {
     {id = 'overture:bg-yard', n = 'Sofia Yard', t = 'yard', g = {42.65, 23.35}}}})
   assert(s.idx.byId['overture:bg-yard'])
+  -- a BeamNG.Earth fallback cell (helper off) keeps to the same rule
+  core.onHelperArea({key = 'earth:2502_702', areaFormat = 'earth', release = 'earth-places:1', restaurants = {},
+    grocers = {}, tiles = {}, depots = {{id = 'earth:cz-yard', n = 'Earth Yard', t = 'yard', g = {50.05, 14.05}}}})
+  assert(not s.idx.byId['earth:cz-yard'], 'an Earth fallback cell near the pack adds no workplaces')
 end)
 
 test('streamed workplaces create local contracts without a country pack', function()
@@ -768,6 +772,89 @@ test('replacing a streamed release updates addresses and eviction respects tile 
   food.addArea(fidx, {key = 'b', release = 'new', restaurants = {}, grocers = {}, tiles = {tile = {{3}}}})
   food.dropArea(fidx, 'a')
   assert(fidx.extraTiles.tile[1][1] == 3)
+end)
+
+test('Unstuck puts back a knock only within 30 s of this session, never one from an older clock', function()
+  local core, s = fresh()
+  local job = {cargoCondition = 50, shockUndo = {before = 90, at = 1000}}
+  s.orders, s.clock = {{phase = 'toDelivery', job = job}}, 5
+  assert(core.undoShocks() == 0 and job.cargoCondition == 50 and not job.shockUndo, 'a stamp from the last session')
+  job.shockUndo = {before = 90, at = 0}
+  s.clock = 20
+  assert(core.undoShocks() == 1 and job.cargoCondition == 90, 'a fresh knock is put back')
+end)
+
+test('freight follows the road only for a GPS route to its own stop, scaled from where the player is', function()
+  local core, s = fresh()
+  local job = {haul = {tier = 'semi'}, km = 26, straightKm = 20, pickupKm = 2, pay = 1000, minutes = 60,
+    from = {g = {50, 14}, n = 'A'}, to = {g = {50.18, 14}, n = 'B'}}
+  s.job, s.phase, s.orders = job, 'toDelivery', {{job = job, phase = 'toDelivery'}}
+  s.dist = 20000
+  core.roadFixTick(job, 60000, {lat = 49, lon = 14, stops = 1})
+  assert(job.pay == 1000 and not job.roadFix, 'a GPS going somewhere else changes nothing')
+  core.roadFixTick(job, 60000, {lat = 50.18, lon = 14, stops = 3})
+  assert(job.pay == 1000 and not job.roadFix, 'a route with waypoints is not ours')
+  s.dist = 40000   -- the player drove 20 km away before the GPS knew the road
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
+  assert(job.pay == 1000 and job.roadFix and job.roadFix.delivery, 'the road is the straight line x 1.3 from here: no change')
+  job.roadFix, s.dist = nil, 20000
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1, off = 400})
+  assert(not job.roadFix, 'off the planned route: it is planned again first')
+  core.onBeamNGEarthTeleported({})
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
+  assert(not job.roadFix, 'right after a teleport the route is still the old one')
+  s.clock = s.clock + core.ROADFIX_HOLD_S + 1
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
+  assert(job.km == 52 and job.pay == 1800, 'double the planned road: double the km, pay capped at twice')
+end)
+
+test('teleporting during a job lets a trailer left behind be restored where you are', function()
+  local core, s = fresh()
+  s.job = {trailerAt = {49, 13}}
+  core.onBeamNGEarthTeleported({})
+  assert(s.job.trailerAt == nil)
+end)
+
+test('a helper area takes over the BeamNG.Earth rows it has, and leaves the rest with their cell', function()
+  local core, s = fresh()
+  s.idx, s.fidx = nil, nil
+  core.onHelperArea({key = 'earth:2133_1167', areaFormat = 'earth', release = 'earth-places:1', grocers = {}, tiles = {},
+    restaurants = {{'earth:r', 42.67, 23.35, 42.67, 23.35, 'Pizza Sofia', 'pizza', ''},
+      {'earth:out', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', ''}},
+    autos = {{'earth:t', 42.67, 23.35, 'Grand Hotel', 't', ''}, {'earth:t2', 42.701, 23.35, 'Edge Hotel', 't', ''}},
+    depots = {{id = 'earth:y', n = 'Sofia Yard', t = 'yard', g = {42.67, 23.35}}}})
+  assert(#s.fidx.restaurants == 2 and s.idx.byId['earth:y'])
+  core.onHelperArea({key = '426_233', release = 'r', grocers = {}, tiles = {},
+    restaurants = {{'o1', 42.67, 23.35, 42.67, 23.35, 'Pizza Sofia', 'pizza', 'Sofia'}},
+    autos = {{'o2', 42.67, 23.35, 'Grand Hotel', 't', 'Sofia'}},
+    depots = {{id = 'overture:y', n = 'Sofia Yard', t = 'yard', g = {42.67, 23.35}}}})
+  local ids = {}
+  for _, x in ipairs(s.fidx.restaurants) do ids[x.id] = true end
+  assert(ids.o1 and not ids['earth:r'] and ids['earth:out'], 'the helper row in, the Earth row out; the edge one stays')
+  assert(not s.idx.byId['earth:y'] and s.idx.byId['overture:y'], 'the Earth workplace inside went')
+  assert(s.autoIdx.ids.o2 and not s.autoIdx.ids['earth:t'] and s.autoIdx.ids['earth:t2'], 'car places: same rule')
+  -- the edge place's own helper area: handed over too, and dropping the Earth cell later loses nothing
+  core.onHelperArea({key = '427_233', release = 'r', grocers = {}, tiles = {},
+    restaurants = {{'o3', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', 'Sofia'}}})
+  food.dropArea(s.fidx, 'earth:2133_1167')
+  ids = {}
+  for _, x in ipairs(s.fidx.restaurants) do ids[x.id] = true end
+  assert(ids.o1 and ids.o3 and not ids['earth:out'], 'both helper rows stay after the cell is dropped')
+end)
+
+test('BeamNG.Earth fallback addresses never replace a helper tile and merge across cells', function()
+  local fidx = food.index({restaurants = {}, cats = {}, tile = 0.01}, function() return nil end)
+  food.addArea(fidx, {key = 'h', release = 'r', restaurants = {}, grocers = {}, tiles = {tile = {{1}, {2}, {3}}}})
+  food.addArea(fidx, {key = 'earth:1_1', release = 'earth-places', areaFormat = 'earth', restaurants = {}, grocers = {},
+    tiles = {tile = {{9}}, other = {{'a', 1, 1, 1, 1}}}})
+  food.addArea(fidx, {key = 'earth:1_2', release = 'earth-places', areaFormat = 'earth', restaurants = {}, grocers = {},
+    tiles = {other = {{'b', 2, 2, 2, 2}, {'a', 1, 1, 1, 1}}}})
+  assert(#fidx.extraTiles.tile == 3, 'the helper tile keeps its full list')
+  assert(#food.partialTile(fidx, 'other') == 2, 'two cells merge, the shared place once')
+  food.dropArea(fidx, 'earth:1_1')
+  assert(#food.partialTile(fidx, 'other') == 2 and #fidx.extraTiles.tile == 3)
+  food.dropArea(fidx, 'earth:1_2')
+  assert(food.partialTile(fidx, 'other') == nil)
 end)
 
 test('sparse contract search retains both viable recipients and existing range limits', function()
@@ -1818,6 +1905,13 @@ test('the kind of vehicle comes from its body: car, SUV or pickup, van, box truc
   assert(haul.carrier({model = 'md_series'}) == 'rigid')
   assert(haul.carrier({model = 'us_semi', slotPartMap = {a = 'us_semi_fifthwheel_top'}}) == 'semi')
   assert(haul.carrier({model = 'unicycle'}) == nil and haul.carrier(nil) == nil)
+  -- a modded tractor whose fifth wheel part has its own name: told by the coupler node the game hitches trailers to
+  local modNodes = { [0] = { cid = 0 }, [1] = { cid = 1, couplerTag = 'fifthwheel' } }
+  assert(haul.carrier({model = 'segra', bodyStyle = 'Semi Truck', slotPartMap = {a = 'segra_5thwheel'},
+    data = {vdata = {nodes = modNodes}}}) == 'semi')
+  assert(haul.carrier({model = 'segra', bodyStyle = 'Semi Truck', slotPartMap = {a = 'segra_crane'},
+    data = {vdata = {nodes = {[0] = {cid = 0, couplerTag = 'tow_hitch'}}}}}) == 'rigid', 'no fifth wheel: a rigid')
+  assert(haul.carrier({model = 'us_semi', data = {vdata = {nodes = {[2] = {cid = 2, couplerTag = 'fifthwheel_v2'}}}}}) == 'semi')
   assert(haul.allowed({}, 'car') and haul.allowed({}, 'suv') and not haul.allowed({}, 'rigid'))
   -- small vehicles carry boxed goods only
   local rows = {{id = 1, cargoTypes = {'parcel', 'fluid'}, capacity = 100}}
@@ -2262,6 +2356,12 @@ test('a speed camera fines the driver and costs a star on the order on board', f
   core.uiStore.write = function(t) written = t end
   assert(core.settingsDo('dark', true).dark == true and written.dark == true and core.phoneState().dark == true)
   assert(core.settingsDo('dark', false).dark == false and written.dark == false)
+  -- text size: small, normal or large, kept beside dark mode; anything else is normal
+  assert(core.phoneState().text == 'normal' and core.settingsState().text == 'normal')
+  assert(core.settingsDo('text', 'large').text == 'large' and written.text == 'large' and core.phoneState().text == 'large')
+  assert(core.settingsDo('text', 'huge').text == 'normal' and written.text == 'normal', 'an unknown size is normal')
+  assert(core.settingsDo('text', 'small').text == 'small' and written.dark == false, 'dark mode kept')
+  core.settingsDo('text', 'normal')
   assert(core.setQuiet(true) == true and written.quiet == true and core.phoneState().quiet == true, 'the speeding chime off')
   assert(core.setQuiet(false) == false and written.quiet == false and core.phoneState().quiet == nil)
   -- the map's own switches: kept in the same file, only known names, only true / false
@@ -3134,7 +3234,7 @@ test('tow rules: who can tow, offers to a workshop, cars on board, damage costs 
   assert(tow.fits('light', 'small') and tow.fits('light', 'light') and not tow.fits('light', 'heavy') and not tow.fits('heavy', 'small'))
   assert(tow.weak('small', { power = 55, weight = 900 }) == false and tow.weak('light', { power = 55, weight = 900 }), 'the small trailer is light')
   assert(tow.onBoard({ 1, 5.9, 7, nil }) == 2)
-  assert(tow.condition(0) == 100 and tow.condition(600) == 90 and tow.condition(1e9) == 100 - tow.MAX_LOSS)
+  assert(tow.condition(0) == 100 and tow.condition(2000) == 90 and tow.condition(1e9) == 75 and tow.condition(1e9) == 100 - tow.MAX_LOSS)
 end)
 
 test('a tow job: the car goes on the trailer, slides off, is loaded again and towed to a workshop', function()
@@ -3265,10 +3365,10 @@ test('a tow job: the car goes on the trailer, slides off, is loaded again and to
     assert(spawned == 0 and c.money == 1000 - core.TOW_RELOAD_FEE and job.tow.onBoard == 1)
     assert(job.tow.damage0 == 500 and damage == 800)
     advance(core, 8)
-    damage = damage + 600           -- 10 % worse on the way, 5 % before the reload
+    damage = damage + 600           -- 900 new damage in all: 4 % (200 per 1 %)
     advance(core, 30)
     assert(not s.job, 'delivered')
-    assert(s.phone.lastDone.cargoCondition == 85 and s.phone.lastDone.pay <= math.floor(job.pay * 0.85 + 0.5))
+    assert(s.phone.lastDone.cargoCondition == 96 and s.phone.lastDone.pay <= math.floor(job.pay * 0.96 + 0.5))
     assert(c.history[1].kind == 'tow')
     -- a cancelled tow job takes its trailer and car(s) along
     pose.lat, pose.lon = here[1], here[2]

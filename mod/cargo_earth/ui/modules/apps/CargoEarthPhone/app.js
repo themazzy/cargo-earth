@@ -54,21 +54,28 @@ var cargoEarthBadge = (function () {
 // How the phone looked last (folded, dark), kept by the page and its storage. The game rebuilds the UI apps when the
 // camera changes (cockpit and back): a rebuilt phone draws its first frame from this, not open and light until the
 // game answers. With nothing kept yet (the very first start) the phone stays invisible until the game's first answer.
+// Settings › Text size: the phone's and the Menu's content is zoomed; their boxes keep their size
+var TEXT_ZOOM = {small: 0.9, normal: 1, large: 1.15}
 var cargoEarthLook = (function () {
-  var look = {known: false, min: false, dark: false}
+  var look = {known: false, min: false, dark: false, text: 'normal'}
   try {
     var kept = JSON.parse(localStorage.getItem('cargoEarth.look') || 'null')
-    if (kept && typeof kept === 'object') { look.known = true; look.min = !!kept.min; look.dark = !!kept.dark }
+    if (kept && typeof kept === 'object') {
+      look.known = true; look.min = !!kept.min; look.dark = !!kept.dark
+      look.text = TEXT_ZOOM[kept.text] ? kept.text : 'normal'
+    }
   } catch (e) { /* private storage */ }
   return look
 })()
-function keepLook(min, dark) {
+function keepLook(min, dark, text) {
   var look = cargoEarthLook
   if (min !== undefined && min !== null) look.min = !!min
   if (dark !== undefined && dark !== null) look.dark = !!dark
-  if (look.known && look.saved === look.min + '/' + look.dark) return
-  look.known = true; look.saved = look.min + '/' + look.dark
-  try { localStorage.setItem('cargoEarth.look', JSON.stringify({min: look.min, dark: look.dark})) } catch (e) { /* private storage */ }
+  if (text && TEXT_ZOOM[text]) look.text = text
+  var key = look.min + '/' + look.dark + '/' + look.text
+  if (look.known && look.saved === key) return
+  look.known = true; look.saved = key
+  try { localStorage.setItem('cargoEarth.look', JSON.stringify({min: look.min, dark: look.dark, text: look.text})) } catch (e) { /* private storage */ }
 }
 function pagePlayer() {
   if (cargoEarthRadioPlayer || typeof Audio === 'undefined' || typeof bngApi === 'undefined') return cargoEarthRadioPlayer
@@ -967,6 +974,10 @@ angular.module('beamng.apps')
     'box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 0 0 2px #2b2926;font-family:"Segoe UI",Roboto,system-ui,sans-serif;' +
     'color:var(--ink);user-select:none;-webkit-user-select:none}' +
     '.cep *{box-sizing:border-box}' +
+    // text size: what is IN the phone's screen and the Menu's two columns is zoomed, never a box sized in %, so the
+    // screen and the window keep their size on every browser version (Codex: a zoomed 100 % box can grow)
+    '.cep.t-small>.cep-screen>*,.cem.t-small .cem-side,.cem.t-small .cem-main>*{zoom:.9}' +
+    '.cep.t-large>.cep-screen>*,.cem.t-large .cem-side,.cem.t-large .cem-main>*{zoom:1.15}' +
     '.cep-screen{position:relative;width:100%;height:100%;border-radius:26px;overflow:hidden;background:var(--paper);' +
     'display:flex;flex-direction:column}' +
     '.cep-bar{display:flex;justify-content:space-between;align-items:center;min-height:34px;padding:2px 12px 2px 18px;font-size:12px;font-weight:600;border-bottom:1px solid var(--line)}' +
@@ -1006,6 +1017,9 @@ angular.module('beamng.apps')
     '.cep-btn:hover{filter:brightness(1.12)}.cep-btn.go{background:var(--tomato)}.cep-btn.ok{background:var(--ok)}' +
     '.cep-btn.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}' +
     '.cep-row{display:flex;flex-wrap:wrap;gap:8px;min-width:0}.cep-row .cep-btn,.cep-row .cep-sm{flex:1;min-width:0}' +
+    // a word that does not fit beside the other button moves the button to its own line instead of breaking mid-word
+    // (a narrow phone: "Compan / y contract")
+    '.cep-row>.cep-btn,.cep-row>.cep-sm{min-width:min-content}' +
     '.cep-card{background:var(--card);border-radius:16px;padding:12px 14px;box-shadow:0 1px 0 var(--line),0 4px 14px rgba(29,27,25,.06)}' +
     '.cep-stop{display:grid;grid-template-columns:14px 1fr;gap:2px 10px;align-items:start}' +
     '.cep-coachtrip{margin-top:8px;padding:8px;border-radius:10px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;gap:4px}' +
@@ -1049,10 +1063,10 @@ angular.module('beamng.apps')
     'box-shadow:0 6px 18px rgba(0,0,0,.4)}.cep-pill b{color:#e8452c}' +
     '.cep-tabs{display:flex;flex-shrink:0;gap:2px;border-top:1px solid var(--line);background:var(--card);padding:3px}' +
     '.cep-settings-link{border:0;background:transparent;padding:4px 6px;color:var(--muted);font:inherit;font-size:15px;line-height:1;cursor:pointer}' +
-    '.cep-subtabs{display:flex;flex-shrink:0;gap:4px;margin:10px 14px 0;padding:4px;background:var(--line);border-radius:12px}' +
-    '.cep-subtabs button{flex:1;min-width:0;border:0;border-radius:9px;padding:8px 4px;font:inherit;font-size:12px;font-weight:700;background:transparent;color:var(--muted);cursor:pointer}' +
+    '.cep-subtabs{container-type:inline-size;display:flex;flex-shrink:0;gap:4px;margin:10px 14px 0;padding:4px;background:var(--line);border-radius:12px}' +
+    '.cep-subtabs button{flex:1;min-width:0;border:0;border-radius:9px;padding:8px 2px;font:inherit;font-size:12px;font-size:clamp(10px,5cqi,12px);font-weight:700;background:transparent;color:var(--muted);cursor:pointer}' +
     '.cep-modes{display:block;position:relative;flex:0 0 auto;min-width:0;margin:0}.cep-modes>span{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px}' +
-    '.cep-modes>small{display:block;margin-top:4px;font-size:11px;color:var(--muted)}.cep-work-modes{margin:0}.cep-work-modes button{min-height:36px;font-size:13px}' +
+    '.cep-modes>small{display:block;margin-top:4px;font-size:11px;color:var(--muted)}.cep-work-modes{margin:0}.cep-work-modes button{min-height:36px;font-size:13px;font-size:clamp(10px,5.2cqi,13px)}' +
     '.cep-work-modes button:disabled{cursor:default;opacity:.45}' +
     '.cep-mode-select{display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:42px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;' +
       'background:var(--card);color:var(--ink);font:inherit;font-size:14px;font-weight:700;text-align:left;cursor:pointer}.cep-mode-select:disabled{cursor:default;opacity:.65}' +
@@ -1066,7 +1080,7 @@ angular.module('beamng.apps')
     '.cep-live>span{flex:1;min-width:0}.cep-live strong,.cep-live small{display:block}.cep-live strong{font-size:12px}.cep-live small{font-size:11px;color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}' +
     '.cep-live-left{flex:0 0 auto;font-style:normal;text-align:right}.cep-live .cep-live-left strong{font-size:13px;color:var(--tomato)}.cep-live .cep-live-left small{font-size:10px}' +
     '.cep-live>b{font-size:17px;color:var(--tomato)}.cep-dot-live{width:7px;height:7px;border-radius:50%;background:var(--tomato);flex:0 0 7px}' +
-    '.cep-body button{white-space:normal;overflow-wrap:anywhere}.cep-card .cep-btn{margin-top:8px}.cep-card .cep-sm{margin-top:6px}' +
+    '.cep-body button{white-space:normal}.cep button,.cem button{overflow-wrap:break-word;word-break:normal}.cep-card .cep-btn{margin-top:8px}.cep-card .cep-sm{margin-top:6px}' +
     '.cep-scroll>*{flex-shrink:0}.cep-empty{padding:16px 12px;text-align:center;border:1px dashed var(--line);border-radius:14px}' +
     '.cep-money-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.cep-money-grid strong{display:block;font-size:17px}.cep-money-grid span{font-size:11px;color:var(--muted)}' +
     '.cep-credit{color:var(--ok)}.cep-debit{color:#a72f1e}.cep-tabs svg{flex:none;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}' +
@@ -1099,6 +1113,10 @@ angular.module('beamng.apps')
     '.cep-impact-note{font-size:12px;color:#a72f1e;background:#fff0ea;border-radius:11px;padding:8px 10px}' +
     '.cep-li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;background:var(--card);' +
     'border-radius:12px;box-shadow:0 1px 0 var(--line);cursor:pointer}' +
+    '.cep-stack{display:flex;flex-direction:column;gap:8px;min-width:0}.cep-stack>.cep-label{margin:6px 0 -2px}' +
+    '.cep-card .cep-li .cep-sm,.cep-card .cep-row .cep-sm{margin-top:0}' +
+    '.cep-dashpos .cep-li{background:transparent;box-shadow:none;border-radius:0;padding:6px 0;border-top:1px solid var(--line)}' +
+    '.cep-dashpos>.cep-sm{margin:8px 0}.cep-dashpos>.cep-row{margin-top:8px}.cep-dashpos .cep-step2>.cep-sm{min-width:72px}' +
     '.cep-li .cep-name{font-size:13px}.cep-li small{display:block;font-size:11px;color:var(--muted);font-weight:500;' +
     'line-height:1.3}' +
     '.cep-sm{border:0;border-radius:10px;padding:7px 10px;min-height:32px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;' +
@@ -1217,15 +1235,8 @@ angular.module('beamng.apps')
     '.cep-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted)}' +
     '.cep-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}'
 
-  var DASH_CSS = '.cep-nudge{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px}.cep-nudge .cep-sm{padding:7px 4px}' +
-    // the marks for the buttons beside the dash phone (cargoEarth/dash.lua: 4.5 cm buttons, 1.2 cm apart, from the
-    // top of the 19.3 cm screen = the 290 x 560 page): in the case's rim, a little over the screen's edge. Fixed, so
-    // they sit on the phone page (phone.html's scaled .device) whatever height the app's content has.
-    '.cep-side{position:fixed;z-index:5;width:20px;height:30px;margin-top:-15px;display:flex;align-items:center;justify-content:center;' +
-    'background:var(--tomato);color:#fff;font-size:13px;font-weight:700;line-height:1;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.35)}' +
-    '.cep-side.l1,.cep-side.l2,.cep-side.l3{left:0;border-radius:0 9px 9px 0}' +
-    '.cep-side.r1,.cep-side.r2,.cep-side.r3{left:270px;border-radius:9px 0 0 9px}' +
-    '.cep-side.l1,.cep-side.r1{top:65px}.cep-side.l2,.cep-side.r2{top:231px}.cep-side.l3,.cep-side.r3{top:396px}'
+  var DASH_CSS = '.cep-nudge{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px}.cep-nudge .cep-sm{padding:7px 4px}'
+
 
   // The menu window: centred over the game, a list of sections on the left and the section on the right.
   var MENU_CSS =
@@ -1554,7 +1565,7 @@ angular.module('beamng.apps')
         '<div class="cem-pad-foot"><button ng-click="sdo(\'dash\', \'reset\')">Start over</button>' +
           '<button class="ok" ng-click="closeMovePad()">Done</button></div>' +
         '<div class="cem-pad-error" ng-if="st.dash.error">{{ st.dash.error }}</div></div>' +
-      '<div class="cem" ng-class="{dark: dark}" ng-show="panel" role="dialog" aria-label="Cargo Earth menu">' +
+      '<div class="cem" ng-class="[{dark: dark}, \'t-\' + (textSize || \'normal\')]" ng-show="panel" role="dialog" aria-label="Cargo Earth menu">' +
       '<div class="cem-panel" ng-if="panel">' +
       '<nav class="cem-side" aria-label="Menu sections">' +
         '<div class="cem-brand">Cargo<b>Earth</b></div>' +
@@ -2088,8 +2099,8 @@ angular.module('beamng.apps')
           '<button class="cep-btn go" ng-click="setTab(\'garage\')">Review parts</button></div>' +
         "<button class=\"cep-sm ghost\" ng-if=\"jobsSettingsOpen\" ng-click=\"closeJobsSettings()\">Back to Settings</button>" +
         "<div class=\"cep-scroll\" ng-if=\"!st.reviewingParts\">" +
-        "<div ng-if=\"jobsSettingsOpen\" aria-label=\"Jobs settings\">" +
-        "<div class=\"cep-sub\" ng-if=\"st.paused\">Load a career to edit its job settings.</div><div ng-if=\"!st.paused\">" +
+        "<div class=\"cep-stack\" ng-if=\"jobsSettingsOpen\" aria-label=\"Jobs settings\">" +
+        "<div class=\"cep-sub\" ng-if=\"st.paused\">Load a career to edit its job settings.</div><div class=\"cep-stack\" ng-if=\"!st.paused\">" +
         "<div class=\"cep-modes\" ng-keydown=\"$event.keyCode === 27 && (modePicker.jobs = false)\"><span>Job type to configure</span>" +
         "<button class=\"cep-mode-select cep-job-select\" aria-label=\"Job type to configure\" aria-haspopup=\"menu\" aria-expanded=\"{{ modePicker.jobs }}\" ng-click=\"modePicker.jobs = !modePicker.jobs\">{{ jobTypeName() }}<b aria-hidden=\"true\">▾</b></button>" +
         "<div class=\"cep-mode-menu\" role=\"menu\" aria-label=\"Job settings categories\" ng-if=\"modePicker.jobs\">" +
@@ -2105,18 +2116,27 @@ angular.module('beamng.apps')
         "<div class=\"cep-li\" ng-if=\"st.jobType === 'courier'\" ng-click=\"sdo('autoReach', !st.autoReach)\"><div><div class=\"cep-name\">Look further in the countryside</div><small>Automatically widen the search where restaurants are few</small></div><b>{{ st.autoReach ? \"On\" : \"Off\" }}</b></div>" +
         "<div class=\"cep-sub\" role=\"status\" ng-if=\"st.rangeError\">{{ st.rangeError }}</div><div class=\"cep-sub\" role=\"status\" ng-if=\"st.rangeSaved\">Distances saved for this job type.</div>" +
         "</div></div>" +
-        "<div ng-if=\"!jobsSettingsOpen\"><button class=\"cep-btn ghost\" ng-click=\"openJobsSettings()\">Jobs settings</button>" +
-        "<div class=\"cep-sub\" ng-if=\"st.paused\">Load a career to edit job settings, cameras and career progress.</div><div ng-if=\"!st.paused\">" +
+        "<div class=\"cep-stack\" ng-if=\"!jobsSettingsOpen\"><button class=\"cep-btn ghost\" ng-click=\"openJobsSettings()\">Jobs settings</button>" +
+        "<div class=\"cep-sub\" ng-if=\"st.paused\">Load a career to edit job settings, cameras and career progress.</div><div class=\"cep-stack\" ng-if=\"!st.paused\">" +
         '<div class="cep-li" ng-if="st.cameras" ng-click="!st.cameras.paused && sdo(\'cameras\', !st.cameras.on)">' +
           '<div><div class="cep-name">Speed cameras</div><small>{{ st.cameras.paused ? "Temporarily paused: no downloads, fines or lost stars" : (!st.cameras.on ? "Off: no fines, no stars lost" : ' +
             '(st.cameras.helper === "off" ? "Needs the Cargo Earth helper running" : ' +
             '(st.cameras.helper === "loading" ? "Loading cameras around you…" : ' +
             '(st.cameras.helper === "failed" ? "Could not load cameras; trying again" : st.cameras.known + " real cameras around you (OpenStreetMap)")))) }}</small></div>' +
-          '<b>{{ st.cameras.paused ? "Paused" : (st.cameras.on ? "On" : "Off") }}</b></div></div>' +
+          '<b>{{ st.cameras.paused ? "Paused" : (st.cameras.on ? "On" : "Off") }}</b></div>' +
+        '<div class="cep-li" ng-if="st.signs" ng-click="sdo(\'signs\', !st.signs.on)">' +
+          '<div><div class="cep-name">Business signs</div><small>{{ !st.signs.on ? "Off: no name signs on buildings" : ' +
+            '(!st.signs.earth ? "Needs BeamNG.Earth" : (st.signs.shown ? st.signs.shown + " signs on the businesses near you" : ' +
+            '"Names on the restaurants, shops, workplaces and stations near you")) }}</small></div>' +
+          '<b>{{ st.signs.on ? "On" : "Off" }}</b></div></div>' +
         '<div class="cep-label">Look</div>' +
         '<div class="cep-li" ng-click="sdo(\'dark\', !st.dark)">' +
           '<div><div class="cep-name">Dark mode</div><small>Dark phone and Menu, easier on the eyes at night and with HDR</small></div>' +
           '<b>{{ st.dark ? "On" : "Off" }}</b></div>' +
+        '<div class="cep-li" style="cursor:default;flex-wrap:wrap"><div><div class="cep-name">Text size</div><small>Phone, dash phone and Menu</small></div>' +
+          '<div class="cep-row" role="radiogroup" aria-label="Text size">' +
+          '<button class="cep-sm" ng-repeat="t in [\'small\', \'normal\', \'large\']" role="radio" aria-checked="{{ (st.text || \'normal\') === t }}" ' +
+            'ng-class="{ghost: (st.text || \'normal\') !== t}" ng-click="sdo(\'text\', t)">{{ {small: "Small", normal: "Normal", large: "Large"}[t] }}</button></div></div>' +
         '<div class="cep-label" ng-if="st.dash">VR</div>' +
         '<div class="cep-li" ng-if="st.dash" ng-click="sdo(\'dash\', st.dash.on ? \'off\' : \'on\')">' +
           '<div><div class="cep-name">Phone on the dashboard</div><small>{{ !st.dash.on ? "Puts this phone on the dash of any car. In VR, point a controller at it and pull the trigger." : ' +
@@ -2128,7 +2148,7 @@ angular.module('beamng.apps')
           '<button class="cep-sm" ng-class="{ghost: st.dash.where === \'wheel\'}" ng-click="sdo(\'dash\', \'middle\')">Center console</button></div></div>' +
         '<div class="cep-sub" ng-if="st.dash.error">{{ st.dash.error }}</div>' +
         '<div class="cep-sub" ng-if="st.dash">Keys are optional: Options › Controls › Gameplay lists the “Cargo Earth” actions (online, accept, decline, route, radio, Menu and the six phone buttons). None is set at first.</div>' +
-        '<div class="cep-card" ng-if="st.dash.on && st.dash.car && st.dash.placed">' +
+        '<div class="cep-card cep-dashpos" ng-if="st.dash.on && st.dash.car && st.dash.placed">' +
           '<div class="cep-sub">Position in this {{ st.dash.model }}. Each press is 1 cm; the car reloads when you stop.</div>' +
           '<button class="cep-sm" ng-if="!dash" ng-click="openMovePad()">Move it with a small pad</button>' +
           '<div class="cep-li" style="cursor:default"><div class="cep-name">Up / down</div><div class="cep-step2">' +
@@ -2142,8 +2162,9 @@ angular.module('beamng.apps')
             '<button class="cep-sm ghost" ng-click="sdo(\'dash\', \'x-\')">Right</button></div></div>' +
           '<div class="cep-row" style="margin-top:6px"><button class="cep-sm ghost" ng-if="st.dash.nudged" ng-click="sdo(\'dash\', \'reset\')">Back to where it started</button>' +
           '<button class="cep-sm ghost" ng-click="sdo(\'dash\', \'measure\')">Measure this car again</button></div></div>' +
-        '<button class="cep-sm ghost" ng-if="st.canPause" ng-disabled="st.savingDamage" ng-click="sdo(\'pause\')">{{ st.savingDamage ? "Saving vehicle damage..." : "Save and switch career" }}</button>' +
-        '<button class="cep-sm ghost" ng-if="st.canRestart && !restart.open" ng-click="restartOpen()">Delete this career</button>' +
+        '<div class="cep-row" ng-if="st.canPause || (st.canRestart && !restart.open)">' +
+        '<button class="cep-sm ghost" ng-if="st.canPause" ng-disabled="st.savingDamage" ng-click="sdo(\'pause\')">{{ st.savingDamage ? "Saving vehicle damage…" : "Save and switch career" }}</button>' +
+        '<button class="cep-sm ghost" ng-if="st.canRestart && !restart.open" ng-click="restartOpen()">Delete this career</button></div>' +
         '<div class="cep-card" ng-if="st.canRestart && restart.open">' +
           '<div class="cep-name">Delete this career</div>' +
           '<div class="cep-sub">This deletes your whole career: money, cars, home, firm, reputation and progress. ' +
@@ -2176,9 +2197,7 @@ angular.module('beamng.apps')
       '<div class="cep-pill" ng-if="ready && min && !menuOnly" ng-click="fold(false)"><span>Cargo<b>Earth</b><span ng-if="radio.status === \'playing\'" style="font-weight:500"> ♪ {{ radio.station.name | limitTo: 18 }}</span></span>' +
         '<span><span class="cep-limit" ng-if="s.limit" ng-class="{over: s.limit.over}">{{ s.limit.sign }}</span>' +
         '{{ s.online ? "● online" : "" }} {{ fmt.money(s.money) }} ▴</span></div>' +
-      '<div class="cep" ng-class="{dark: dark}" ng-if="ready && !min && !menuOnly">' +
-      // on the dash: what each button beside the phone does now, at its height on the phone's edge
-      '<span class="cep-side" ng-if="dash" ng-repeat="b in sides track by b.slot" ng-class="b.slot" title="{{ b.label }}" aria-hidden="true">{{ b.icon }}</span>' +
+      '<div class="cep" ng-class="[{dark: dark}, \'t-\' + (textSize || \'normal\')]" ng-if="ready && !min && !menuOnly">' +
       '<div class="cep-screen">' +
       // one slim status row for everything around the content: clock and the job's settings on the left,
       // the speed limit, the balance and online on the right (the tabs at the bottom say whether this is Work or Radio)
@@ -2419,7 +2438,7 @@ angular.module('beamng.apps')
           '<div class="cep-sub" ng-if="s.incoming.tow && s.incoming.tow.wreck"><b>{{ s.incoming.tow.wreck }}</b></div>' +
           '<div class="cep-sub cep-warn" ng-if="s.incoming.tow && s.incoming.tow.weak">Your car may struggle: little power for this load.</div>' +
           '<div class="cep-sub" ng-if="s.incoming.tow">{{ s.incoming.tow.cars > 1 ? s.incoming.tow.cars + " cars go" : "The car goes" }} ' +
-            'on {{ s.incoming.tow.borrow ? "a borrowed" : "your" }} {{ s.incoming.tow.trailer.toLowerCase() }}, not strapped down. Drive gently: damage costs pay.</div>' +
+            'on {{ s.incoming.tow.borrow ? "a borrowed" : "your" }} {{ s.incoming.tow.trailer.toLowerCase() }}, loose, or strapped down (experimental) if you choose it when loading. Damage costs pay.</div>' +
           '<div class="cep-sub" ng-if="s.incoming.tow && s.incoming.tow.borrow">You first pick the trailer up at the workshop. ' +
             'With your own (your firm buys one at its headquarters, then Take it out there) you skip that.</div>' +
           '<div class="cep-row cep-load" ng-if="s.incoming.load" aria-label="How much to load">' +
@@ -2549,13 +2568,14 @@ angular.module('beamng.apps')
         '<div ng-if="!s.bus.line" class="cep-actionbar">' +
         '<button class="cep-btn go" ng-if="s.active.towHitch" ng-click="act(\'towHitch\')">Hitch trailer again</button>' +
         '<button class="cep-btn go" ng-if="s.active.towWaiting" ng-click="act(\'towLoad\')">Load {{ s.active.tow.cars > 1 ? "cars" : "car" }} on trailer</button>' +
+        '<button class="cep-btn" ng-if="s.active.towWaiting" title="Holds the car on the deck; the straps break in a crash." ng-click="act(\'towLoad\', \'strap\')">Load and strap down (experimental)</button>' +
         '<button class="cep-btn go" ng-if="s.active.canRestoreTrailer && !s.active.towWaiting && !s.active.towHitch" ng-click="act(\'restoreTrailer\')">' +
           '{{ s.active.tow ? (s.active.reloadFee ? "Reload cars: " + fmt.money(s.active.reloadFee) : "Restore tow load (free)") : "Restore assigned trailer" }}</button>' +
         '<button class="cep-btn go" ng-if="s.active.canHandover" title="No gate you can reach? The site staff come out to you." ' +
           'ng-click="act(\'handover\')">{{ s.active.handoverPickup ? "Load here" : "Hand over here" }}: {{ fmt.money(s.active.handoverPay) }}</button>' +
         '<button class="cep-sm ghost" ng-if="!s.company" ng-click="act(s.online ? \'offline\' : \'online\')">' +
           '{{ s.online ? "Go offline" : "Go online" }}</button>' +
-        '<div class="cep-row"><button class="cep-btn ghost" ng-click="confirmCancel()">{{ s.company ? "Company contract" : ((cancelAsk || s.active.cancelAsk) ? "Cancel −" + fmt.money(s.active.cancelFee) + "?" : "Cancel order") }}</button>' +
+        '<div class="cep-row"><button class="cep-btn ghost" ng-click="confirmCancel()">{{ s.company ? "Company contract" : ((cancelAsk || s.active.cancelAsk) ? (s.active.cancelFee > 0 ? "Cancel −" + fmt.money(s.active.cancelFee) + "?" : "Cancel for free?") : "Cancel order") }}</button>' +
           '<button class="cep-btn" ng-click="act(\'gps\')">Navigate</button></div></div></div>' +
       '</div>' +
 
@@ -2863,11 +2883,12 @@ angular.module('beamng.apps')
           scope.s = shown = r || null
           if (r && r.currency) CUR = r.currency
           if (r && r.dark !== undefined) scope.dark = !!r.dark
+          if (r && TEXT_ZOOM[r.text]) scope.textSize = r.text
           // The game rebuilds the UI apps when the camera changes (cockpit and back) or the pause menu opens: the
           // phone comes back folded if it was folded (the game keeps it, like the tab).
           if (r && !foldKnown) { foldKnown = true; if (!scope.dash && !scope.menuOnly) scope.min = !!r.fold }
           scope.ready = true // any answer, even none (the game without the mod) shows the phone
-          if (r) keepLook(scope.dash || scope.menuOnly ? null : scope.min, r.dark)
+          if (r) keepLook(scope.dash || scope.menuOnly ? null : scope.min, r.dark, r.text)
           // the other phone chose Work or Radio (a choice made here a moment ago wins while the game hears of it)
           if (r && (r.tab === 'orders' || r.tab === 'radio' || r.tab === 'map') && r.tab !== scope.tab && !scope.menuOnly &&
             Date.now() - tabAt > 1500) showTab(r.tab, true)
@@ -2977,6 +2998,7 @@ angular.module('beamng.apps')
       // first frame as it looked last (cargoEarthLook); the dash phone never folds
       scope.min = !scope.dash && !scope.menuOnly && cargoEarthLook.min
       scope.dark = cargoEarthLook.dark
+      scope.textSize = cargoEarthLook.text
       scope.ready = cargoEarthLook.known || scope.dash || scope.menuOnly
       scope.career = null
       scope.places = null
@@ -3569,6 +3591,7 @@ angular.module('beamng.apps')
           if (epoch !== scope.settingsEpoch) return
           settingsResult(r)
           if (r && r.dark !== undefined) { scope.dark = !!r.dark; keepLook(null, r.dark) }
+          if (r && TEXT_ZOOM[r.text]) { scope.textSize = r.text; keepLook(null, null, r.text) }
         })
       }
       // The radio. One radio for both phones, kept by the game (cargoEarth_core.radioDo): what plays, the volume, the
@@ -3930,7 +3953,8 @@ angular.module('beamng.apps')
         if (!cv || !cv.getContext) return
         var w = cv.clientWidth, h = cv.clientHeight
         if (!w || !h) return
-        var ratio = (typeof window !== 'undefined' && window.devicePixelRatio) || 1
+        // a zoomed screen (Settings › Text size) has more device pixels per CSS pixel: draw at that, so it stays sharp
+        var ratio = ((typeof window !== 'undefined' && window.devicePixelRatio) || 1) * (TEXT_ZOOM[scope.textSize] || 1)
         if (cv.width !== Math.round(w * ratio) || cv.height !== Math.round(h * ratio)) { cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio) }
         var ctx = cv.getContext('2d')
         var col = MAP_COLORS[scope.dark ? 'dark' : 'light']
@@ -4219,10 +4243,11 @@ angular.module('beamng.apps')
 
       // The six buttons beside the dash phone (cargoEarth/dash.lua M.BUTTONS: l1-l3 on the left, r1-r3 on the right,
       // top first) do what fits the screen shown: Accept and Decline when an order rings, Play and the next station on
-      // Radio, zoom and routes on Map. The dash phone marks each at the screen's edge, and tells the game, which shows
-      // the meaning when you point at a button. The same six can be bound to keys or controller buttons in Options >
+      // Radio, zoom and routes on Map. The dash phone tells the game, which writes each button's meaning beside it in
+      // the cabin (cargoEarth/dashlive.lua). The same six can be bound to keys or controller buttons in Options >
       // Controls (core.hotkey), for either phone; nothing needs them, every action is on the screen too.
-      var SIDE_SLOTS = ['l1', 'l2', 'l3', 'r1', 'r2', 'r3']
+      // Below the phone, b1-b4 switch tabs like the bar at the foot of the screen.
+      var SIDE_SLOTS = ['l1', 'l2', 'l3', 'r1', 'r2', 'r3', 'b1', 'b2', 'b3', 'b4']
       function sideScroller() {
         var d = typeof window !== 'undefined' && window.cargoEarthDash
         if (d && d.scroller) return d.scroller()
@@ -4243,65 +4268,66 @@ angular.module('beamng.apps')
       // what each button does on the screen shown now: { slot: { label, icon, run } }, a missing slot does nothing
       scope.sideButtons = function () {
         var s = scope.s || {}, m = {}
-        function put(slot, label, icon, run) { m[slot] = {slot: slot, label: label, icon: icon, run: run} }
+        function put(slot, label, run) { m[slot] = {slot: slot, label: label, run: run} }
         function scrolls() {
           if (!sideScroller()) return
-          put('r1', 'Scroll up', '▲', function () { sideScroll(-1) })
-          put('r2', 'Scroll down', '▼', function () { sideScroll(1) })
+          put('r1', 'Scroll up', function () { sideScroll(-1) })
+          put('r2', 'Scroll down', function () { sideScroll(1) })
         }
         if (!scope.ready || scope.min || scope.menuOnly) return m
+        put('b1', 'Work', function () { scope.setTab('orders') })
+        put('b2', 'Map', function () { scope.setTab('map') })
+        put('b3', 'Radio', function () { scope.setTab('radio') })
+        put('b4', scope.panel ? 'Close the menu' : 'Menu', function () { scope.togglePanel() })
         if (scope.panel) {
-          put('l1', 'Close the menu', '✕', function () { scope.closePanel() })
+          put('l1', 'Close the menu', function () { scope.closePanel() })
           scrolls()
           return m
         }
         if (scope.tab === 'map') {
           var lm = scope.lm || {}, go = lm.go
-          if (lm.zoom > 0) put('l1', 'Zoom in', '+', function () { scope.mapZoom(-1) })
-          if (lm.zoom < 2) put('l2', 'Zoom out', '−', function () { scope.mapZoom(1) })
-          put('l3', lm.overview ? 'Follow the car' : 'See the whole route', '⤢', function () { scope.mapWhole() })
-          if (go && go.home) put('r1', 'Route home', '⌂', function () { scope.mapGo('home') })
-          if (go) put('r2', 'Route to fuel', '⛽', function () { scope.mapGo('fuel') })
-          if (go) put('r3', 'Clear the route', '⊘', function () { scope.mapGo('clear') })
+          if (lm.zoom > 0) put('l1', 'Zoom in', function () { scope.mapZoom(-1) })
+          if (lm.zoom < 2) put('l2', 'Zoom out', function () { scope.mapZoom(1) })
+          put('l3', lm.overview ? 'Follow the car' : 'See the whole route', function () { scope.mapWhole() })
+          if (go && go.home) put('r1', 'Route home', function () { scope.mapGo('home') })
+          if (go) put('r2', 'Route to fuel', function () { scope.mapGo('fuel') })
+          if (go) put('r3', 'Clear the route', function () { scope.mapGo('clear') })
           return m
         }
         if (scope.tab === 'radio') {
           var r = scope.radio || {}
           if (r.station) {
             var on = r.status === 'playing' || r.status === 'loading'
-            put('l1', on ? 'Stop the radio' : 'Play the radio', on ? '■' : '▶', function () { scope.radioToggle() })
-            put('l2', 'Previous station', '⏮', function () { scope.radioSkip(-1) })
-            put('l3', 'Next station', '⏭', function () { scope.radioSkip(1) })
+            put('l1', on ? 'Stop the radio' : 'Play the radio', function () { scope.radioToggle() })
+            put('l2', 'Previous station', function () { scope.radioSkip(-1) })
+            put('l3', 'Next station', function () { scope.radioSkip(1) })
           }
           scrolls()
           return m
         }
-        if (s.screen === 'offline' && !s.parts) put('l1', 'Go online', '●', function () { scope.act('online') })
-        else if (s.screen === 'waiting') put('l1', 'Go offline', '○', function () { scope.act('offline') })
+        if (s.screen === 'offline' && !s.parts) put('l1', 'Go online', function () { scope.act('online') })
+        else if (s.screen === 'waiting') put('l1', 'Go offline', function () { scope.act('offline') })
         else if (s.screen === 'incoming') {
-          put('l1', 'Accept the order', '✓', function () { scope.act('accept') })
-          put('l2', 'Decline the order', '✕', function () { scope.act('decline') })
-        } else if (s.screen === 'active') put('l1', 'Route to the next stop', '➤', function () { scope.act('gps') })
-        else if (s.screen === 'done' || s.screen === 'failed') put('l1', 'Done', '✓', function () { scope.act('dismiss') })
-        else if (s.screen === 'company') put('l1', 'Open the contract', '▶', function () { scope.openCompany() })
+          put('l1', 'Accept the order', function () { scope.act('accept') })
+          put('l2', 'Decline the order', function () { scope.act('decline') })
+        } else if (s.screen === 'active') put('l1', 'Route to the next stop', function () { scope.act('gps') })
+        else if (s.screen === 'done' || s.screen === 'failed') put('l1', 'Done', function () { scope.act('dismiss') })
+        else if (s.screen === 'company') put('l1', 'Open the contract', function () { scope.openCompany() })
         scrolls()
         return m
       }
-      scope.sides = []
+      // the dash phone tells the game what its buttons do now (written beside each button in the cabin); said again
+      // now and then in case the game reloaded the mod
       var sidesSaid = null, sidesSaidAt = -Infinity
       function refreshSides() {
-        var m = scope.sideButtons(), list = [], labels = {}
-        SIDE_SLOTS.forEach(function (slot) {
-          if (m[slot]) { list.push({slot: slot, label: m[slot].label, icon: m[slot].icon}); labels[slot] = m[slot].label }
-        })
-        var key = JSON.stringify(list)
-        if (key !== JSON.stringify(scope.sides)) scope.$evalAsync(function () { scope.sides = list })
-        // the game shows these when you point at a button; said again now and then in case the game reloaded the mod
-        if (scope.dash && (key !== sidesSaid || Date.now() - sidesSaidAt > 10000)) {
-          sidesSaid = key
-          sidesSaidAt = Date.now()
-          bngApi.engineLua('cargoEarth_core and cargoEarth_core.dashSides(' + bngApi.serializeToLua(labels) + ') and nil', function () {})
-        }
+        if (!scope.dash) return
+        var m = scope.sideButtons(), labels = {}
+        SIDE_SLOTS.forEach(function (slot) { if (m[slot]) labels[slot] = m[slot].label })
+        var key = JSON.stringify(labels)
+        if (key === sidesSaid && Date.now() - sidesSaidAt <= 10000) return
+        sidesSaid = key
+        sidesSaidAt = Date.now()
+        bngApi.engineLua('cargoEarth_core and cargoEarth_core.dashSides(' + bngApi.serializeToLua(labels) + ') and nil', function () {})
       }
       scope.side = function (slot) {
         var b = scope.sideButtons()[slot]
@@ -4324,9 +4350,9 @@ angular.module('beamng.apps')
           if (d.name === 'fold') scope.$evalAsync(function () { scope.fold(!scope.min) })
         })
       }
-      var sideTimer = setInterval(refreshSides, 400)
+      var sideTimer = scope.dash ? setInterval(refreshSides, 400) : null
       scope.$on('$destroy', function () {
-        clearInterval(sideTimer)
+        if (sideTimer) clearInterval(sideTimer)
         if (scope.dash && typeof window !== 'undefined' && window.cargoEarthDash && window.cargoEarthDash.onSide === scope.side) window.cargoEarthDash.onSide = null
       })
 
