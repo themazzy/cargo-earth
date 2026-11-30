@@ -17,6 +17,7 @@ M.RELEASE = 'earth-places'
 M.FOOD = { restaurant = true, fast_food_restaurant = true, casual_eatery = true, cafe = true, coffee_shop = true,
   food_truck_stand = true, food_court = true }
 M.GROCERY = { grocery_store = true, supermarket = true, convenience_store = true }
+-- (matched on the category and the NAME here, as Earth gives only the basic category: no short words like 'pho')
 M.CATS = {
   { 'pizza', { 'pizza' } }, { 'burger', { 'burger' } },
   { 'asian', { 'asian', 'chinese', 'vietnam', 'thai', 'japan', 'sushi', 'korean', 'indian', 'ramen', 'noodle' } },
@@ -24,17 +25,42 @@ M.CATS = {
   { 'italian', { 'italian', 'pasta' } }, { 'mexican', { 'mexican', 'latin', 'taco', 'burrito' } },
   { 'cafe', { 'cafe', 'coffee', 'bakery', 'pastry', 'dessert', 'cake', 'bagel', 'breakfast' } },
   { 'fastfood', { 'fast_food', 'chicken', 'hot_dog', 'sandwich', 'fried', 'fish_and_chips' } },
-  { 'czech', { 'european', 'traditional', 'pub', 'beer_garden', 'brasserie', 'gastropub' } },
+  { 'czech', { 'czech', 'european', 'traditional', 'pub', 'beer_garden', 'brasserie', 'gastropub', 'german', 'austrian' } },
 }
 M.FUEL = { gas_station = 'f', truck_gas_station = 'f', ev_charging_station = 'e' }
 M.AUTOS = {
   { 'p', { 'auto_parts', 'automotive_parts', 'car_parts', 'tire_dealer', 'tire_shop', 'tire_store' } },
   { 'g', { 'auto_repair', 'automotive_repair', 'automotive_service', 'auto_service', 'car_repair', 'car_service',
-    'auto_body', 'body_shop', 'collision', 'mechanic', 'oil_change', 'car_dealer', 'tire_repair' } },
+    'auto_body', 'body_shop', 'collision', 'mechanic', 'oil_change', 'transmission_repair', 'car_dealer', 'tire_repair' } },
   { 't', { 'airport', 'train_station', 'railway_station', 'bus_station', 'museum', 'tourist_attraction', 'landmark',
     'castle', 'palace', 'monument', 'zoo', 'aquarium', 'amusement_park', 'theme_park', 'stadium', 'concert_hall',
     'opera', 'theatre', 'theater', 'cathedral', 'basilica', 'botanical_garden', 'observatory', 'hotel', 'resort',
     'convention_center', 'exhibition_center' } },
+}
+-- the helper's confidence floors: restaurants, workplaces and car places 0.7, filling stations 0.5 (no value: kept)
+M.MIN_CONF, M.FUEL_MIN_CONF = 0.7, 0.5
+-- a yard's or fuel depot's type in the freight catalogue (the helper's WORKPLACE_RULES; first match wins)
+M.WORKPLACES = {
+  { 'fuel_depot', { 'fuel_depot', 'fuel_terminal', 'oil_refiner', 'petroleum', 'oil_and_gas', 'fuel_supplier' } },
+  { 'automotive', { 'automotive_parts_manufactur', 'car_manufactur', 'vehicle_manufactur', 'automobile_manufactur',
+    'auto_manufactur' } },
+  { 'steelworks', { 'steel', 'foundry', 'metal_supplier', 'smelt' } },
+  { 'chemical', { 'chemical', 'pharmaceutical_manufactur', 'plastic_manufactur', 'plastic_fabricat', 'plastics' } },
+  { 'sawmill', { 'sawmill', 'lumber', 'timber', 'wood_product' } },
+  { 'brewery', { 'brewery', 'distillery', 'winery' } },
+  { 'food', { 'food_processing', 'food_manufactur', 'food_production', 'dairy_manufactur', 'meat_process',
+    'meat_packing', 'slaughter', 'beverage_manufactur', 'bottling' } },
+  { 'glassworks', { 'glass_manufactur', 'glassblow', 'ceramic_manufactur', 'porcelain' } },
+  { 'concrete', { 'concrete', 'cement', 'brick' } },
+  { 'scrap_yard', { 'scrap', 'recycl', 'waste_management' } },
+  { 'quarry', { 'quarr', 'gravel' } },
+  { 'port', { 'harbo', 'seaport', 'cargo_port' } },
+  { 'rail_terminal', { 'rail_freight', 'intermodal', 'container_terminal', 'freight_terminal' } },
+  { 'power_plant', { 'power_plant', 'power_station', 'energy_plant' } },
+  { 'logistics', { 'warehous', 'logistic', 'freight', 'courier', 'distribution', 'wholesal', 'storage_facilit',
+    'shipping_cent', 'trucking' } },
+  { 'metalworks', { 'metal_fabricat', 'machine_shop', 'machinery', 'industrial_equipment', 'tool_manufactur', 'metal' } },
+  { 'factory', { 'manufactur', 'factory', 'industrial_company', 'textile_mill', 'electronics_manufactur', 'paper_mill' } },
 }
 M.DEPOTS = {
   { 'fuel', { 'fuel_depot', 'fuel_terminal', 'oil_refiner', 'petroleum', 'fuel_supplier' } },
@@ -70,22 +96,26 @@ function M.area(key, places, gen)
       and name ~= '' and p.open ~= 'permanently_closed' and p.open ~= 'temporarily_closed' then
       local id = 'earth:' .. tostring(p.id or string.format('%.5f,%.5f', lat, lon))
       local cat = type(p.category) == 'string' and p.category or ''
+      local conf = tonumber(p.confidence)
+      local sure, fuelSure = not conf or conf >= M.MIN_CONF, not conf or conf >= M.FUEL_MIN_CONF
       local la, lo = math.floor(lat * 1e6 + 0.5) / 1e6, math.floor(lon * 1e6 + 0.5) / 1e6
-      if M.FOOD[cat] then
+      -- a place Overture is unsure of is no pickup (the helper leaves these out too)
+      if sure and M.FOOD[cat] then
         out.restaurants[#out.restaurants + 1] = { id, la, lo, la, lo, name, first(M.CATS, cat .. ' ' .. name:lower()) or 'other', '' }
-      elseif M.GROCERY[cat] then
+      elseif sure and M.GROCERY[cat] then
         out.grocers[#out.grocers + 1] = { id, la, lo, la, lo, name, 'grocery', '' }
       end
-      if M.FUEL[cat] then out.fuel[#out.fuel + 1] = { id, la, lo, name, M.FUEL[cat], '' } end
-      local auto = first(M.AUTOS, cat)
+      if M.FUEL[cat] and fuelSure then out.fuel[#out.fuel + 1] = { id, la, lo, name, M.FUEL[cat], '' } end
+      local auto = sure and first(M.AUTOS, cat)
       if auto then out.autos[#out.autos + 1] = { id, la, lo, name, auto, '' } end
-      local depot = first(M.DEPOTS, cat)
+      local depot = sure and first(M.DEPOTS, cat)
       if depot then
-        out.depots[#out.depots + 1] = { id = id, n = name, g = { la, lo }, t = depot, town = '', source = 'BeamNG.Earth',
-          access = 'candidate' }
+        local k = depot ~= 'shop' and (first(M.WORKPLACES, cat) or (depot == 'fuel' and 'fuel_depot' or 'industrial')) or nil
+        out.depots[#out.depots + 1] = { id = id, n = name, g = { la, lo }, t = depot, k = k, town = '',
+          source = 'BeamNG.Earth', access = 'candidate' }
       end
       -- every named place that isn't a pickup is somewhere an order or a passenger can go (no street addresses here)
-      if not M.FOOD[cat] and not M.FUEL[cat] then
+      if sure and not M.FOOD[cat] and not M.FUEL[cat] then
         local t = tileKey(la, lo)
         out.tiles[t] = out.tiles[t] or {}
         table.insert(out.tiles[t], { la, lo, la, lo, name, '' })

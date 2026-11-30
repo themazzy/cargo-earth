@@ -39,6 +39,16 @@ assert(#a.restaurants == 1 and a.restaurants[1][7] == 'other' and a.restaurants[
 assert(#a.fuel == 1 and a.fuel[1][5] == 'f')
 assert(#a.autos == 1 and a.autos[1][5] == 't', 'a hotel is a taxi destination')
 assert(#a.depots == 1 and a.depots[1].t == 'yard', 'a logistics firm is a workplace')
+assert(a.depots[1].k == 'logistics', 'a logistics firm gets its freight catalogue type')
+local unsure = ep.area('k', {
+  { id = 'u1', name = 'Maybe Bistro', category = 'restaurant', lat = 50, lon = 14, confidence = 0.4 },
+  { id = 'u2', name = 'Maybe Shell', category = 'gas_station', lat = 50, lon = 14, confidence = 0.6 },
+  { id = 'u3', name = 'Maybe Yard', category = 'warehouse', lat = 50, lon = 14, confidence = 0.4 },
+  { id = 'u4', name = 'Sure Bistro', category = 'restaurant', lat = 50, lon = 14, confidence = 0.9 },
+})
+assert(#unsure.restaurants == 1 and unsure.restaurants[1][6] == 'Sure Bistro', 'unsure restaurants are left out')
+assert(#unsure.fuel == 1 and #unsure.depots == 0, 'a filling station needs less confidence than a workplace')
+for _, rows in pairs(unsure.tiles) do assert(#rows == 0, 'unsure places take no orders') end
 local customers = 0
 for _, rows in pairs(a.tiles) do customers = customers + #rows end
 assert(customers == 3, 'named places that are not pickups take orders: ' .. customers)

@@ -2899,6 +2899,17 @@ local function companyStart(id, independent)
   if jobs.km(p.lat, p.lon, offer.yard.g[1], offer.yard.g[2]) * 1000 > radius then
     return false, 'Drive to the company yard, then park to start.'
   end
+  -- the company vehicle takes the place of your car: room for its length first, before anything is saved for the
+  -- swap (Jan's review 2026-11-30)
+  if not independent then
+    local tier = offer.tier or 'van'
+    local len = M.SWAP_LEN[offer.coach and 'coach' or tier] or 8
+    local room, why = trailers.roomForSwap(len)
+    if not room then
+      local label = offer.coach and 'coach' or (haul.loaners[tier] and haul.loaners[tier].label) or 'vehicle'
+      return false, string.format('No room for the %s here: %s. Park in open space and stop again.', label, why), 'room'
+    end
+  end
   local snapshot
   if free then
     -- free play: the vehicle the player came in is put back after the shift (it is no career car: nothing is owed)
@@ -2914,15 +2925,6 @@ local function companyStart(id, independent)
   end
   local want = offer.tier or 'van'
   if want ~= 'bus' and not haul.allowed(c, want) then return false, 'Unlock the ' .. haul.tiers[want].name:lower() .. ' first.' end
-  -- the company vehicle takes the place of your car: room for its length first (Jan's review 2026-11-30)
-  if not independent then
-    local len = M.SWAP_LEN[offer.coach and 'coach' or want] or 8
-    local room, why = trailers.roomForSwap(len)
-    if not room then
-      local label = offer.coach and 'coach' or (haul.loaners[want] and haul.loaners[want].label) or 'vehicle'
-      return false, string.format('No room for the %s here: %s. Park in open space and stop again.', label, why), 'room'
-    end
-  end
   if independent then
     if want ~= 'van' then return false, 'Independent contracts are for vans.' end
     local v, tier = freightCarrier()
