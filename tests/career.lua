@@ -1414,6 +1414,35 @@ test('the Work screen offers fills at the pumps and Not now hides them at that s
   assert(core.phoneState().pump == nil, 'hidden at this station')
 end)
 
+test('loading a save keeps the tank: the older damage snapshot does not empty it', function()
+  local core, s = fresh()
+  fuelAdapter(core)
+  advance(core, 2)
+  fuelReport(core)   -- remembered: 50 %
+  tank.ratio = 1
+  local g = s.career.garage
+  g.car.fuel.tanks.mainTank.ratio = 1   -- filled before quitting
+  g.car.physicalDamage = {format = 'v2'}   -- taken minutes earlier, at 13 %
+  g.car.key = 'used'   -- (not the starter Pigeon, which is set up anew on loading)
+  local snapshots, restored = require('cargoEarth/damage'), 0
+  core.G.vehicleState = function(action, path, token)
+    if action == 'restore' then restored = restored + 1 tank.ratio = 0.13 end
+    snapshots.complete(token, 1, true)
+    return true
+  end
+  s.pendingCareer = copy(s.career)
+  core.phoneAction('resume')
+  g = s.career.garage
+  for _ = 1, 80 do   -- (the restore waits for the world to settle: up to 30 s)
+    advance(core, 1)
+    if fuelToken then fuelReport(core) end
+  end
+  core.G.vehicleState = nil
+  assert(restored == 1, 'the saved damage went back on')
+  assert(tank.ratio == 1 and g.car.fuel.tanks.mainTank.ratio == 1, 'tank after loading: ' .. tostring(tank.ratio))
+  assert((g.car.fuel.used.gasoline or 0) == 0, 'the snapshot level is not booked as fuel used')
+end)
+
 test('a tank refilled by a game reset is put back and costs nothing', function()
   local core, s = fresh()
   fuelAdapter(core)
@@ -2836,8 +2865,15 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   -- the breakdown is saved with the car
   local saved = copy(s.career)
   assert(saved.garage.car.breakdown and saved.garage.car.breakdown.id == 'oil', 'a breakdown survives a save')
+  -- the phone shows it on every screen, with the button that fixes it (a saved breakdown gave no sign after loading)
+  local card = core.phoneState().breakdown
+  assert(card and card.cost == cost and card.text == g.car.breakdown.text, 'the phone shows the breakdown')
+  assert(core.phoneAction('breakdownLater').breakdown == nil, 'Later hides the card')
+  assert(g.car.breakdown and core.garageState().breakdown, 'hiding the card does not fix the car')
   s.career.money = 5000
-  state = core.garageDo('roadside')
+  local phone = core.phoneAction('roadside')
+  assert(not phone.breakdown, 'roadside help from the phone')
+  state = core.garageState()
   assert(not g.car.breakdown and stalls[#stalls] == false and s.career.money == 5000 - cost and g.car.service.oil == 0)
   -- a parked car keeps its breakdown: no driver for it until the headquarters repairs it
   local fleet, garage = require('cargoEarth/fleet'), require('cargoEarth/garage')

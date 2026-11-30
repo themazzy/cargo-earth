@@ -3336,6 +3336,14 @@ function M.phoneState()
   end
   if ph.insNote and S.clock < ph.insNote.untilT then out.insNote = ph.insNote.text else ph.insNote = nil end
   out.wreck = M.wreckInfo()
+  -- a breakdown keeps the engine off: the phone says so on every screen, with the button that fixes it
+  local bg = S.career.garage
+  local broke = bg.started and bg.car and not bg.car.loaner and bg.car.breakdown
+  if type(broke) == 'table' and S.phone.breakdownHidden ~= broke and garage.inOwnCar(M.G, bg) then
+    out.breakdown = { text = broke.text, cost = tonumber(broke.cost) or 0, msg = S.phone.breakdownMsg }
+  else
+    S.phone.breakdownMsg = nil
+  end
   -- the footer's insured mark, on every screen (also during a job)
   local ig = S.career.garage
   if ig.started and not c.employment and require('cargoEarth/insurance').insured(ig.car) and not ig.car.loaner then out.insured = true end
@@ -3480,6 +3488,20 @@ function M.phoneAction(a, orderId)
       local ok, msg = M.insuranceTow(a == 'towHq' and 'hq' or 'home')
       if not ok and S.phone.wreck then S.phone.wreck.msg = msg end
       say(msg, 8)
+    end
+    return M.phoneState()
+  end
+  -- roadside help for a breakdown, from the phone's breakdown card
+  if a == 'breakdownLater' then
+    local g = S.career.garage
+    S.phone.breakdownHidden = g.car and g.car.breakdown or nil   -- until the next breakdown or load (Garage still has it)
+    return M.phoneState()
+  end
+  if a == 'roadside' then
+    if not S.pendingCareer then
+      M.garageDo('roadside')
+      local g = S.career.garage
+      S.phone.breakdownMsg = g.car and g.car.breakdown and S.garageMsg or nil
     end
     return M.phoneState()
   end
@@ -4305,6 +4327,7 @@ local function garageTick(dt)
     elseif not pending.ready or S.clock < pending.ready then return
     else
       g.restoringDamage = nil
+      M.holdFuel(g.car)
       -- the restored state may carry the load the car had when it was saved: read the containers again and empty
       -- what nothing on board explains
       S.storage = nil
@@ -4342,6 +4365,7 @@ local function garageTick(dt)
         if chance > 0 and M.random() < chance then
           local failure = upkeep.breakdown(g.car)
           g.car.breakdown, S.stallAt = failure, 0   -- kept with the car: saved, and it stays broken when parked
+          S.breakdownSaid = failure
           phoneSound('cancelled')
           say(failure.text .. string.format(' Roadside help: %d CZK (Garage on the phone).', failure.cost), 10)
           saveCareer()
@@ -4353,6 +4377,14 @@ local function garageTick(dt)
   if g.car.breakdown and S.clock >= (S.stallAt or 0) then
     S.stallAt = S.clock + 1
     if M.G.stall then pcall(M.G.stall, true) end
+    -- a breakdown saved with the car: say why the engine will not start (player report, 2026-11-30: the car cranked
+    -- and died after loading, with nothing on screen saying it had broken down)
+    local b = g.car.breakdown
+    if type(b) == 'table' and S.breakdownSaid ~= b then
+      S.breakdownSaid = b
+      say(string.format('Your car has broken down: %s Call roadside help on the phone (%d CZK).',
+        tostring(b.text or ''), tonumber(b.cost) or 0), 12)
+    end
   end
   if not g.car.value and not S.parts and S.clock >= (S.valueAt or 0) then   -- caps the repair (older saves, new cars)
     S.valueAt = S.clock + 5
@@ -4431,6 +4463,16 @@ function fuelTick(own)
   end
 end
 
+-- After the saved damage is back on the car: the remembered tank levels go back too (see onCargoEarthFuel).
+M.FUEL_HOLD_S, M.FUEL_HOLD_SLACK = 6, 0.005
+function M.holdFuel(car)
+  local levels = car and fuel.levels(car)
+  if not levels or not fuelWatch or not M.G.setFuel then return false end
+  fuelWatch.holdUntil, fuelWatch.holdCar = S.clock + M.FUEL_HOLD_S, car
+  M.G.setFuel(fuelWatch.id, levels)
+  return true
+end
+
 function M.onCargoEarthFuel(id, token, report)
   local watch, g = fuelWatch, S.career.garage
   if not watch or watch.id ~= id or watch.token ~= token or S.pendingCareer then return end
@@ -4438,6 +4480,20 @@ function M.onCargoEarthFuel(id, token, report)
   if M.G.ownsVehicleId and not M.G.ownsVehicleId(id) then return end
   watch.seen = S.clock
   local car = g.car
+  -- While the saved damage goes back on, and for a moment after: the game's saved state carries the tank level of
+  -- the damage snapshot (up to five minutes older than the save), so the remembered level is put back instead of
+  -- booking the drop as fuel used (player report, 2026-11-30: a tank filled before quitting showed 13 % on loading).
+  if g.restoringDamage then return end
+  if watch.holdUntil then
+    if S.clock < watch.holdUntil and watch.holdCar == car then
+      local seen, low = fuel.clean(report) or {}, false
+      for name, t in pairs(car.fuel and car.fuel.tanks or {}) do
+        if seen[name] and seen[name].ratio < t.ratio - M.FUEL_HOLD_SLACK then low = true end
+      end
+      if low then M.G.setFuel(id, fuel.levels(car)) return end
+    end
+    watch.holdUntil, watch.holdCar = nil, nil
+  end
   -- A paid refill is checked first: the game must show the new level.
   local pending = fuelPending
   if pending then

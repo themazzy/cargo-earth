@@ -2738,6 +2738,14 @@ angular.module('beamng.apps')
           '<button class="cep-sm" ng-if="s.wreck.hq" ng-click="act(\'towHq\')">Tow to HQ</button>' +
           '<button class="cep-sm" ng-click="act(\'wreckRepair\')">Repair here<small>{{ fmt.money(s.wreck.own) }}</small></button>' +
           '<button class="cep-sm ghost" ng-click="act(\'wreckClose\')">Later</button></div></div>' +
+      // a breakdown keeps the engine off until roadside help is paid (cargoEarth/core: the 'roadside' phone action)
+      '<div class="cep-pump cep-wreck" role="alertdialog" aria-label="Car broken down" ng-if="s.breakdown && !s.wreck">' +
+        '<div class="cep-pump-head"><span>Your car has broken down</span></div>' +
+        '<div class="cep-pump-msg">{{ fmt.text(s.breakdown.text) }} The engine will not start until it is fixed.</div>' +
+        '<div class="cep-pump-msg" ng-if="s.breakdown.msg">{{ s.breakdown.msg }}</div>' +
+        '<div class="cep-pump-row">' +
+          '<button class="cep-sm" ng-click="act(\'roadside\')">Call roadside help<small>{{ fmt.money(s.breakdown.cost) }}</small></button>' +
+          '<button class="cep-sm ghost" ng-click="act(\'breakdownLater\')">Later</button></div></div>' +
       '<div class="cep-notices" aria-label="Job notifications">' +
       '<div class="cep-msg" role="alert" ng-if="s.insNote">{{ s.insNote }}</div>' +
       '<div class="cep-msg" role="alert" ng-if="s.saveError">{{ s.saveError }}</div>' +
