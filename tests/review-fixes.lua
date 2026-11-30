@@ -123,6 +123,19 @@ local swapped, swapWhy = trailers.takePool('own1', 'flatbed', nil, nil, 14, true
 assert(not swapped and swapWhy:find('^No room') and not deleted, 'a swap that cannot stand there leaves the trailer out')
 world.roof = nil
 
+-- a world rebase right after a wreck is put down is not a jump to undo (Codex)
+local wreckPos, wreckMoved = vec3(5, 5, 1), false
+local wreck = { getPosition = function() return wreckPos end }
+local findObj = scenetree.findObjectById
+scenetree.findObjectById = function(vid) return vid == 90 and wreck or findObj(vid) end
+local moveKeepWas = trailers.moveKeep
+trailers.watchPlaced(90, wreckPos, vec3(0, 1, 0))
+wreckPos = vec3(-995, 5, 1)          -- Earth shifted the origin by 1 km
+trailers.onRebased()
+local okW = pcall(trailers.watchTick, 0.1)
+assert(okW and (wreck:getPosition() - vec3(-995, 5, 1)):length() < 1e-6 and not wreckMoved, 'rebase: the wreck stays where the world put it')
+scenetree.findObjectById, trailers.moveKeep = findObj, moveKeepWas
+
 local spots = { vec3(10, 0, 1), vec3(16, 0, 1) }
 assert(not trailers.groundSteady(spots, 100), 'first look starts the wait')
 assert(not trailers.groundSteady(spots, 100.5))

@@ -538,6 +538,16 @@ end
 
 function M.onRebased()
   lastTrailerPos = nil
+  -- the world moved under every car: a watched car starts again from where it stands now (Codex), and ground seen
+  -- before the move is looked at again
+  groundSeen = nil
+  for tid, w in pairs(placedWatch) do
+    local o = scenetree.findObjectById(tid)
+    if o then
+      local p = o:getPosition()
+      w.pos, w.left = vec3(p.x, p.y, p.z), M.WATCH_S
+    else placedWatch[tid] = nil end
+  end
 end
 
 -- Are the cars loaded next strapped down? Set before loadTowed, recoverTowed and spawnTow (the player's choice
