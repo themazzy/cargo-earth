@@ -789,6 +789,42 @@ function M.stall(on)
   return true
 end
 
+-- A breakdown on one wheel (cargoEarth/upkeep): 'tyres' lets its tyre go flat (the game's own deflation, as the tow
+-- wrecks use), 'brakes' leaves its brake `left` of its torque. wheel: any whole number, wrapped round the car's wheels
+-- (sorted by key, so it is the same wheel every time).
+local WHEEL_VLUA = [==[
+local kind, n, left = %q, %d, %s
+local keys = {}
+for k in pairs(wheels and wheels.wheels or {}) do keys[#keys + 1] = k end
+if #keys == 0 then return end
+table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+local k = keys[n %% #keys + 1]
+local wd = wheels.wheels[k]
+if kind == 'tyres' and beamstate and type(beamstate.deflateTire) == 'function' then pcall(beamstate.deflateTire, k)
+elseif kind == 'brakes' and wd and wd.initialBrakeTorque and wd.brakeTorque then
+  wd.brakeTorque = wd.initialBrakeTorque * left
+  if wd.initialParkingTorque and wd.parkingTorque then wd.parkingTorque = wd.initialParkingTorque * left end
+end
+]==]
+function M.breakdownApply(kind, wheel, left)
+  local v = playerVeh()
+  if not v or not v.queueLuaCommand then return false end
+  v:queueLuaCommand(string.format(WHEEL_VLUA, tostring(kind), math.floor(tonumber(wheel) or 0), luaNum(left)))
+  return true
+end
+
+-- Asks the car whether any tyre is flat (the game marks a deflated wheel isTireDeflated); the answer comes back to
+-- core's onCargoEarthTyresFlat hook. A game without that mark answers nothing.
+function M.tyresFlat()
+  local v = playerVeh()
+  if not v or not v.queueLuaCommand then return false end
+  v:queueLuaCommand('local flat, known = false, false '
+    .. 'for _, wd in pairs(wheels and wheels.wheels or {}) do if wd.isTireDeflated ~= nil then known = true end '
+    .. 'if wd.isTireDeflated then flat = true end end '
+    .. 'if known then obj:queueGameEngineLua(string.format(\'extensions.hook("onCargoEarthTyresFlat", %d, %s)\', obj:getID(), tostring(flat))) end')
+  return true
+end
+
 -- The game's road graph (BeamNG.Earth's traffic graph) and the road edge nearest a world point: graph, a, b, metres.
 function M.road(x, y, z)
   if not (map and map.findClosestRoad and map.getMap and vec3) then return nil end

@@ -124,13 +124,19 @@ end
 
 -- What the game applies to the car: { engine = integrity, gearbox = integrity, brakes = share } or nil.
 function M.native(car)
-  if type(car) ~= 'table' or type(car.faults) ~= 'table' then return nil end
+  if type(car) ~= 'table' then return nil end
   local out
+  -- a hot engine after an oil breakdown (cargoEarth/upkeep): rough and weak until roadside help or an oil change
+  local b = car.breakdown
+  if type(b) == 'table' and b.id == 'oil' and b.v == 2 then
+    out = { engine = require('cargoEarth/upkeep').OIL_ENGINE }
+  end
+  if type(car.faults) ~= 'table' then return out end
   for id, level in pairs(car.faults) do
     local k = byId[id]
     if k and k.native and tonumber(level) then
       out = out or {}
-      out[id] = math.max(k.lo, math.min(1, tonumber(level)))   -- never below the driveable floor
+      out[id] = math.min(out[id] or 1, math.max(k.lo, math.min(1, tonumber(level))))   -- never below the driveable floor
     end
   end
   return out

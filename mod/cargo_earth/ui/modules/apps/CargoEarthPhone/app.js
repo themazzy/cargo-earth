@@ -2741,7 +2741,7 @@ angular.module('beamng.apps')
       // a breakdown keeps the engine off until roadside help is paid (cargoEarth/core: the 'roadside' phone action)
       '<div class="cep-pump cep-wreck" role="alertdialog" aria-label="Car broken down" ng-if="s.breakdown && !s.wreck">' +
         '<div class="cep-pump-head"><span>Your car has broken down</span></div>' +
-        '<div class="cep-pump-msg">{{ fmt.text(s.breakdown.text) }} The engine will not start until it is fixed.</div>' +
+        '<div class="cep-pump-msg">{{ fmt.text(s.breakdown.text) }}</div>' +
         '<div class="cep-pump-msg" ng-if="s.breakdown.msg">{{ s.breakdown.msg }}</div>' +
         '<div class="cep-pump-row">' +
           '<button class="cep-sm" ng-click="act(\'roadside\')">Call roadside help<small>{{ fmt.money(s.breakdown.cost) }}</small></button>' +

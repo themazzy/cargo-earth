@@ -2846,19 +2846,64 @@ test('the debt lists where it comes from and what paid it off', function()
   assert(sum == h.debt)
 end)
 
+test('worn tyres and brakes break down on one wheel; a reset does not mend them, roadside help and service do', function()
+  local core, s = fresh()
+  fuelAdapter(core)
+  local g = s.career.garage
+  g.debt, s.career.money = 0, 5000
+  local applied, stalls, repairs = {}, {}, 0
+  core.G.breakdownApply = function(kind, wheel, left) applied[#applied + 1] = { kind, wheel, left } return true end
+  core.G.stall = function(on) stalls[#stalls + 1] = on return true end
+  core.G.repair = function() repairs = repairs + 1 end
+  core.G.ownedVehicle = function() return { id = vehicle.id } end
+  upkeep.ensure(g.car).tyres = 6000
+  core.random = function(a, b) if a then return b and a or 1 end return 0 end
+  pose.speed = 40
+  advance(core, 70)
+  pose.speed = 0
+  assert(g.car.breakdown and g.car.breakdown.id == 'tyres' and #stalls == 0, 'a flat tyre keeps the engine on')
+  assert(applied[1][1] == 'tyres', 'the tyre goes flat')
+  core.onVehicleResetted(vehicle.id)
+  advance(core, 2)
+  assert(#applied == 2 and applied[2][1] == 'tyres' and applied[2][2] == applied[1][2], 'the same tyre goes flat again')
+  core.phoneAction('roadside')
+  assert(not g.car.breakdown and repairs == 1, 'roadside help: a new tyre (the car repaired in place)')
+  -- brakes: one wheel loses its brake; a service at a station puts it right
+  upkeep.ensure(g.car).brakes = 4000
+  pose.speed = 40
+  advance(core, 70)
+  pose.speed = 0
+  assert(g.car.breakdown and g.car.breakdown.id == 'brakes' and applied[#applied][1] == 'brakes'
+    and applied[#applied][3] == upkeep.BRAKE_LEFT, 'one brake fails')
+  local fixed = 0
+  core.G.applyCondition = function() fixed = fixed + 1 end
+  upkeep.service(s.career, g.car, { 'brakes' })
+  assert(not g.car.breakdown, 'a brake service ends the breakdown')
+  -- a breakdown saved by an older build (it only stopped the engine) becomes the matching new one
+  local old = upkeep.normalize({ id = 'tyres', text = 'A worn tyre burst.', cost = 500 })
+  assert(old.v == 2 and old.wheel == 0 and not upkeep.stops(old) and old.text == upkeep.byId.tyres.breakdown)
+  assert(not upkeep.stops(upkeep.normalize({ id = 'oil', cost = 1 })), 'an old oil breakdown is a hot engine')
+end)
+
 test('your car breaks down after skipped service; roadside help gets it going', function()
   local core, s = fresh()
   fuelAdapter(core)
   local g = s.career.garage
   g.debt = 0
-  local stalls = {}
+  local stalls, engines = {}, {}
   core.G.stall = function(on) stalls[#stalls + 1] = on return true end
+  core.G.applyCondition = function(_, _, native) engines[#engines + 1] = native and native.engine or 1 end
   upkeep.ensure(g.car).oil = 3000
   core.random = function(a, b) if a then return b and a or 1 end return 0 end   -- every roll fails
   pose.speed = 40
   advance(core, 70)   -- 35 s: over a km
+  -- overdue oil: first the engine runs hot and rough (less power), it is not switched off for good
+  assert(g.car.breakdown and g.car.breakdown.id == 'oil' and not g.car.breakdown.seized, 'a hot engine first')
+  assert(engines[#engines] == upkeep.OIL_ENGINE and #stalls == 0 and not core.phoneState().breakdown.stops)
+  -- driven on, it seizes: only then does it stay off
+  advance(core, 70)
   pose.speed = 0
-  assert(g.car.breakdown and g.car.breakdown.id == 'oil' and stalls[1] == true, 'the engine stops')
+  assert(g.car.breakdown.seized and stalls[1] == true and core.phoneState().breakdown.stops, 'the engine seizes')
   local state = core.garageState()
   assert(state.breakdown and state.breakdown.cost == g.car.breakdown.cost)
   local cost = g.car.breakdown.cost
@@ -2875,6 +2920,7 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   assert(not phone.breakdown, 'roadside help from the phone')
   state = core.garageState()
   assert(not g.car.breakdown and stalls[#stalls] == false and s.career.money == 5000 - cost and g.car.service.oil == 0)
+  assert(engines[#engines] == 1, 'the engine runs as before')
   -- a parked car keeps its breakdown: no driver for it until the headquarters repairs it
   local fleet, garage = require('cargoEarth/fleet'), require('cargoEarth/garage')
   local parkedCar = { fleetId = 99, name = 'Broken Pigeon', model = 'pigeon', km = 0,
@@ -6409,6 +6455,36 @@ test('worn components go on the car through the game\'s own part condition, at d
   end)
   be, getObjectByID = oldBe, oldGet
   assert(ok, err)
+end)
+
+test('a breakdown on one wheel: a flat tyre or a weak brake, the same wheel every time', function()
+  local gamecar = require('cargoEarth/gamecar')
+  local sent
+  local oldBe = be
+  be = { getPlayerVehicle = function() return { queueLuaCommand = function(_, cmd) sent = cmd end } end }
+  local ok, err = pcall(function()
+    local deflated = {}
+    local hooks = {}
+    local env
+    env = setmetatable({
+      wheels = { wheels = {
+        [0] = { initialBrakeTorque = 1000, brakeTorque = 1000 },
+        [1] = { initialBrakeTorque = 1000, brakeTorque = 1000, initialParkingTorque = 400, parkingTorque = 400 } } },
+      beamstate = { deflateTire = function(k) deflated[#deflated + 1] = k env.wheels.wheels[k].isTireDeflated = true end },
+      obj = { getID = function() return 7 end, queueGameEngineLua = function(_, cmd) hooks[#hooks + 1] = cmd end },
+    }, { __index = _G })
+    assert(gamecar.breakdownApply('tyres', 3, 0.1))
+    assert(load(sent, 'vlua', 't', env))()
+    assert(deflated[1] == 1, 'wheel 3 wraps round to the second wheel')
+    assert(gamecar.breakdownApply('brakes', 2, 0.1))
+    assert(load(sent, 'vlua', 't', env))()
+    assert(env.wheels.wheels[0].brakeTorque == 100 and env.wheels.wheels[1].brakeTorque == 1000, 'one brake fails')
+    assert(gamecar.tyresFlat())
+    assert(load(sent, 'vlua', 't', env))()
+    assert(hooks[1] == 'extensions.hook("onCargoEarthTyresFlat", 7, true)', tostring(hooks[1]))
+  end)
+  be = oldBe
+  assert(ok, tostring(err))
 end)
 
 test('insurance: bought standing in your own car, a crash is covered, a write-off is towed home for free', function()

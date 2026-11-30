@@ -3340,7 +3340,8 @@ function M.phoneState()
   local bg = S.career.garage
   local broke = bg.started and bg.car and not bg.car.loaner and bg.car.breakdown
   if type(broke) == 'table' and S.phone.breakdownHidden ~= broke and garage.inOwnCar(M.G, bg) then
-    out.breakdown = { text = broke.text, cost = tonumber(broke.cost) or 0, msg = S.phone.breakdownMsg }
+    out.breakdown = { text = broke.text, cost = tonumber(broke.cost) or 0, msg = S.phone.breakdownMsg,
+      stops = upkeep.stops(broke) or nil }
   else
     S.phone.breakdownMsg = nil
   end
@@ -4305,12 +4306,16 @@ local function garageTick(dt)
   end
   if not S.parts and conditionAt and own and S.clock >= conditionAt and M.worldSettled(conditionAt) then
     conditionAt = nil
+    upkeep.normalize(g.car.breakdown)
     if M.G.applyCondition then
       pcall(M.G.applyCondition, g.car.km or 0, g.car.condition or 1, require('cargoEarth/faults').native(g.car))
     end
+    S.breakdownApplyAt = S.clock + 1
+    local tyreFix = S.tyreFix == g.car
+    S.tyreFix = nil
     if g.car.physicalDamage then
       local car = g.car
-      g.restoringDamage = {car = car, bill = g.repair or 0}
+      g.restoringDamage = {car = car, bill = g.repair or 0, tyreFix = tyreFix}
       local pending = g.restoringDamage
       if not require('cargoEarth/damage').restore(M.G, g, function(ok)
         if g.restoringDamage == pending then
@@ -4328,6 +4333,8 @@ local function garageTick(dt)
     else
       g.restoringDamage = nil
       M.holdFuel(g.car)
+      S.breakdownApplyAt = S.clock   -- a flat tyre or failed brake goes back on after the saved damage
+      if pending.tyreFix then M.checkFlat() end
       -- the restored state may carry the load the car had when it was saved: read the containers again and empty
       -- what nothing on board explains
       S.storage = nil
@@ -4359,32 +4366,25 @@ local function garageTick(dt)
     if (not shift or shift.ownerOperator) and not g.car.loaner and km > 0 then
       upkeep.wear(g.car, km)
       S.wearKm = (S.wearKm or 0) + km
-      if S.wearKm >= 1 and not g.car.breakdown then
-        local chance = upkeep.chance(g.car, S.wearKm)
-        S.wearKm = 0
-        if chance > 0 and M.random() < chance then
-          local failure = upkeep.breakdown(g.car)
-          g.car.breakdown, S.stallAt = failure, 0   -- kept with the car: saved, and it stays broken when parked
-          S.breakdownSaid = failure
-          phoneSound('cancelled')
-          say(failure.text .. string.format(' Roadside help: %d CZK (Garage on the phone).', failure.cost), 10)
-          saveCareer()
-        end
-      end
+      if S.wearKm >= 1 then M.breakdownRoll(g) end
     end
   end
-  -- a breakdown keeps the engine off until the roadside help is paid
-  if g.car.breakdown and S.clock >= (S.stallAt or 0) then
+  -- a seized engine stays off until the roadside help is paid
+  local b = upkeep.normalize(g.car.breakdown)
+  if b and upkeep.stops(b) and S.clock >= (S.stallAt or 0) then
     S.stallAt = S.clock + 1
     if M.G.stall then pcall(M.G.stall, true) end
-    -- a breakdown saved with the car: say why the engine will not start (player report, 2026-11-30: the car cranked
-    -- and died after loading, with nothing on screen saying it had broken down)
-    local b = g.car.breakdown
-    if type(b) == 'table' and S.breakdownSaid ~= b then
-      S.breakdownSaid = b
-      say(string.format('Your car has broken down: %s Call roadside help on the phone (%d CZK).',
-        tostring(b.text or ''), tonumber(b.cost) or 0), 12)
-    end
+  end
+  -- a breakdown saved with the car: say what is wrong (player report, 2026-11-30: the car cranked and died after
+  -- loading, with nothing on screen saying it had broken down)
+  if b and S.breakdownSaid ~= b then
+    S.breakdownSaid = b
+    say(string.format('Your car has broken down: %s Call roadside help on the phone (%d CZK).',
+      tostring(b.text or ''), tonumber(b.cost) or 0), 12)
+  end
+  if b and S.breakdownApplyAt and S.clock >= S.breakdownApplyAt then
+    S.breakdownApplyAt = nil
+    M.applyBreakdown()
   end
   if not g.car.value and not S.parts and S.clock >= (S.valueAt or 0) then   -- caps the repair (older saves, new cars)
     S.valueAt = S.clock + 5
@@ -5083,6 +5083,91 @@ local function garageHireDriver(id, applicant)
   if S.career.firm then fleet.applicants(S.career.firm, (S.career.activeSeconds or 0) / 60, M.random) end
   return garageSay(fleet.hire(S.career.garage, S.career, tonumber(id), applicant))
 end
+-- Every km driven in your own car with a service overdue: the breakdown roll, and for a hot engine the stall and
+-- seize rolls (cargoEarth/upkeep says what each breakdown does).
+function M.breakdownRoll(g)
+  local car = g.car
+  local b = upkeep.normalize(car.breakdown)
+  local chance = upkeep.chance(car, S.wearKm)
+  local km = S.wearKm
+  S.wearKm = 0
+  if not b then
+    if chance > 0 and M.random() < chance then
+      local failure = upkeep.breakdown(car, M.random)
+      car.breakdown, S.breakdownSaid = failure, failure   -- kept with the car: saved, and it stays broken when parked
+      phoneSound('cancelled')
+      say(failure.text .. string.format(' Roadside help: %d CZK (on the phone).', failure.cost), 10)
+      if failure.id == 'oil' then M.reapplyFaults() else M.applyBreakdown() end
+      saveCareer()
+    end
+  elseif b.id == 'oil' and not b.seized then
+    if chance > 0 and M.random() < chance then
+      b.seized, b.text, S.stallAt, S.breakdownSaid = true, upkeep.SEIZED, 0, b
+      phoneSound('cancelled')
+      say(upkeep.SEIZED .. string.format(' Roadside help: %d CZK (on the phone).', b.cost or 0), 10)
+      saveCareer()
+    elseif M.random() < math.min(1, upkeep.STALL_PER_KM * km) and M.G.stall then
+      pcall(M.G.stall, true)   -- once: the ignition is off, the player starts it again
+      say('The hot engine stalled. Start it again, and get the oil changed.', 6)
+    end
+  end
+end
+
+-- Puts the breakdown's effect on the car you drive: a flat tyre or a failed brake (a hot engine comes with the
+-- car's condition: cargoEarth/faults.native).
+function M.applyBreakdown()
+  local g = S.career.garage
+  local b = g.car and upkeep.normalize(g.car.breakdown)
+  if not b or not M.G.breakdownApply or not garage.inOwnCar(M.G, g) then return false end
+  if b.id ~= 'tyres' and b.id ~= 'brakes' then return false end
+  return pcall(M.G.breakdownApply, b.id, b.wheel or 0, upkeep.BRAKE_LEFT)
+end
+
+-- A breakdown put right (roadside help or a service): the engine runs, the brake brakes, the tyre is new.
+function M.breakdownFixed(b)
+  if M.G.stall and upkeep.stops(b) then pcall(M.G.stall, false) end
+  M.reapplyFaults()   -- a hot engine and a failed brake: back to the car's own condition
+  if b.id == 'tyres' then M.fixFlat() end
+end
+
+-- A new tyre: the game mends a flat only with a repair, which mends the whole car. So the car's damage is saved
+-- first, the car repaired in place, and the damage put back (as on loading a save): the repair bill stays owed.
+function M.fixFlat(captured)
+  local g = S.career.garage
+  if not M.G.repair or not g.car or not garage.inOwnCar(M.G, g) then return false end
+  local car = g.car
+  if not captured and (car.physicalDamage or (g.repair or 0) > 0) then
+    if require('cargoEarth/damage').captureFresh(M.G, g, function()
+      if g.car == car and S.career.garage == g then M.fixFlat(true) end
+    end) then return true end
+  end
+  garage.expectFix(g)
+  if not pcall(M.G.repair) then g.fixUntil = nil return false end
+  g.damageBaseline, g.restoringDamage = nil, nil
+  g.carriedRepair, g.lastDamage = g.repair or 0, 0
+  S.tyreFix = car
+  conditionAt = S.clock + 1
+  return true
+end
+
+-- After the damage went back on: if the tyre came back flat with it, the car is repaired once more and the body
+-- damage is left off (its bill stays owed).
+function M.checkFlat()
+  if M.G.tyresFlat then pcall(M.G.tyresFlat) end
+end
+function M.onCargoEarthTyresFlat(id, flat)
+  local g = S.career.garage
+  if not flat or not g.car or g.car.breakdown or not M.G.ownedVehicle then return end
+  local own = M.G.ownedVehicle()
+  if not own or own.id ~= id then return end
+  log('W', 'cargoEarth', 'a tyre came back flat with the saved damage: repaired again, the body damage left off')
+  garage.expectFix(g)
+  if pcall(M.G.repair) then
+    require('cargoEarth/damage').clear(g.car)
+    g.damageBaseline, g.carriedRepair, g.lastDamage = nil, g.repair or 0, 0
+  else g.fixUntil = nil end
+end
+
 -- Roadside help after a breakdown: the failed item is serviced, the engine can be started again.
 local function garageRoadside()
   local g = S.career.garage
@@ -5092,12 +5177,15 @@ local function garageRoadside()
     return false, 'Your car is running.'
   end
   failure.cost = tonumber(failure.cost) or 0
+  upkeep.normalize(failure)
   local paid, owed = upkeep.roadside(S.career, g, g.car, failure)
   g.car.breakdown = nil
-  if M.G.stall then pcall(M.G.stall, false) end
+  M.breakdownFixed(failure)
   saveCareer()
-  local msg = string.format('Roadside help fixed the %s for %d CZK%s. Start the engine and drive on.',
-    upkeep.byId[failure.id].name:lower(), failure.cost, owed > 0 and string.format(' (%d CZK added to your debt)', owed) or '')
+  local what = failure.id == 'tyres' and 'fitted a new tyre' or failure.id == 'brakes' and 'fixed the brake'
+    or failure.seized and 'freed the engine and changed the oil' or 'changed the oil'
+  local msg = string.format('Roadside help %s for %d CZK%s.%s', what, failure.cost,
+    owed > 0 and string.format(' (%d CZK added to your debt)', owed) or '', failure.seized and ' Start the engine and drive on.' or '')
   say(msg)
   return true, msg
 end
@@ -5131,8 +5219,13 @@ local function garageService(id, item)
     where, factor = serviceSpot()
     if not where then return false, 'Drive to a fuel station, your home workshop or your headquarters for a service.' end
   end
+  local broken = car.breakdown
   local ok, msg = upkeep.service(c, car, item and item ~= '' and { item } or nil, factor, where)
-  if ok and car == g.car then M.reapplyFaults() end   -- serviced brakes stop as new again
+  if ok and car == g.car then
+    M.reapplyFaults()   -- serviced brakes stop as new again
+    if broken and not car.breakdown then M.breakdownFixed(broken) end
+    M.applyBreakdown()   -- (a brake breakdown not serviced now stays: the line above set every brake back)
+  end
   return garageSay(ok, msg)
 end
 -- Repair a worn component of the car you drive (an engine that misfires, a worn clutch and gearbox), where it is
@@ -7065,6 +7158,11 @@ function M.onVehicleResetted(id)
   if worn and M.G.applyBrakes and M.G.ownedVehicle then
     local own = M.G.ownedVehicle()
     if own and own.id == id then pcall(M.G.applyBrakes, worn, id) end
+  end
+  -- a breakdown is not mended by a reset (or Unstuck): the flat tyre or failed brake goes back on
+  if g and not g.preview and g.car and g.car.breakdown and M.G.ownedVehicle then
+    local own = M.G.ownedVehicle()
+    if own and own.id == id then S.breakdownApplyAt = S.clock + 0.5 end
   end
   if S.busDamageWatch and S.busDamageWatch.id == id then S.busDamageWatch = nil end
   if S.storage and S.storage.id == id then S.storage = nil end
