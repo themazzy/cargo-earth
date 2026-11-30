@@ -798,6 +798,12 @@ test('freight follows the road only for a GPS route to its own stop, scaled from
   core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
   assert(job.pay == 1000 and job.roadFix and job.roadFix.delivery, 'the road is the straight line x 1.3 from here: no change')
   job.roadFix, s.dist = nil, 20000
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1, off = 400})
+  assert(not job.roadFix, 'off the planned route: it is planned again first')
+  core.onBeamNGEarthTeleported({})
+  core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
+  assert(not job.roadFix, 'right after a teleport the route is still the old one')
+  s.clock = s.clock + core.ROADFIX_HOLD_S + 1
   core.roadFixTick(job, 52000, {lat = 50.18, lon = 14, stops = 1})
   assert(job.km == 52 and job.pay == 1800, 'double the planned road: double the km, pay capped at twice')
 end)

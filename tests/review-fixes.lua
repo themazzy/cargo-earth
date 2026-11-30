@@ -61,7 +61,7 @@ assert(not ep.tick(state, 0, 50.01, 14.41, false, places, function(x) got[#got +
 assert(ep.tick(state, 0, 50.01, 14.41, true, places, function(x) got[#got + 1] = x end))
 assert(#calls == 1 and calls[1].opts.radius == 3000)
 calls[1].cb({ places = {}, pending = true })
-assert(#got == 0, 'a pending answer waits for the full one')
+assert(#got == 0, 'an empty pending answer waits for the full one')
 calls[1].cb({ places = { { id = 'r', name = 'Cafe', category = 'cafe', lat = 50.01, lon = 14.41 } }, next = 'c2' })
 assert(#calls == 2 and calls[2].opts.cursor == 'c2', 'the next page is asked')
 calls[2].cb({ places = { { id = 'h', name = 'Hotel', category = 'hotel', lat = 50.011, lon = 14.411 } } })
@@ -73,6 +73,15 @@ assert(#calls == 3 and calls[3].opts.radius == 3000, 'driving 5 km on asks round
 calls[3].cb({ places = {} })
 ep.tick(state, 7, 50.01, 14.41, true, places, function() end, function() return false end)
 assert(#calls == 4, 'a cell whose data was dropped is asked again')
+-- a pending answer with places (Earth still fetching cells; maybe never, on a dropped connection) is used meanwhile,
+-- and the full answer replaces it
+state, calls, got = {}, {}, {}
+ep.tick(state, 20, 50.21, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+calls[1].cb({ places = { { id = 'p', name = 'Cafe', category = 'cafe', lat = 50.21, lon = 14.41 } }, pending = true })
+assert(#got == 1 and #got[1].restaurants == 1, 'what Earth has now is used')
+calls[1].cb({ places = { { id = 'p', name = 'Cafe', category = 'cafe', lat = 50.21, lon = 14.41 },
+  { id = 'q', name = 'Pizza', category = 'restaurant', lat = 50.211, lon = 14.41 } } })
+assert(#got == 2 and got[2].release ~= got[1].release and #got[2].restaurants == 2, 'the full answer replaces it')
 -- a neighbour that shared places with a dropped cell is asked again too, as a new release that replaces it (Codex)
 state = {}
 calls, got = {}, {}
@@ -162,6 +171,21 @@ wreckPos = vec3(-995, 5, 1)          -- Earth shifted the origin by 1 km
 trailers.onRebased()
 local okW = pcall(trailers.watchTick, 0.1)
 assert(okW and (wreck:getPosition() - vec3(-995, 5, 1)):length() < 1e-6 and not wreckMoved, 'rebase: the wreck stays where the world put it')
+-- a stutter of 5 s in one frame does not end the watch: a jump on the next frame is still put back
+local putBack = false
+local wreck2 = { getPosition = function() return wreckPos end }
+scenetree.findObjectById = function(vid) return vid == 91 and wreck2 or findObj(vid) end
+trailers.watchPlaced(91, vec3(0, 0, 1), vec3(0, 1, 0))
+wreckPos = vec3(0, 0, 1)
+assert(pcall(trailers.watchTick, 5))
+wreckPos = vec3(6, 0, 1)
+local logWas = log
+log = function(_, _, msg) if tostring(msg):find('put back', 1, true) then putBack = true end end
+pcall(trailers.watchTick, 0.02)
+log = logWas
+assert(putBack, 'still watched after a long frame')
+scenetree.findObjectById = findObj
+wreckPos = vec3(-995, 5, 1)
 -- settling a little on its wheels is not a jump
 trailers.watchPlaced(90, wreckPos, vec3(0, 1, 0))
 wreckPos = vec3(-995, 5, 0.2)

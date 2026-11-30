@@ -1105,7 +1105,8 @@ local function watchTick(dt)
     local o = scenetree.findObjectById(tid)
     if not o or loaded[tid] then placedWatch[tid] = nil
     else
-      w.left = w.left - (dt or 0)
+      -- at most 0.1 s a frame: a stutter of seconds (a slow PC streaming Earth) must not end the watch in one frame
+      w.left = w.left - math.min(dt or 0, 0.1)
       local d = o:getPosition() - w.pos
       local moved = math.sqrt(d.x * d.x + d.y * d.y)
       if (moved > M.WATCH_JUMP_M or math.abs(d.z) > M.WATCH_RISE_M) and w.tries > 0 then

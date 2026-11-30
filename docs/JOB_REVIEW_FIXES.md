@@ -33,6 +33,12 @@ Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). 
 - **Unknown car trailers (L3).** The deck of a trailer without numbers (a modded one) is measured from its nodes.
 - **Local food (L6).** The "Local and pub" menu has no Czech dishes any more.
 
+- **Slow PCs and dropped connections.** The fallback also fills in while the helper has been searching or loading for
+  90 s (a slow PC or connection), and uses what Earth already has while it fetches the rest (on a dropped connection the
+  rest may never come). A wreck stays watched for its 3 s even through a stutter of several seconds. The road check
+  waits 15 s after a teleport or a world move, and skips a route you are off (it is about to be planned again). The
+  phone says "Cancel for free?" instead of "Cancel −0".
+
 Left as they are (deliberate exceptions to "native containers"): the invisible one-slot food bag for a car that fits
 no parcel box (L4), and stock loads on your own trailers, which are part swaps (L5).
 

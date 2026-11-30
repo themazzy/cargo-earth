@@ -62,6 +62,7 @@ M.RULES.taxi = M.TAXI_RULES
 M.jobSettings = require('cargoEarth/jobSettings')
 M.TOW_RELOAD_FEE = 150  -- putting a car that slid off back on the trailer
 M.STOP_SPEED = 1.5     -- m/s that counts as standing still
+M.EARTH_WAIT_S = 90   -- the helper busy this long without an answer: BeamNG.Earth's places fill in meanwhile
 M.SWAP_LEN = { van = 6, rigid = 9, semi = 7, bus = 12.5, coach = 13 }   -- metres a company vehicle takes (room check)
 M.random = function(...) return math.random(...) end   -- (tests replace it)
 M.INTACT_TIP = 0.06      -- a customer tips this share of the pay when the order arrives in perfect condition
@@ -2539,12 +2540,16 @@ local function tick(dt)
   if S.phase == 'toPickup' then finishPickup() else finishDelivery(false) end
 end
 
+M.ROADFIX_OFF_M = 150  -- metres off the planned route: it is about to be planned again
+M.ROADFIX_HOLD_S = 15  -- after a teleport or a world move
 M.ROADFIX_GPS_M = 300   -- the GPS destination must be the job's own stop (the player may route elsewhere)
 function M.roadFixTick(j, remainingM, rt)
   local roadfix = require('cargoEarth/roadfix')
   if not (j and S.dist and roadfix.applies(j)) or S.dist < 1000 or remainingM < S.dist * 0.9 then return end
   local leg = S.phase == 'toPickup' and 'pickup' or 'delivery'
   if type(j.roadFix) == 'table' and j.roadFix[leg] then return end
+  -- not right after a teleport or a world move (the route still measured from where you were), nor off the route
+  if S.clock < (S.roadFixHold or 0) or (tonumber(type(rt) == 'table' and rt.off) or 0) > M.ROADFIX_OFF_M then return end
   -- only a route to this leg's stop (Earth reports where the GPS goes; a route with waypoints is not ours)
   local d = target()
   if not (d and type(rt) == 'table' and type(rt.lat) == 'number' and type(rt.lon) == 'number')
@@ -3855,8 +3860,12 @@ local function helperTick(p)
   -- the helper is off or failing: BeamNG.Earth's own places keep the game playable (fewer of them, no addresses)
   local hs = helper.status().state
   S.earthPlaces = S.earthPlaces or {}
+  -- a slow PC or connection: the helper still searching or loading after EARTH_WAIT_S counts as down for now
+  if hs == 'searching' or hs == 'loading' then S.helperBusySince = S.helperBusySince or S.clock
+  else S.helperBusySince = nil end
+  local slow = S.helperBusySince ~= nil and S.clock - S.helperBusySince >= M.EARTH_WAIT_S
   require('cargoEarth/earthplaces').tick(S.earthPlaces, S.clock, p.lat, p.lon,
-    areas and (helper.enabled == false or hs == 'off' or hs == 'error'), earth.placesFn and earth.placesFn(), onHelperArea,
+    areas and (helper.enabled == false or hs == 'off' or hs == 'error' or slow), earth.placesFn and earth.placesFn(), onHelperArea,
     function(key) return S.fidx ~= nil and food.hasArea(S.fidx, key) end)
 end
 
@@ -6860,6 +6869,7 @@ end
 -- BeamNG.Earth moved the world's origin (modding API 1.7): positions worked out in the old frame are stale.
 function M.onBeamNGEarthRebased()
   S.busDamageWatch = nil
+  S.roadFixHold = S.clock + M.ROADFIX_HOLD_S
   marker.reset()
   trailers.onRebased()
 end
@@ -6870,6 +6880,7 @@ function M.onBeamNGEarthTeleported(info)
   trailers.onTeleported()
   -- teleporting during a job is allowed (Jan, 2026-11-30): a trailer left behind may be restored where you are now
   if S.job then S.job.trailerAt, S.trailerAtNext = nil, 0 end
+  S.roadFixHold = S.clock + M.ROADFIX_HOLD_S
   S.odometerPose = nil
   stopForceWatch()
   marker.reset()
