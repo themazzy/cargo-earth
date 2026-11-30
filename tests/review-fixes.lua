@@ -1,0 +1,142 @@
+-- Jan's job review (2026-11-30): freight follows the real road, BeamNG.Earth places stand in for the helper, trailers
+-- and wrecks only go where there is room and steady ground, left-hand traffic, measured decks.
+
+-- roadfix: once per leg, only upwards, pay capped, company pay untouched, free cancel on a far longer road
+local roadfix = require('cargoEarth/roadfix')
+local job = { haul = { tier = 'semi' }, km = 26, pickupKm = 2, pay = 1000, minutes = 60 }
+assert(roadfix.applies(job))
+assert(not roadfix.applies({ kind = 'food', haul = {} }) and not roadfix.applies({ haul = {}, route = {} }))
+assert(roadfix.apply(job, 'delivery', 28, 0, 55) == nil, 'within 15 %: nothing changes')
+assert(job.minutes == 60 and job.pay == 1000 and job.roadFix.delivery)
+assert(roadfix.apply(job, 'delivery', 80, 0, 55) == nil, 'once per leg')
+job = { haul = { tier = 'semi' }, km = 26, pickupKm = 2, pay = 1000, minutes = 60 }
+local r = roadfix.apply(job, 'delivery', 52, 0, 55)
+assert(r and r.minutes == 29 and r.pay == 800 and job.pay == 1800 and job.km == 52 and job.plannedKm == 26, 'double road: +29 min, +80 %')
+assert(not r.freeCancel)
+job = { haul = { tier = 'semi' }, km = 20, pay = 1000, minutes = 60 }
+r = roadfix.apply(job, 'delivery', 70, 0, 55)
+assert(r.pay == 800 and r.freeCancel and job.freeCancel, 'pay capped at twice the plan; free cancel past 2.5x')
+job = { haul = { tier = 'van' }, km = 20, pay = 1000, minutes = 60, companyShift = 'x' }
+r = roadfix.apply(job, 'delivery', 40, 0, 40)
+assert(r.pay == 0 and job.pay == 1000 and r.minutes == 30, 'company work: only the time follows the road')
+job = { haul = { tier = 'semi' }, km = 20, pickupKm = 5, pay = 1000, minutes = 60 }
+r = roadfix.apply(job, 'pickup', 13, 0, 55)
+assert(r.pay == 0 and r.minutes == 8 and job.pay == 1000, 'the pickup leg: time only')
+assert(roadfix.say('delivery', { minutes = 29, pay = 800, freeCancel = true }, 52):find('cancel this job for free', 1, true))
+
+-- earthplaces: Earth's places become a helper area; pending answers wait, pages follow, a failure retries later
+local ep = require('cargoEarth/earthplaces')
+local a = ep.area('500_144', {
+  { id = 'r1', name = 'Pizza Roma', category = 'pizza_restaurant', lat = 50.01, lon = 14.41 },
+  { id = 'r2', name = 'Bistro', category = 'restaurant', lat = 50.02, lon = 14.42 },
+  { id = 'f1', name = 'Shell', category = 'gas_station', lat = 50.03, lon = 14.43 },
+  { id = 'h1', name = 'Hotel Ruze', category = 'hotel', lat = 50.04, lon = 14.44 },
+  { id = 'w1', name = 'Big Logistics', category = 'logistics_service', lat = 50.05, lon = 14.45 },
+  { id = 'x1', name = 'Closed shop', category = 'hardware_store', lat = 50.05, lon = 14.45, open = 'permanently_closed' },
+  { id = 'n1', name = '', category = 'restaurant', lat = 50, lon = 14 },
+})
+assert(#a.restaurants == 1 and a.restaurants[1][7] == 'other' and a.restaurants[1][6] == 'Bistro', 'food by category')
+assert(#a.fuel == 1 and a.fuel[1][5] == 'f')
+assert(#a.autos == 1 and a.autos[1][5] == 't', 'a hotel is a taxi destination')
+assert(#a.depots == 1 and a.depots[1].t == 'yard', 'a logistics firm is a workplace')
+local customers = 0
+for _, rows in pairs(a.tiles) do customers = customers + #rows end
+assert(customers == 3, 'named places that are not pickups take orders: ' .. customers)
+local state, got, calls = {}, {}, {}
+local function places(lat, lon, opts, cb)
+  calls[#calls + 1] = { opts = opts, cb = cb }
+  return #calls
+end
+assert(not ep.tick(state, 0, 50.01, 14.41, false, places, function(x) got[#got + 1] = x end), 'helper fine: not used')
+assert(ep.tick(state, 0, 50.01, 14.41, true, places, function(x) got[#got + 1] = x end))
+assert(#calls == 1 and calls[1].opts.radius == 3000)
+calls[1].cb({ places = {}, pending = true })
+assert(#got == 0, 'a pending answer waits for the full one')
+calls[1].cb({ places = { { id = 'r', name = 'Cafe', category = 'cafe', lat = 50.01, lon = 14.41 } }, next = 'c2' })
+assert(#calls == 2 and calls[2].opts.cursor == 'c2', 'the next page is asked')
+calls[2].cb({ places = { { id = 'h', name = 'Hotel', category = 'hotel', lat = 50.011, lon = 14.411 } } })
+assert(#got == 1 and got[1].key == ep.key(50.01, 14.41) and #got[1].restaurants == 1 and #got[1].autos == 1)
+ep.tick(state, 5, 50.01, 14.41, true, places, function() end)
+assert(#calls == 2, 'an area that came is not asked again')
+
+-- trailers: ground near the truck's height, no roof; steady ground; room for a swap; measured deck
+local Vector = {}
+Vector.__index = Vector
+function vec3(x, y, z)
+  if type(x) == 'table' then return vec3(x.x, x.y, x.z) end
+  return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, Vector)
+end
+function Vector.__add(p, q) return vec3(p.x + q.x, p.y + q.y, p.z + q.z) end
+function Vector.__sub(p, q) return vec3(p.x - q.x, p.y - q.y, p.z - q.z) end
+function Vector.__mul(p, k) return vec3(p.x * k, p.y * k, p.z * k) end
+function Vector:dot(q) return self.x * q.x + self.y * q.y + self.z * q.z end
+function Vector:length() return math.sqrt(self:dot(self)) end
+function Vector:normalized() return self * (1 / self:length()) end
+log = log or function() end
+package.loaded['cargoEarth/trailers'] = nil
+local trailers = require('cargoEarth/trailers')
+local world = { ground = 0, roof = nil, wall = nil }
+castRayStatic = function(from, dir)
+  if dir.z < 0 then
+    if world.roof and from.z > world.roof then return from.z - world.roof end
+    return from.z - world.ground
+  elseif dir.z > 0 then
+    return world.roof and world.roof > from.z and world.roof - from.z or nil
+  end
+  return world.wall
+end
+assert(trailers.trailerGround(vec3(0, -16, 1), 1) == 0, 'ground behind the truck')
+world.roof = 4
+local z, why = trailers.trailerGround(vec3(0, -16, 1), 1)
+assert(not z and why:find('roof'), 'a roof or bridge over the spot: not there (' .. tostring(why) .. ')')
+world.roof = 8
+assert(trailers.trailerGround(vec3(0, -16, 1), 1) == 0, 'a high bridge 8 m up is fine (the old ray from 20 m landed on it)')
+world.roof = nil
+world.ground = -6
+assert(not trailers.trailerGround(vec3(0, -16, 1), 1), 'ground far below the truck (a road under a bridge): not there')
+world.ground = 0
+assert(trailers.noRoom('a wall'):find('^No room'))
+
+local spots = { vec3(10, 0, 1), vec3(16, 0, 1) }
+assert(not trailers.groundSteady(spots, 100), 'first look starts the wait')
+assert(not trailers.groundSteady(spots, 100.5))
+assert(trailers.groundSteady(spots, 101.1), 'the same ground for a second: steady')
+spots[2] = vec3(16, 0, 3)
+assert(not trailers.groundSteady(spots, 102), 'a mesh came in: the wait starts again')
+
+local function veh(id, p, dir)
+  return { getID = function() return id end, getPosition = function() return vec3(p) end,
+    getDirectionVector = function() return vec3(dir) end, getSpawnWorldOOBB = function() error('none') end }
+end
+local player = veh(1, vec3(0, 0, 1), vec3(0, 1, 0))
+local others = {}
+getPlayerVehicle = function() return player end
+getAllVehicles = function() local l = { player } for _, o in ipairs(others) do l[#l + 1] = o end return l end
+world.wall = nil
+assert(trailers.roomForSwap(12.5), 'open space: room for a bus')
+others[1] = veh(2, vec3(0, 6, 1), vec3(0, 1, 0))
+assert(not trailers.roomForSwap(12.5), 'a parked car 6 m ahead: no room for a bus')
+assert(trailers.roomForSwap(6), 'but room for a van')
+others = {}
+world.wall = 4
+local ok, wwhy = trailers.roomForSwap(12.5)
+assert(not ok and wwhy:find('wall'), 'a wall 4 m away')
+world.wall = nil
+
+local nodes = {}
+for x = -1, 1, 0.5 do
+  for y = -4, 4, 1 do nodes[#nodes + 1] = vec3(x, y, 0.7) end   -- the deck at 0.7 above the position
+end
+nodes[#nodes + 1] = vec3(0, 4.5, 1.6)    -- a ramp end (outside the middle third)
+nodes[#nodes + 1] = vec3(1.0, 0, 1.4)    -- a side rail (off the middle line)
+local trailer = { getPosition = function() return vec3(0, 0, 0.5) end, getNodeCount = function() return #nodes end,
+  getNodePosition = function(_, i) return nodes[i + 1] end }
+local h = trailers.measuredDeck(trailer, vec3(0, 1, 0), 0)
+assert(h and math.abs(h - 1.2) < 1e-6, 'deck measured from the middle nodes: ' .. tostring(h))
+
+-- left-hand traffic
+local borders = require('cargoEarth/borders')
+assert(borders.leftHand('GB') and borders.leftHand('JP') and not borders.leftHand('CZ') and not borders.leftHand(nil))
+
+getPlayerVehicle, getAllVehicles, castRayStatic = nil, nil, nil
+print('Review fixes: freight follows the road, Earth places fallback, trailer room and roofs, steady ground, bus room, deck, left-hand traffic')

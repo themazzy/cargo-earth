@@ -53,8 +53,9 @@ local menus = {
     { 'Cappuccino', 'Iced latte', 'Orange juice' } },
   fastfood = { { 'Chicken tenders', 'Fish sandwich', 'Grilled chicken wrap', 'Nugget meal' },
     { 'Fries', 'Coleslaw', 'Lemonade' } },
-  czech = { { 'Pork schnitzel', 'Goulash with dumplings', 'Fried cheese', 'Roast pork and cabbage' },
-    { 'Potato pancakes', 'Cucumber salad', 'Kofola' } },
+  -- local and pub food anywhere on Earth (the category id stays 'czech' for older saves and the helper's rows)
+  czech = { { 'Roast chicken with potatoes', 'Beef stew', 'Schnitzel with salad', 'Grilled pork with vegetables' },
+    { 'Potato wedges', 'House salad', 'Lemonade' } },
   pub = { { 'Roast chicken', 'Sausage and mash', 'Grilled pork chops', 'Mushroom stew' },
     { 'Roast potatoes', 'Pickles', 'Sparkling water' } },
   other = { { 'Grilled chicken bowl', 'Roasted vegetable wrap', 'Soup and sandwich', 'Baked pasta' },

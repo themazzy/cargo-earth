@@ -67,6 +67,13 @@ function M.worldXY(p, pt)
   return east, north
 end
 
+-- Earth's own places (modding API 1.4): a function(lat, lon, opts, callback), or nil on an Earth without it.
+function M.placesFn()
+  local a = api()
+  if not has(a, 'places') or type(a.places) ~= 'function' then return nil end
+  return function(lat, lon, opts, cb) return a.places(lat, lon, opts, cb) end
+end
+
 function M.place()
   local a = api()
   return a and a.place and a.place() or nil

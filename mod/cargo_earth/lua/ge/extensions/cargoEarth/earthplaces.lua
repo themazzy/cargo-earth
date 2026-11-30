@@ -1,0 +1,129 @@
+-- cargoEarth/earthplaces: when the Cargo Earth helper is off or failing, the places around the player come from
+-- BeamNG.Earth itself (modding API 1.4 places(): Overture places from the map cells the app has, 3 km round a point).
+-- Fewer than the helper streams (no addresses: customers and passengers are other named places), but the game stays
+-- playable (Jan's review, 2026-11-30). The answer is turned into the helper's /v1/area shape, so the rest of the mod
+-- takes it as it takes a helper area, and a helper area with the same key replaces it later.
+-- Pure rules plus a tick that is handed the Earth call.
+local M = {}
+M.AREA = 0.1            -- the helper's area size (degrees): the same keys
+M.TILE = 0.05           -- the helper's address tile size
+M.RADIUS_M = 3000
+M.LIMIT = 200           -- rows a page
+M.PAGES = 4             -- pages asked for one area at most
+M.RETRY_S = 60          -- a failed or empty area is asked again after this long
+M.RELEASE = 'earth-places'
+
+-- Overture categories, as the helper reads them (cargo_earth_helper.py FOOD, CATS, FUEL, AUTO_RULES, DEPOT_RULES), in
+-- Lua patterns over the category text.
+M.FOOD = { restaurant = true, fast_food_restaurant = true, casual_eatery = true, cafe = true, coffee_shop = true,
+  food_truck_stand = true, food_court = true }
+M.GROCERY = { grocery_store = true, supermarket = true, convenience_store = true }
+M.CATS = {
+  { 'pizza', { 'pizza' } }, { 'burger', { 'burger' } },
+  { 'asian', { 'asian', 'chinese', 'vietnam', 'thai', 'japan', 'sushi', 'korean', 'indian', 'ramen', 'noodle' } },
+  { 'kebab', { 'kebab', 'turkish', 'middle_eastern', 'falafel', 'gyro', 'mediterranean', 'greek', 'lebanese' } },
+  { 'italian', { 'italian', 'pasta' } }, { 'mexican', { 'mexican', 'latin', 'taco', 'burrito' } },
+  { 'cafe', { 'cafe', 'coffee', 'bakery', 'pastry', 'dessert', 'cake', 'bagel', 'breakfast' } },
+  { 'fastfood', { 'fast_food', 'chicken', 'hot_dog', 'sandwich', 'fried', 'fish_and_chips' } },
+  { 'czech', { 'european', 'traditional', 'pub', 'beer_garden', 'brasserie', 'gastropub' } },
+}
+M.FUEL = { gas_station = 'f', truck_gas_station = 'f', ev_charging_station = 'e' }
+M.AUTOS = {
+  { 'p', { 'auto_parts', 'automotive_parts', 'car_parts', 'tire_dealer', 'tire_shop', 'tire_store' } },
+  { 'g', { 'auto_repair', 'automotive_repair', 'automotive_service', 'auto_service', 'car_repair', 'car_service',
+    'auto_body', 'body_shop', 'collision', 'mechanic', 'oil_change', 'car_dealer', 'tire_repair' } },
+  { 't', { 'airport', 'train_station', 'railway_station', 'bus_station', 'museum', 'tourist_attraction', 'landmark',
+    'castle', 'palace', 'monument', 'zoo', 'aquarium', 'amusement_park', 'theme_park', 'stadium', 'concert_hall',
+    'opera', 'theatre', 'theater', 'cathedral', 'basilica', 'botanical_garden', 'observatory', 'hotel', 'resort',
+    'convention_center', 'exhibition_center' } },
+}
+M.DEPOTS = {
+  { 'fuel', { 'fuel_depot', 'fuel_terminal', 'oil_refiner', 'petroleum', 'fuel_supplier' } },
+  { 'yard', { 'warehous', 'distribution', 'logistics', 'wholesale', 'courier', 'freight', 'shipping', 'manufactur',
+    'industrial', 'factory', 'sawmill', 'lumber' } },
+  { 'shop', { 'hardware', 'home_improvement', 'building_material', 'furniture', 'electronics', 'appliance',
+    'auto_parts', 'grocery', 'supermarket', 'hypermarket', 'department_store' } },
+}
+
+local function finite(x) return type(x) == 'number' and x == x and x ~= math.huge and x ~= -math.huge end
+
+local function first(rules, text)
+  for _, r in ipairs(rules) do
+    for _, word in ipairs(r[2]) do
+      if text:find(word, 1, true) then return r[1] end
+    end
+  end
+end
+
+function M.key(lat, lon) return math.floor(lat / M.AREA) .. '_' .. math.floor(lon / M.AREA) end
+local function tileKey(lat, lon) return math.floor(lat / M.TILE) .. '_' .. math.floor(lon / M.TILE) end
+
+-- Earth's places { id, name, category, lat, lon, open } -> a helper area for `key` (the same rows the helper sends).
+function M.area(key, places)
+  local out = { key = key, release = M.RELEASE, areaFormat = 'earth', restaurants = {}, grocers = {}, fuel = {},
+    autos = {}, depots = {}, tiles = {}, houses = false }
+  for _, p in ipairs(type(places) == 'table' and places or {}) do
+    local lat, lon, name = type(p) == 'table' and p.lat, type(p) == 'table' and p.lon, type(p) == 'table' and p.name
+    if finite(lat) and finite(lon) and math.abs(lat) <= 90 and math.abs(lon) <= 180 and type(name) == 'string'
+      and name ~= '' and p.open ~= 'permanently_closed' and p.open ~= 'temporarily_closed' then
+      local id = 'earth:' .. tostring(p.id or string.format('%.5f,%.5f', lat, lon))
+      local cat = type(p.category) == 'string' and p.category or ''
+      local la, lo = math.floor(lat * 1e6 + 0.5) / 1e6, math.floor(lon * 1e6 + 0.5) / 1e6
+      if M.FOOD[cat] then
+        out.restaurants[#out.restaurants + 1] = { id, la, lo, la, lo, name, first(M.CATS, cat .. ' ' .. name:lower()) or 'other', '' }
+      elseif M.GROCERY[cat] then
+        out.grocers[#out.grocers + 1] = { id, la, lo, la, lo, name, 'grocery', '' }
+      end
+      if M.FUEL[cat] then out.fuel[#out.fuel + 1] = { id, la, lo, name, M.FUEL[cat], '' } end
+      local auto = first(M.AUTOS, cat)
+      if auto then out.autos[#out.autos + 1] = { id, la, lo, name, auto, '' } end
+      local depot = first(M.DEPOTS, cat)
+      if depot then
+        out.depots[#out.depots + 1] = { id = id, n = name, g = { la, lo }, t = depot, town = '', source = 'BeamNG.Earth',
+          access = 'candidate' }
+      end
+      -- every named place that isn't a pickup is somewhere an order or a passenger can go (no street addresses here)
+      if not M.FOOD[cat] and not M.FUEL[cat] then
+        local t = tileKey(la, lo)
+        out.tiles[t] = out.tiles[t] or {}
+        table.insert(out.tiles[t], { la, lo, la, lo, name, '' })
+      end
+    end
+  end
+  return out
+end
+
+-- state: {} kept by the caller. Asks Earth for the area round the player when the helper can't: helperDown = true.
+-- places(lat, lon, opts, cb) is Earth's call (nil when this Earth has none); onArea(area) gets each built area.
+-- Returns true while the fallback is in use.
+function M.tick(state, now, lat, lon, helperDown, places, onArea)
+  if not helperDown or type(places) ~= 'function' or not (finite(lat) and finite(lon)) then
+    state.active = nil
+    return false
+  end
+  state.active = true
+  state.done = state.done or {}
+  local key = M.key(lat, lon)
+  local d = state.done[key]
+  if d and (d.ok or now < (d.at or 0) + M.RETRY_S) then return true end
+  if state.asking and now < state.asking + 160 then return true end
+  state.asking = now
+  local rows, pages = {}, 0
+  local function ask(cursor)
+    local ok, id = pcall(places, lat, lon, { radius = M.RADIUS_M, limit = M.LIMIT, cursor = cursor }, function(r)
+      if type(r) ~= 'table' then return end
+      if r.pending then return end   -- the full answer comes again once Earth has every cell
+      for _, p in ipairs(type(r.places) == 'table' and r.places or {}) do rows[#rows + 1] = p end
+      pages = pages + 1
+      if r.next and pages < M.PAGES then ask(r.next) return end
+      state.asking = nil
+      state.done[key] = { ok = #rows > 0, at = now, n = #rows }
+      if #rows > 0 then onArea(M.area(key, rows)) end
+    end)
+    if not ok or not id then state.asking = nil state.done[key] = { ok = false, at = now } end
+  end
+  ask(nil)
+  return true
+end
+
+return M

@@ -1,0 +1,35 @@
+# Job review fixes (2026-11-30)
+
+Jan's all-job review found where jobs can fail on BeamNG.Earth (report: https://claude.ai/artifact/AAYMEob9a8iwvRNMQKTYv7).
+Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). The rest is fixed here:
+
+- **Trailers need room (H1).** Every job trailer (company semi trailer at the pickup, Restore trailer, the tow trailer
+  brought back, a stock-load swap) checks for vehicles and walls behind the truck, and finds its ground with a ray from
+  just above the truck, not from 20 m up (that stopped on roofs and bridges). The ground must be within 3.5 m of the
+  truck's height with 4 m of headroom. Without room: "No room for the trailer (...). Pull forward onto open, level ground
+  and stop again." A stock-load swap puts the new trailer where the old one stood.
+- **Freight follows the real road (H2, `roadfix.lua`).** Freight, tanker and long-haul jobs are planned from the
+  straight line x 1.3. Once Earth's GPS knows the road of a leg, a longer road (over 15 %) adds time, and on the delivery
+  leg pay (the distance part, up to twice the planned km; company work keeps its pay). A road 2.5 times the plan or more
+  can be cancelled for free.
+- **Earth places when the helper is off (M1, `earthplaces.lua`).** With the helper off or failing, BeamNG.Earth's own
+  `places()` (modding API 1.4, 3 km) fill the same area slots: restaurants, grocers, fuel stations, taxi destinations,
+  workplaces, and other named places as customers (there are no street addresses this way). A helper area replaces it.
+- **Company vehicles need room (M2).** A bus, coach or company truck replaces your car only with room for its length
+  ahead and behind; at a bus depot the player is asked to park in open space and it tries again.
+- **Wrecks wait for steady ground (M3).** The broken-down car is put by the road only within 120 m of the pickup or
+  below about 30 km/h, after the ground at its spot held still for a second, and it is watched for 3 s after: if Earth
+  streams a mesh in and it jumps more than 1 m, it is put back (twice at most; the damage is excused).
+- **Unstuck undoes the last knock (M4).** Orders, parcels and taxi passengers get back the condition a knock in the last
+  30 s cost them, as bus passengers already did. An order ruined outright is still lost.
+- **Coach trip home (M6).** When Earth has not taken you back within 120 s it tries once more; if it still can't, the
+  shift is settled where you are and the message says your car is waiting there.
+- **Trailer restore (L1).** A lost job trailer is restored only within 1 km of where it was last with you.
+- **Left-hand traffic (L2).** Tow roadside spots go to the curb side (the left in GB, JP, AU, IN, ZA...).
+- **Unknown car trailers (L3).** The deck of a trailer without numbers (a modded one) is measured from its nodes.
+- **Local food (L6).** The "Local and pub" menu has no Czech dishes any more.
+
+Left as they are (deliberate exceptions to "native containers"): the invisible one-slot food bag for a car that fits
+no parcel box (L4), and stock loads on your own trailers, which are part swaps (L5).
+
+Untested in game.
