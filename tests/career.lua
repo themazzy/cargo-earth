@@ -826,6 +826,16 @@ test('a helper area takes over from the BeamNG.Earth fallback cells inside it', 
   assert(not food.hasArea(s.fidx, 'earth:2133_1167') and s.earthPlaces.done['earth:2133_1167'] == nil)
   assert(not s.idx.byId['earth:y'] and not s.idx.byId['ce:stream:earth:y'], 'the Earth workplace went')
   assert(s.autoIdx.ids.o2 and not s.autoIdx.ids['earth:t'], 'car places are not listed twice')
+  -- a cell just outside the area whose answer reached across its edge goes too; one far away stays (Codex)
+  core.onHelperArea({key = 'earth:2134_1167', areaFormat = 'earth', release = 'earth-places:2', grocers = {}, tiles = {},
+    restaurants = {{'earth:edge', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', ''}}})
+  core.onHelperArea({key = 'earth:2150_1167', areaFormat = 'earth', release = 'earth-places:3', grocers = {}, tiles = {},
+    restaurants = {{'earth:far', 43.0, 23.35, 43.0, 23.35, 'Far Pizza', 'pizza', ''}}})
+  core.onHelperArea({key = '427_233', release = 'r', grocers = {}, tiles = {},
+    restaurants = {{'o3', 42.701, 23.35, 42.701, 23.35, 'Edge Pizza', 'pizza', 'Sofia'}}})
+  local ids = {}
+  for _, x in ipairs(s.fidx.restaurants) do ids[x.id] = true end
+  assert(ids.o3 and not ids['earth:edge'] and ids['earth:far'], 'the edge place is the helper\'s now')
 end)
 
 test('BeamNG.Earth fallback addresses never replace a helper tile and merge across cells', function()

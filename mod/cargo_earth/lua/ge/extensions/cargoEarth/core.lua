@@ -3664,11 +3664,21 @@ function M.dropEarthUnder(key)
   local r, c = tostring(key):match('^(%-?%d+)_(%-?%d+)$')
   if not (r and S.fidx and S.fidx.areas) then return end
   r, c = tonumber(r), tonumber(c)
-  local per = math.floor(0.1 / require('cargoEarth/earthplaces').CELL + 0.5)   -- earth cells across a helper area
+  -- every cell whose answer (RADIUS_M round a point in it) can reach into the helper area: a place near the edge
+  -- belongs to the first area that brought it, so a cell left out would keep it from the helper's rows (Codex)
+  local ep = require('cargoEarth/earthplaces')
+  local s0, w0, n0, e0 = r * 0.1, c * 0.1, (r + 1) * 0.1, (c + 1) * 0.1
+  local dLat = ep.RADIUS_M / 111320
+  local dLon = dLat / math.max(0.2, math.cos(math.rad((s0 + n0) / 2)))
   local gone = {}
   for _, k in ipairs(S.fidx.areas.order) do
     local er, ec = k:match('^earth:(%-?%d+)_(%-?%d+)$')
-    if er and math.floor(tonumber(er) / per) == r and math.floor(tonumber(ec) / per) == c then gone[#gone + 1] = k end
+    if er then
+      local cs, cw = tonumber(er) * ep.CELL, tonumber(ec) * ep.CELL
+      if cs < n0 + dLat and cs + ep.CELL > s0 - dLat and cw < e0 + dLon and cw + ep.CELL > w0 - dLon then
+        gone[#gone + 1] = k
+      end
+    end
   end
   for _, k in ipairs(gone) do
     food.dropArea(S.fidx, k)
