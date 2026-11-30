@@ -1,7 +1,7 @@
 # Cargo Earth 0.12.3
 
-Hotfix release with own trailers for freight, trailers behind cars, vans and box trucks, and fixes for loading a save (burst tyres,
-damage put back on ground that was still loading) and for a drop-off that would not count.
+Own trailers for freight, trailers behind cars, vans and box trucks, business signs, fairer tow jobs, a text size
+setting, and fixes from a review of every job, for loading a save (burst tyres) and for the dash phone.
 
 **Update the mod.** The helper only changes its version number, so 0.12.x helpers keep working; the installer updates
 both anyway. Run `CargoEarthSetup.exe` (Windows) or `CargoEarthSetup-linux-x86_64` (Linux) and choose 1, or replace
@@ -45,7 +45,45 @@ trailer rules are in `docs/CAREER_OWN_TRAILERS.md`.
 - **No more cars for 0.** A cheap worn listing or a mod car with a placeholder value could be priced at 0 CZK. Every
   car now costs at least 250, mod configs valued under 100 are not sold, and saved listings at 0 are lifted.
 
+- **Modded tractors** (such as the Segra) are found by their fifth wheel coupler, so they no longer show as rigid
+  trucks on the Freight tab.
+
+## Tow jobs
+- **Pay at least 75 %** even with damage. The car is already broken and going to a workshop; the full 25 % cut comes at
+  5,000 new damage (before, up to 80 % could be lost).
+- **Strap down (experimental).** At the pickup the phone offers *Load car on trailer* or *Load and strap down
+  (experimental)*. Strapped cars are held on the deck and the foot brake is held too; the straps break in a crash.
+- **Damage you could not help is excused**: while the car settles on the deck, during a game hitch, a teleport or an
+  Earth world move.
+- The wreck is placed only once you are close or slow and the ground under it holds still, and it is put back if it
+  jumps.
+
+## Job review fixes
+- **Trailers get room.** Every job trailer spawn (company semi, Restore trailer, tow restore, stock load swap) checks
+  for vehicles and walls behind the truck, also on hills, and finds the ground near the truck instead of on a roof
+  or bridge above it. The company vehicle needs room for its length before it replaces your car.
+- **Freight paid by the real road.** Freight, tanker and long-haul legs use the GPS road once it is planned: more time,
+  and more pay on the delivery leg when the road is longer (up to 2x the planned km). A road at least 2.5x the plan
+  lets you cancel for free.
+- **Work without the helper.** With the helper off or failing, BeamNG.Earth's own places (3 km around you) give
+  restaurants, grocers, fuel stations, taxi destinations, workplaces and customers.
+- Unstuck gives back order, parcel or taxi condition lost to a knock in the last 30 s. A lost job trailer is restored
+  only within 1 km of where it was last with you. Tow roadside spots go to the correct curb in left-hand traffic.
+  The coach trip home settles the car properly and says where it is. The bus depot retries instead of a lasting error.
+
+## Business signs
+- Restaurants, grocers, workplaces, fuel stations, chargers, parts shops and workshops near you (within 250 m) get a
+  sign with their real name and a type icon, on the wall facing the road, or on posts by the road when there is no
+  building. Menu > Settings > **Business signs** turns them off. Based on the MIT-licensed BeamNG.Earth Business Signs
+  add-on by wyo-backroads.
+
+## Phone and Menu
+- **Text size** (Small / Normal / Large) in Settings, for the phone, the dash phone and the Menu.
+- Buttons keep whole words on a narrow phone; Settings rows are spaced and aligned.
+
 ## Dash phone
+- **Rounded phone.** The dash phone has a rounded case and screen, and the dash page no longer draws a second phone
+  frame.
 - **Side buttons follow the screen.** The six buttons beside the dash phone do what fits the page shown (Accept and
   Decline on an order, Play and next station on Radio, zoom and routes on Map, Close in the Menu). Each button's label
   in the cabin says what it does now; a button with nothing to do has no label. Four buttons below the phone switch
