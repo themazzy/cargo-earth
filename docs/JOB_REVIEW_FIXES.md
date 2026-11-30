@@ -42,6 +42,9 @@ Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). 
   On a hill, the flat ray hit the rising road behind a truck parked facing downhill and said "No room". The ground is
   sampled every 2 m, looking down from the ray's own height (so a carport roof is never taken for ground), and
   ground rising more than 0.6 m in one step counts as something in the way, not road.
+- **Settings spacing (round 7).** Settings rows sat in plain wrapper blocks, so the list's spacing did not reach them and
+  they touched. They now sit in a spaced stack, the dash position rows line up, and the two career buttons share a row.
+  The layout test fails if rows are grouped in a plain wrapper again.
 - **Late Earth answers (round 6).** An Earth places answer that arrives after its ask timed out still fills its cell,
   but no longer cancels the newer ask, so two asks no longer run side by side.
 
