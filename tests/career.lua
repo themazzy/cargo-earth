@@ -3141,7 +3141,7 @@ test('tow rules: who can tow, offers to a workshop, cars on board, damage costs 
   assert(tow.fits('light', 'small') and tow.fits('light', 'light') and not tow.fits('light', 'heavy') and not tow.fits('heavy', 'small'))
   assert(tow.weak('small', { power = 55, weight = 900 }) == false and tow.weak('light', { power = 55, weight = 900 }), 'the small trailer is light')
   assert(tow.onBoard({ 1, 5.9, 7, nil }) == 2)
-  assert(tow.condition(0) == 100 and tow.condition(600) == 90 and tow.condition(1e9) == 100 - tow.MAX_LOSS)
+  assert(tow.condition(0) == 100 and tow.condition(2000) == 90 and tow.condition(1e9) == 75 and tow.condition(1e9) == 100 - tow.MAX_LOSS)
 end)
 
 test('a tow job: the car goes on the trailer, slides off, is loaded again and towed to a workshop', function()
@@ -3272,10 +3272,10 @@ test('a tow job: the car goes on the trailer, slides off, is loaded again and to
     assert(spawned == 0 and c.money == 1000 - core.TOW_RELOAD_FEE and job.tow.onBoard == 1)
     assert(job.tow.damage0 == 500 and damage == 800)
     advance(core, 8)
-    damage = damage + 600           -- 10 % worse on the way, 5 % before the reload
+    damage = damage + 600           -- 900 new damage in all: 4 % (200 per 1 %)
     advance(core, 30)
     assert(not s.job, 'delivered')
-    assert(s.phone.lastDone.cargoCondition == 85 and s.phone.lastDone.pay <= math.floor(job.pay * 0.85 + 0.5))
+    assert(s.phone.lastDone.cargoCondition == 96 and s.phone.lastDone.pay <= math.floor(job.pay * 0.96 + 0.5))
     assert(c.history[1].kind == 'tow')
     -- a cancelled tow job takes its trailer and car(s) along
     pose.lat, pose.lon = here[1], here[2]

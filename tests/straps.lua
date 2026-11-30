@@ -71,10 +71,22 @@ require('cargoEarth/earth').towWorldMoving = function() return false end
 local damage = 0
 map = { objects = { [2] = { damage = 0 } } }
 local function setDamage(d) damage = d map.objects[2].damage = d end
+local function tick(dt) trailers.update(dt or 1 / 60, dt or 1 / 60) end
 assert(trailers.adopt('cartrailer'))
+-- loose unless the player picks the straps when loading (Jan: experimental choice)
+assert(trailers.loadTowed({ 'covet' }))
+assert(trailers.strappedCount() == 0, 'loose by default')
+-- a loose car still settles: its settling damage is excused too (Codex)
+trailer.v = vec3(0, 20, 0)
+tick()
+local e0 = trailers.towExcusedDamage()
+setDamage(damage + 50)
+tick()
+assert(trailers.towExcusedDamage() == e0 + 50, 'loose settling damage excused')
+trailer.v = vec3(0, 0, 0)
+trailers.setStrapping(true)
 assert(trailers.loadTowed({ 'covet' }))
 assert(trailers.strappedCount() == 1)
-local function tick(dt) trailers.update(dt or 1 / 60, dt or 1 / 60) end
 -- settling: the car may still move, and damage then is not the driver's
 trailer.v = vec3(0, 20, 0)   -- already on the move (a speed jump would read as a crash)
 tick()

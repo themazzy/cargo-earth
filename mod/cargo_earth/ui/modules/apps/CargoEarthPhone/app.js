@@ -2410,7 +2410,7 @@ angular.module('beamng.apps')
           '<div class="cep-sub" ng-if="s.incoming.tow && s.incoming.tow.wreck"><b>{{ s.incoming.tow.wreck }}</b></div>' +
           '<div class="cep-sub cep-warn" ng-if="s.incoming.tow && s.incoming.tow.weak">Your car may struggle: little power for this load.</div>' +
           '<div class="cep-sub" ng-if="s.incoming.tow">{{ s.incoming.tow.cars > 1 ? s.incoming.tow.cars + " cars go" : "The car goes" }} ' +
-            'on {{ s.incoming.tow.borrow ? "a borrowed" : "your" }} {{ s.incoming.tow.trailer.toLowerCase() }}, strapped down. The straps can break in a crash: damage costs pay.</div>' +
+            'on {{ s.incoming.tow.borrow ? "a borrowed" : "your" }} {{ s.incoming.tow.trailer.toLowerCase() }}, loose, or strapped down (experimental) if you choose it when loading. Damage costs pay.</div>' +
           '<div class="cep-sub" ng-if="s.incoming.tow && s.incoming.tow.borrow">You first pick the trailer up at the workshop. ' +
             'With your own (your firm buys one at its headquarters, then Take it out there) you skip that.</div>' +
           '<div class="cep-row cep-load" ng-if="s.incoming.load" aria-label="How much to load">' +
@@ -2540,6 +2540,7 @@ angular.module('beamng.apps')
         '<div ng-if="!s.bus.line" class="cep-actionbar">' +
         '<button class="cep-btn go" ng-if="s.active.towHitch" ng-click="act(\'towHitch\')">Hitch trailer again</button>' +
         '<button class="cep-btn go" ng-if="s.active.towWaiting" ng-click="act(\'towLoad\')">Load {{ s.active.tow.cars > 1 ? "cars" : "car" }} on trailer</button>' +
+        '<button class="cep-btn" ng-if="s.active.towWaiting" title="Holds the car on the deck; the straps break in a crash." ng-click="act(\'towLoad\', \'strap\')">Load and strap down (experimental)</button>' +
         '<button class="cep-btn go" ng-if="s.active.canRestoreTrailer && !s.active.towWaiting && !s.active.towHitch" ng-click="act(\'restoreTrailer\')">' +
           '{{ s.active.tow ? (s.active.reloadFee ? "Reload cars: " + fmt.money(s.active.reloadFee) : "Restore tow load (free)") : "Restore assigned trailer" }}</button>' +
         '<button class="cep-btn go" ng-if="s.active.canHandover" title="No gate you can reach? The site staff come out to you." ' +
