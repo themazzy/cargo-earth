@@ -248,4 +248,4 @@ Report bugs through [GitHub Issues](https://github.com/themazzy/cargo-earth/issu
 
 ## Licence
 
-Code: [MIT](LICENSE). The phone's OSM map shows OpenFreeMap tiles (© OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors), passed on by the helper. Bundled data: Natural Earth (public domain). Data the helper loads: Overture Maps Foundation and OpenStreetMap contributors under their licences (see [LICENSE](LICENSE)).
+Code: [MIT](LICENSE). The business signs' mesh writing and wall search follow the MIT-licensed [BeamNG.Earth Business Signs](https://github.com/wyo-backroads/Beamngearth-Business-Signs) add-on (© 2026 wyo-backroads, TecnaGamer); their letters are drawn from Roboto Condensed Bold (SIL Open Font License 1.1, `art/cargoEarth/signs/RobotoCondensed-OFL.txt`) and their icons are Cargo Earth's own. The phone's OSM map shows OpenFreeMap tiles (© OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors), passed on by the helper. Bundled data: Natural Earth (public domain). Data the helper loads: Overture Maps Foundation and OpenStreetMap contributors under their licences (see [LICENSE](LICENSE)).
