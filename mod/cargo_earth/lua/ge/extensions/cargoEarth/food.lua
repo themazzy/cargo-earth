@@ -175,12 +175,22 @@ function M.addArea(idx, data, onDrop)
     end
   end
   local tiles = {}
+  local partial = data.areaFormat == 'earth'
   for k, rows in pairs(data.tiles or {}) do
-    idx.extraTiles[k] = rows
-    idx.extraTileOwners[k] = data.key
+    if partial then
+      -- BeamNG.Earth's places cover 3 km, not whole tiles: kept apart per cell, merged, and used only where no helper
+      -- tile has the full address list (Codex)
+      idx.partialTiles = idx.partialTiles or {}
+      idx.partialTiles[k] = idx.partialTiles[k] or {}
+      idx.partialTiles[k][data.key] = rows
+      if idx.partialMerged then idx.partialMerged[k] = nil end
+    else
+      idx.extraTiles[k] = rows
+      idx.extraTileOwners[k] = data.key
+    end
     tiles[#tiles + 1] = k
   end
-  idx.areas.byKey[data.key] = { ids = ids, tiles = tiles, hasGrocers = hasGrocers, revision = revision }
+  idx.areas.byKey[data.key] = { ids = ids, tiles = tiles, hasGrocers = hasGrocers, revision = revision, partial = partial }
   table.insert(idx.areas.order, data.key)
   while #idx.areas.order > M.MAX_AREAS do
     local key = idx.areas.order[1]
@@ -197,7 +207,14 @@ function M.dropArea(idx, key)
   for _, r in ipairs(idx.restaurants) do if not a.ids[r.id] then keep[#keep + 1] = r end end
   idx.restaurants = keep
   for _, k in ipairs(a.tiles) do
-    if not idx.extraTileOwners or idx.extraTileOwners[k] == key then
+    if a.partial then
+      local parts = idx.partialTiles and idx.partialTiles[k]
+      if parts then
+        parts[key] = nil
+        if next(parts) == nil then idx.partialTiles[k] = nil end
+      end
+      if idx.partialMerged then idx.partialMerged[k] = nil end
+    elseif not idx.extraTileOwners or idx.extraTileOwners[k] == key then
       idx.extraTiles[k] = nil
       if idx.extraTileOwners then idx.extraTileOwners[k] = nil end
     end
@@ -218,7 +235,26 @@ local function tile(idx, row, col)
     if #idx.order > M.TILE_CACHE then idx.tiles[table.remove(idx.order, 1)] = nil end
   end
   -- The bundled addresses already have road-side stop points. Fill the gaps with streamed tiles.
-  return t or (idx.extraTiles and idx.extraTiles[key]) or nil
+  return t or (idx.extraTiles and idx.extraTiles[key]) or M.partialTile(idx, key)
+end
+
+-- The BeamNG.Earth fallback rows of one tile, from every cell that sent some, merged once (no duplicate places).
+function M.partialTile(idx, key)
+  local parts = idx.partialTiles and idx.partialTiles[key]
+  if not parts then return nil end
+  idx.partialMerged = idx.partialMerged or {}
+  local m = idx.partialMerged[key]
+  if m then return m end
+  m = {}
+  local seen = {}
+  for _, rows in pairs(parts) do
+    for _, r in ipairs(rows) do
+      local id = tostring(r[1]) .. ',' .. tostring(r[2]) .. ',' .. tostring(r[5])
+      if not seen[id] then seen[id] = true m[#m + 1] = r end
+    end
+  end
+  idx.partialMerged[key] = m
+  return m
 end
 
 -- address rows in the tiles touching a box of maxKm round (lat, lon)

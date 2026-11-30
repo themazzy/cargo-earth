@@ -770,6 +770,21 @@ test('replacing a streamed release updates addresses and eviction respects tile 
   assert(fidx.extraTiles.tile[1][1] == 3)
 end)
 
+test('BeamNG.Earth fallback addresses never replace a helper tile and merge across cells', function()
+  local fidx = food.index({restaurants = {}, cats = {}, tile = 0.01}, function() return nil end)
+  food.addArea(fidx, {key = 'h', release = 'r', restaurants = {}, grocers = {}, tiles = {tile = {{1}, {2}, {3}}}})
+  food.addArea(fidx, {key = 'earth:1_1', release = 'earth-places', areaFormat = 'earth', restaurants = {}, grocers = {},
+    tiles = {tile = {{9}}, other = {{'a', 1, 1, 1, 1}}}})
+  food.addArea(fidx, {key = 'earth:1_2', release = 'earth-places', areaFormat = 'earth', restaurants = {}, grocers = {},
+    tiles = {other = {{'b', 2, 2, 2, 2}, {'a', 1, 1, 1, 1}}}})
+  assert(#fidx.extraTiles.tile == 3, 'the helper tile keeps its full list')
+  assert(#food.partialTile(fidx, 'other') == 2, 'two cells merge, the shared place once')
+  food.dropArea(fidx, 'earth:1_1')
+  assert(#food.partialTile(fidx, 'other') == 2 and #fidx.extraTiles.tile == 3)
+  food.dropArea(fidx, 'earth:1_2')
+  assert(food.partialTile(fidx, 'other') == nil)
+end)
+
 test('sparse contract search retains both viable recipients and existing range limits', function()
   local sparse = jobs.index({depots = {
     {id = 'rural-yard', n = 'Rural Yard', t = 'producer', s = 'S', g = {50,14}},
