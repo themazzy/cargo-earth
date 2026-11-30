@@ -119,12 +119,28 @@ end
 
 -- What kind of vehicle this is: 'semi' (a tractor), 'rigid' (a box truck), 'van', 'suv' (an SUV or a pickup) or
 -- 'car'; nil without a vehicle.
-function M.carrier(vehicle)
-  if not vehicle then return end
+-- A fifth wheel on the vehicle: a part named like the stock ones, or (any truck, modded ones too, whatever their parts
+-- are called) a node the game couples semi-trailers to (couplerTag fifthwheel, as core_vehicles reads it from vdata).
+M.FIFTH_WHEEL_TAGS = { fifthwheel = true, fifthwheel_v2 = true }
+function M.hasFifthWheel(vehicle)
+  if type(vehicle) ~= 'table' then return false end
   for _, part in pairs(vehicle.slotPartMap or {}) do
     local name = type(part) == 'string' and part:lower() or ''
-    if name:find('fifthwheel_top', 1, true) or name:find('upfit_fifthwheel', 1, true) then return 'semi' end
+    if name:find('fifthwheel_top', 1, true) or name:find('upfit_fifthwheel', 1, true) then return true end
   end
+  local vdata = type(vehicle.data) == 'table' and vehicle.data.vdata
+  local nodes = type(vdata) == 'table' and vdata.nodes
+  if type(nodes) == 'table' then
+    for _, n in pairs(nodes) do
+      if type(n) == 'table' and M.FIFTH_WHEEL_TAGS[n.couplerTag] then return true end
+    end
+  end
+  return false
+end
+
+function M.carrier(vehicle)
+  if not vehicle then return end
+  if M.hasFifthWheel(vehicle) then return 'semi' end
   if type(vehicle.model) ~= 'string' or vehicle.model == 'unicycle' then return end
   if vehicle.model == 'us_semi' then return 'rigid' end   -- no fifth wheel: a box, flatbed or dump body
   -- the same rules as the used-car market's listings (configClass), so a listing gets the work it advertises

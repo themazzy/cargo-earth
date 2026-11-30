@@ -1818,6 +1818,13 @@ test('the kind of vehicle comes from its body: car, SUV or pickup, van, box truc
   assert(haul.carrier({model = 'md_series'}) == 'rigid')
   assert(haul.carrier({model = 'us_semi', slotPartMap = {a = 'us_semi_fifthwheel_top'}}) == 'semi')
   assert(haul.carrier({model = 'unicycle'}) == nil and haul.carrier(nil) == nil)
+  -- a modded tractor whose fifth wheel part has its own name: told by the coupler node the game hitches trailers to
+  local modNodes = { [0] = { cid = 0 }, [1] = { cid = 1, couplerTag = 'fifthwheel' } }
+  assert(haul.carrier({model = 'segra', bodyStyle = 'Semi Truck', slotPartMap = {a = 'segra_5thwheel'},
+    data = {vdata = {nodes = modNodes}}}) == 'semi')
+  assert(haul.carrier({model = 'segra', bodyStyle = 'Semi Truck', slotPartMap = {a = 'segra_crane'},
+    data = {vdata = {nodes = {[0] = {cid = 0, couplerTag = 'tow_hitch'}}}}}) == 'rigid', 'no fifth wheel: a rigid')
+  assert(haul.carrier({model = 'us_semi', data = {vdata = {nodes = {[2] = {cid = 2, couplerTag = 'fifthwheel_v2'}}}}}) == 'semi')
   assert(haul.allowed({}, 'car') and haul.allowed({}, 'suv') and not haul.allowed({}, 'rigid'))
   -- small vehicles carry boxed goods only
   local rows = {{id = 1, cargoTypes = {'parcel', 'fluid'}, capacity = 100}}
