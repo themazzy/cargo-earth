@@ -974,9 +974,10 @@ angular.module('beamng.apps')
     'box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 0 0 2px #2b2926;font-family:"Segoe UI",Roboto,system-ui,sans-serif;' +
     'color:var(--ink);user-select:none;-webkit-user-select:none}' +
     '.cep *{box-sizing:border-box}' +
-    // text size: the phone's screen and the Menu's two columns are zoomed, the boxes around them keep their size
-    '.cep.t-small>.cep-screen,.cem.t-small .cem-side,.cem.t-small .cem-main>*{zoom:.9}' +
-    '.cep.t-large>.cep-screen,.cem.t-large .cem-side,.cem.t-large .cem-main>*{zoom:1.15}' +
+    // text size: what is IN the phone's screen and the Menu's two columns is zoomed, never a box sized in %, so the
+    // screen and the window keep their size on every browser version (Codex: a zoomed 100 % box can grow)
+    '.cep.t-small>.cep-screen>*,.cem.t-small .cem-side,.cem.t-small .cem-main>*{zoom:.9}' +
+    '.cep.t-large>.cep-screen>*,.cem.t-large .cem-side,.cem.t-large .cem-main>*{zoom:1.15}' +
     '.cep-screen{position:relative;width:100%;height:100%;border-radius:26px;overflow:hidden;background:var(--paper);' +
     'display:flex;flex-direction:column}' +
     '.cep-bar{display:flex;justify-content:space-between;align-items:center;min-height:34px;padding:2px 12px 2px 18px;font-size:12px;font-weight:600;border-bottom:1px solid var(--line)}' +
