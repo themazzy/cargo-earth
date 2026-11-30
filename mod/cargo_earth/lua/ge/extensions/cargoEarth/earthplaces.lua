@@ -136,20 +136,35 @@ function M.tick(state, now, lat, lon, helperDown, places, onArea, has)
   end
   state.active = true
   state.done = state.done or {}
+  state.clock = now   -- the time an answer lands (answers come in later frames)
   local key = M.key(lat, lon)
   local d = state.done[key]
   if d and d.ok and (d.stale or (has and not has(key))) then state.done[key], d = nil, nil end
   if d and (d.ok or now < (d.at or 0) + M.RETRY_S) then return true end
   if state.asking and now < state.asking + 160 then return true end
   state.asking, state.provisional = now, nil
+  -- an answer to an older ask (timed out, or the car moved on to another cell) still lands for its own cell, but must
+  -- not end the ask that runs now (that let a second ask start beside it)
+  local token = {}
+  state.token = token
+  local function current() return state.token == token end
+  state.askKey = key
+  -- a late answer for a cell a newer ask covers (running, or done after this one began) is dropped: it would replace
+  -- the newer places with older ones
+  local function stale()
+    if current() then return false end
+    if state.asking and state.askKey == key then return true end
+    local d2 = state.done[key]
+    return d2 ~= nil and (d2.at or 0) > now
+  end
   local rows, pages = {}, 0
   local function ask(cursor)
     local ok, id = pcall(places, lat, lon, { radius = M.RADIUS_M, limit = M.LIMIT, cursor = cursor }, function(r)
-      if type(r) ~= 'table' then return end
+      if type(r) ~= 'table' or stale() then return end
       if r.pending then
         -- the full answer comes again once Earth has every cell (up to 2 minutes, or never on a dropped connection):
         -- what it has now is used meanwhile, and replaced by the full answer (a new release)
-        if not cursor and type(r.places) == 'table' and #r.places > 0 and not state.provisional then
+        if not cursor and current() and type(r.places) == 'table' and #r.places > 0 and not state.provisional then
           state.provisional = key
           state.gen = (state.gen or 0) + 1
           onArea(M.area(key, r.places, state.gen))
@@ -159,13 +174,17 @@ function M.tick(state, now, lat, lon, helperDown, places, onArea, has)
       for _, p in ipairs(type(r.places) == 'table' and r.places or {}) do rows[#rows + 1] = p end
       pages = pages + 1
       if r.next and pages < M.PAGES then ask(r.next) return end
-      state.asking, state.provisional = nil, nil
-      state.done[key] = { ok = #rows > 0, at = now, n = #rows }
+      if current() then state.asking, state.provisional, state.token = nil, nil, nil end
+      -- when it came, not when it was asked: an empty answer that took 2 minutes waits RETRY_S from now
+      state.done[key] = { ok = #rows > 0, at = state.clock or now, n = #rows }
       -- each answer is a new release, so an area asked again replaces the old one and takes back shared places
       state.gen = (state.gen or 0) + 1
       if #rows > 0 then onArea(M.area(key, rows, state.gen)) end
     end)
-    if not ok or not id then state.asking = nil state.done[key] = { ok = false, at = now } end
+    if not ok or not id then
+      if current() then state.asking, state.token = nil, nil end
+      state.done[key] = { ok = false, at = now }
+    end
   end
   ask(nil)
   return true

@@ -111,4 +111,22 @@ module.exports = function auditPhoneLayout (directive) {
     'Fuel/damage status must wrap instead of being silently truncated')
   assert(template.includes('@media(max-width:700px)'), 'The headquarters needs a narrow-screen layout')
   console.log('Phone layout: 11 work states, all menu sections and ' + actionGroups + ' critical action groups structurally audited')
+  // a plain wrapper (an ng-if group) inside a scrolling list takes the list's gap away from its rows: rows, cards and
+  // buttons grouped that way must sit in a .cep-stack or a .cep-row (Jan: Settings items had no space between them)
+  const BOX = ['cep-li', 'cep-card', 'cep-btn', 'cep-sm']
+  const plain = n => n.name === 'div' && !n.attrs.class && !n.attrs.style && !n.attrs['ng-repeat']
+  const isBox = n => BOX.some(c => n.classes.has(c))
+  const loose = new Map()
+  for (const n of nodes) {
+    if (!isBox(n)) continue
+    const parent = n.ancestors[n.ancestors.length - 1]
+    if (!parent || !plain(parent)) continue
+    // only a group in a list: the wrapper sits (through plain wrappers) in a .cep-scroll
+    const up = n.ancestors.slice(0, -1).reverse()
+    const holder = up.find(a => !plain(a))
+    if (!holder || !holder.classes.has('cep-scroll') && !holder.classes.has('cep-stack')) continue
+    loose.set(parent, (loose.get(parent) || 0) + 1)
+  }
+  const bad = [...loose].filter(([, count]) => count > 1).map(([div]) => div.attrs['ng-if'] || div.attrs['ng-repeat'] || JSON.stringify(div.attrs) + ' in ' + div.ancestors.slice(-3).map(a => a.attrs.class || a.attrs['ng-if']).join(' > '))
+  assert.deepEqual(bad, [], 'Rows grouped in a plain div lose their spacing; use class="cep-stack": ' + bad.join(' | '))
 }

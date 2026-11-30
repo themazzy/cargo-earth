@@ -38,6 +38,28 @@ Teleporting with Earth's map during a job stays allowed (Jan: sandbox freedom). 
   rest may never come). A wreck stays watched for its 3 s even through a stutter of several seconds. The road check
   waits 15 s after a teleport or a world move, and skips a route you are off (it is about to be planned again). The
   phone says "Cancel for free?" instead of "Cancel −0".
+- **Hills (round 6).** The wall check behind a trailer or around a company vehicle now follows the ground's slope.
+  On a hill, the flat ray hit the rising road behind a truck parked facing downhill and said "No room". The ground is
+  sampled every 2 m, looking down from the ray's own height (so a carport roof is never taken for ground), and
+  ground rising more than 0.6 m in one step counts as something in the way, not road.
+- **Settings spacing (round 7).** Settings rows sat in plain wrapper blocks, so the list's spacing did not reach them and
+  they touched. They now sit in a spaced stack, the dash position rows line up, and the two career buttons share a row.
+  The layout test fails if rows are grouped in a plain wrapper again.
+- **Narrow phone (round 7).** When the phone app is made narrower than its 290 px default, button words no longer break
+  in the middle ("Compan / y contract"): a button that does not fit moves to its own line, and the Food / Freight / Taxi
+  / Bus tabs shrink their text a little.
+- **Text size (round 8, Jan asked).** Settings › Look › Text size: Small, Normal or Large (90 %, 100 %, 115 %). The
+  phone, the dash phone and the Menu zoom their content and keep their size on screen. Kept with dark mode in
+  settings/cargoEarth/ui.json, outside any career. The live map draws at the zoomed resolution so it stays sharp.
+- **Round 9.** The wall check is measured from under the vehicle (a truck facing downhill has higher ground behind
+  it), lets streets up to 35 % pass, and looks along a second ray 0.5 m up for low barriers between samples. A late Earth
+  answer for a cell a newer ask covers is dropped, and an empty answer waits its retry time from when it came.
+- **Dash phone shape (round 9, Jan asked).** The phone on the dash is now a rounded case with a rounded screen, like
+  the phone app, instead of a flat block showing the phone's frame drawn inside it. The page on the dash draws no frame
+  of its own; the mesh's rounded screen cuts the corners. About 170 triangles per phone, the same screen texture: no
+  extra cost while driving.
+- **Late Earth answers (round 6).** An Earth places answer that arrives after its ask timed out still fills its cell,
+  but no longer cancels the newer ask, so two asks no longer run side by side.
 
 Left as they are (deliberate exceptions to "native containers"): the invisible one-slot food bag for a car that fits
 no parcel box (L4), and stock loads on your own trailers, which are part swaps (L5).

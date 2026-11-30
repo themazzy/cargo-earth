@@ -82,6 +82,32 @@ assert(#got == 1 and #got[1].restaurants == 1, 'what Earth has now is used')
 calls[1].cb({ places = { { id = 'p', name = 'Cafe', category = 'cafe', lat = 50.21, lon = 14.41 },
   { id = 'q', name = 'Pizza', category = 'restaurant', lat = 50.211, lon = 14.41 } } })
 assert(#got == 2 and got[2].release ~= got[1].release and #got[2].restaurants == 2, 'the full answer replaces it')
+-- an ask that ran out of time (Earth answers up to 2 minutes later) and was asked again: its late answer lands for its
+-- cell but does not end the newer ask, so no third ask starts beside it
+state, calls, got = {}, {}, {}
+ep.tick(state, 30, 50.31, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+ep.tick(state, 200, 50.41, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+assert(#calls == 2, 'after 160 s a new spot is asked')
+calls[1].cb({ places = { { id = 'o', name = 'Cafe', category = 'cafe', lat = 50.31, lon = 14.41 } } })
+assert(#got == 1 and state.asking == 200, 'the late answer is used, the newer ask still runs')
+ep.tick(state, 201, 50.51, 14.41, true, places, function() end, function() return true end)
+assert(#calls == 2, 'nothing asked beside the running ask')
+-- the same cell asked again after a timeout: the newer full answer stays, the old late one is dropped (review)
+state, calls, got = {}, {}, {}
+ep.tick(state, 300, 50.61, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+ep.tick(state, 470, 50.61, 14.41, true, places, function(x) got[#got + 1] = x end, function() return true end)
+assert(#calls == 2, 'asked again after 160 s')
+calls[2].cb({ places = { { id = 'n1', name = 'Cafe', category = 'cafe', lat = 50.61, lon = 14.41 },
+  { id = 'n2', name = 'Pizza', category = 'restaurant', lat = 50.611, lon = 14.41 } } })
+calls[1].cb({ places = {} })
+assert(#got == 1 and #got[1].restaurants == 2 and state.done[ep.key(50.61, 14.41)].ok, 'the old empty answer changes nothing')
+-- an empty answer that took long waits RETRY_S from when it came
+state, calls = {}, {}
+ep.tick(state, 600, 50.71, 14.41, true, places, function() end, function() return true end)
+ep.tick(state, 700, 50.71, 14.41, true, places, function() end, function() return true end)
+calls[1].cb({ places = {} })
+ep.tick(state, 720, 50.71, 14.41, true, places, function() end, function() return true end)
+assert(#calls == 1, 'not asked again right away: ' .. #calls)
 -- a neighbour that shared places with a dropped cell is asked again too, as a new release that replaces it (Codex)
 state = {}
 calls, got = {}, {}
@@ -116,14 +142,28 @@ log = log or function() end
 package.loaded['cargoEarth/trailers'] = nil
 local trailers = require('cargoEarth/trailers')
 local world = { ground = 0, roof = nil, wall = nil }
-castRayStatic = function(from, dir)
-  if dir.z < 0 then
+-- world.slope: the ground rises this many metres per metre towards -y (a truck facing downhill along +y);
+-- world.box: something solid world.box.h high from y = world.box.y on (its top looks like ground from above);
+-- world.wall: a wall round the spot, world.wall metres from (0, 0), up to world.wallTop (no top when nil)
+local function groundAt(x, y)
+  local g = world.ground + (world.slope or 0) * -y
+  if world.box and y <= world.box.y then g = g + world.box.h end
+  if world.bar and y <= world.bar.y and y > world.bar.y - world.bar.w then g = g + world.bar.h end
+  return g
+end
+castRayStatic = function(from, dir, maxLen)
+  if dir.z < -0.9 then
     if world.roof and from.z > world.roof then return from.z - world.roof end
-    return from.z - world.ground
-  elseif dir.z > 0 then
+    return from.z - groundAt(from.x, from.y)
+  elseif dir.z > 0.9 then
     return world.roof and world.roof > from.z and world.roof - from.z or nil
   end
-  return world.wall
+  for t = 0, (maxLen or 50), 0.05 do
+    local p = from + dir * t
+    if p.z < groundAt(p.x, p.y) then return t end
+    if world.wall and math.sqrt(p.x * p.x + p.y * p.y) >= world.wall and p.z < (world.wallTop or math.huge) then return t end
+  end
+  return nil
 end
 assert(trailers.trailerGround(vec3(0, -16, 1), 1) == 0, 'ground behind the truck')
 world.roof = 4
@@ -139,6 +179,36 @@ world.ground = -6
 assert(not trailers.trailerGround(vec3(0, -16, 1), 1), 'ground far below the truck (a road under a bridge): not there')
 world.ground = 0
 assert(trailers.noRoom('a wall'):find('^No room'))
+
+-- parked facing downhill (12 %): the rising road behind is not a wall (a flat ray 1 m up hit it within 18 m)
+world.slope = 0.12
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == false, 'a slope behind is not a wall')
+world.slope = nil
+-- a very steep street (30 %), measured from under the truck as roomBehind does: still a road
+world.slope = 0.30
+assert(trailers.wallAlong(vec3(0, 0, 0.7), vec3(0, -1, 0), 22, 0.7) == false, 'a 30 % street is not a wall')
+world.slope = 0.18
+assert(trailers.wallAlong(vec3(0, 0, 0.7), vec3(0, -1, 0), 2.4 + 14, 0.7) == false, 'parked facing downhill on 18 %: room behind')
+world.slope = nil
+-- a low concrete barrier, 0.9 m high and 0.4 m thick, between two samples: the low ray finds it
+world.bar = { y = -7.1, w = 0.4, h = 0.9 }
+assert(trailers.wallAlong(vec3(0, 0, 0.7), vec3(0, -1, 0), 18, 0.7) == true, 'a low barrier 7 m behind is in the way')
+world.bar = nil
+world.wall = 5
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == true, 'a real wall 5 m behind is')
+world.wall = nil
+-- a 2 m high block at the far end: its top is not ground that lifts the ray over it (Codex)
+world.box = { y = -14, h = 2 }
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == true, 'a low block 12 m behind is in the way')
+world.box = { y = -14, h = 0.3 }
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == false, 'a curb is not')
+world.box = nil
+-- parked under a carport roof 3 m up, a wall 5 m behind: the samples find the ground, not the roof (Codex)
+world.roof, world.wall, world.wallTop = 3, 5, 3
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == true, 'a wall under a roof is still a wall')
+world.wall, world.wallTop = nil, nil
+assert(trailers.wallAlong(vec3(0, -2, 1), vec3(0, -1, 0), 16, 1) == false, 'a roof alone is not a wall')
+world.roof = nil
 
 -- a stock-load swap under a low roof keeps the trailer it has (Codex)
 local deleted = false
