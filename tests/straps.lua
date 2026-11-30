@@ -81,6 +81,14 @@ tick()
 setDamage(400)
 for _ = 1, 150 do tick() end
 assert(trailers.towExcusedDamage() == 400, 'settling damage excused')
+-- in slow motion settling takes longer in real time, and its damage stays excused (Codex)
+assert(trailers.loadTowed({ 'covet' }))
+for _ = 1, 300 do trailers.update(1 / 60, 1 / 600) end   -- 5 real s at 0.1x: still settling
+local before = trailers.towExcusedDamage()
+setDamage(damage + 100)
+trailers.update(1 / 60, 1 / 600)
+assert(trailers.towExcusedDamage() == before + 100, 'slow-motion settling damage excused')
+for _ = 1, 150 do tick() end
 local place = car.p - trailer.p
 -- driving at 20 m/s, braking: the car slides forward 30 cm and is pulled back with the trailer's speed
 for _ = 1, 10 do tick() end

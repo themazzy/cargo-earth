@@ -601,7 +601,10 @@ end
 local function excuseTick(dt)
   if #towed == 0 then lastDamage = nil return end
   local d = M.towedDamage()
-  if lastDamage and excuseLeft > 0 and d > lastDamage then excusedDamage = excusedDamage + (d - lastDamage) end
+  -- settling runs on simulation time (slow motion stretches it): excused for as long as any car settles
+  local settling = false
+  for tid, left in pairs(strapped) do if loaded[tid] and left > 0 then settling = true break end end
+  if lastDamage and (excuseLeft > 0 or settling) and d > lastDamage then excusedDamage = excusedDamage + (d - lastDamage) end
   lastDamage = d
   excuseLeft = math.max(0, excuseLeft - (dt or 0))
 end
