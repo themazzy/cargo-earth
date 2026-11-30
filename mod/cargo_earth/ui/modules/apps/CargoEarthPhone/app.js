@@ -2105,7 +2105,12 @@ angular.module('beamng.apps')
             '(st.cameras.helper === "off" ? "Needs the Cargo Earth helper running" : ' +
             '(st.cameras.helper === "loading" ? "Loading cameras around you…" : ' +
             '(st.cameras.helper === "failed" ? "Could not load cameras; trying again" : st.cameras.known + " real cameras around you (OpenStreetMap)")))) }}</small></div>' +
-          '<b>{{ st.cameras.paused ? "Paused" : (st.cameras.on ? "On" : "Off") }}</b></div></div>' +
+          '<b>{{ st.cameras.paused ? "Paused" : (st.cameras.on ? "On" : "Off") }}</b></div>' +
+        '<div class="cep-li" ng-if="st.signs" ng-click="sdo(\'signs\', !st.signs.on)">' +
+          '<div><div class="cep-name">Business signs</div><small>{{ !st.signs.on ? "Off: no name signs on buildings" : ' +
+            '(!st.signs.earth ? "Needs BeamNG.Earth" : (st.signs.shown ? st.signs.shown + " signs on the businesses near you" : ' +
+            '"Names on the restaurants, shops, workplaces and stations near you")) }}</small></div>' +
+          '<b>{{ st.signs.on ? "On" : "Off" }}</b></div></div>' +
         '<div class="cep-label">Look</div>' +
         '<div class="cep-li" ng-click="sdo(\'dark\', !st.dark)">' +
           '<div><div class="cep-name">Dark mode</div><small>Dark phone and Menu, easier on the eyes at night and with HDR</small></div>' +

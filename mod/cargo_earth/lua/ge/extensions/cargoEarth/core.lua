@@ -96,7 +96,7 @@ M.PHONE = {
 }
 
 -- Settings that a new career keeps from free play. Money, ratings, stats, home and firm start again.
-M.KEEP_ON_START = { 'mode', 'options', 'camerasOff', 'updateHidden', 'country', 'currency', 'location' }
+M.KEEP_ON_START = { 'mode', 'options', 'camerasOff', 'signsOff', 'updateHidden', 'country', 'currency', 'location' }
 
 local S = {
   idx = nil, fidx = nil, packInfo = '', loadError = nil, mode = 'courier',
@@ -128,6 +128,46 @@ local forceWatch, forceToken = nil, 0
 local cams = cameras.index()
 local roadLimit = { at = -math.huge }
 local function camerasOn() return not M.CAMERAS_PAUSED and S.career.garage.started and not S.career.camerasOff end
+
+-- Business signs (cargoEarth/signs): the places the mod knows within `metres` of (lat, lon), for their signs.
+function M.signPlaces(lat, lon, metres)
+  local signs = require('cargoEarth/signs')
+  local out = {}
+  local km = metres / 1000
+  local dLat = km / 111.32
+  local function add(key, name, style, pLat, pLon)
+    if type(name) == 'string' and name ~= '' and pLat and pLon and math.abs(pLat - lat) <= dLat
+      and jobs.km(lat, lon, pLat, pLon) <= km then
+      out[#out + 1] = { key = key, name = name, style = style, lat = pLat, lon = pLon }
+    end
+  end
+  for _, r in ipairs(S.fidx and S.fidx.restaurants or {}) do
+    local at = r.d or r.g
+    if at then add('r:' .. tostring(r.id), r.n, signs.style('restaurant', r.cat), at[1], at[2]) end
+  end
+  for _, d in ipairs(S.idx and S.idx.depots or {}) do
+    if d.g and not d.far then add('d:' .. tostring(d.id), d.n, signs.style('depot', nil, d.t), d.g[1], d.g[2]) end
+  end
+  for _, idx in ipairs({ S.fuelIdx, S.autoIdx }) do
+    for _, list in pairs(idx and idx.cells or {}) do
+      for _, st in ipairs(list) do
+        if st.kind ~= 'sight' then add('f:' .. tostring(st.id), st.n, signs.style(st.kind), st.g[1], st.g[2]) end
+      end
+    end
+  end
+  return out
+end
+
+function M.signsTick(pose)
+  local signs = require('cargoEarth/signs')
+  if S.career.signsOff then
+    if S.signsUp then signs.clear(true) S.signsUp = nil end
+    return
+  end
+  S.signsUp = true
+  local ok, err = pcall(signs.tick, pose, S.clock, M.signPlaces)
+  if not ok and not S.signsErr then S.signsErr = tostring(err) problem('W', 'signs: ' .. S.signsErr) end
+end
 
 function M.elapsed(job) return careerClock.elapsed(S.career, job) end
 
@@ -5496,6 +5536,9 @@ function M.settingsState()
   out.dash.moving = M.dashMoving()
   aboutHelper()
   out.update = M.updateInfo() or { mod = M.VERSION, unknown = true }
+  local signState = require('cargoEarth/signs').status()
+  out.signs = { on = not S.career.signsOff, shown = signState.shown, buildings = signState.buildings,
+    earth = earth.available ~= nil and earth.available() or false }
   out.cameras = { on = not M.CAMERAS_PAUSED and not S.career.camerasOff, paused = M.CAMERAS_PAUSED, known = #cams.list,
     helper = cams.state or (helper.status().cameras == 'off' and 'off' or nil) }
   if id == 'courier' then
@@ -5566,6 +5609,9 @@ function M.settingsDo(name, a, b)
       end
     end
   elseif name == 'autoReach' then S.optsByMode.courier.autoReach = a and true or false
+  elseif name == 'signs' then
+    S.career.signsOff = (not a) or nil
+    if not a then require('cargoEarth/signs').clear(true) S.signsUp = nil end
   elseif name == 'cameras' then
     if M.CAMERAS_PAUSED and a then return M.settingsState() end
     S.career.camerasOff = (not a) or nil
@@ -6128,6 +6174,7 @@ M.arrivalRadius = arrivalRadius
 ------------------------------------------------------------------------------------------ hooks
 
 function M.onExtensionLoaded()
+  pcall(require('cargoEarth/signmesh').sweep)
   dash.load()
   local okIo, jbeamIO = pcall(require, 'jbeam/io')
   if okIo and not dash.install(jbeamIO) then log('W', 'cargoEarth', 'dash phone: the game\'s jbeam part lookup was not found') end
@@ -6571,6 +6618,10 @@ function M.onUpdate(dtReal, dtSim)
   end
   if worldReady then
     if pose and camerasOn() and marker.drawCameras then marker.drawCameras(pose, cams.near, S.clock) end
+    if S.clock >= (S.signsAt or 0) then
+      S.signsAt = S.clock + 1
+      M.signsTick(pose or earth.pose())
+    end
     -- Rested: a few minutes parked at a home with a Rest room
     local parkedHome = pose and not pose.camera and (pose.speed or 0) <= M.STOP_SPEED and S.career.garage.started
       and home.near(S.career, pose) and garage.inOwnCar(M.G, S.career.garage)
@@ -6717,11 +6768,13 @@ end
 function M.onBeamNGEarthRebased()
   S.busDamageWatch = nil
   marker.reset()
+  require('cargoEarth/signs').clear(true)
   trailers.onRebased()
 end
 
 function M.onBeamNGEarthTeleported(info)
   S.busDamageWatch = nil
+  require('cargoEarth/signs').clear(true)
   if S.busDwell then M.interruptBoarding() end
   trailers.onTeleported()
   S.odometerPose = nil
@@ -6803,6 +6856,7 @@ function M.onPartsTreeConfigChanged(_, respawn)
 end
 
 function M.onClientEndMission()
+  require('cargoEarth/signs').forget()
   dash.forgetLoaded()
   dash.forget()
   M.dashSideLabels = {}
@@ -6816,6 +6870,7 @@ function M.onClientEndMission()
 end
 
 function M.onExtensionUnloaded()
+  pcall(require('cargoEarth/signs').clear)
   dash.remove()
   dash.uninstall()
   releaseStorage()

@@ -1,0 +1,189 @@
+{
+  "cargoEarthSign_brick": {
+    "name": "cargoEarthSign_brick",
+    "mapTo": "cargoEarthSign_brick",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.31,
+          0.105,
+          0.056,
+          1
+        ],
+        "roughnessFactor": 0.78
+      }
+    ]
+  },
+  "cargoEarthSign_brown": {
+    "name": "cargoEarthSign_brown",
+    "mapTo": "cargoEarthSign_brown",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.2,
+          0.11,
+          0.06,
+          1
+        ],
+        "roughnessFactor": 0.78
+      }
+    ]
+  },
+  "cargoEarthSign_wine": {
+    "name": "cargoEarthSign_wine",
+    "mapTo": "cargoEarthSign_wine",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.25,
+          0.058,
+          0.11,
+          1
+        ],
+        "roughnessFactor": 0.78
+      }
+    ]
+  },
+  "cargoEarthSign_green": {
+    "name": "cargoEarthSign_green",
+    "mapTo": "cargoEarthSign_green",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.04,
+          0.24,
+          0.16,
+          1
+        ],
+        "roughnessFactor": 0.78
+      }
+    ]
+  },
+  "cargoEarthSign_amber": {
+    "name": "cargoEarthSign_amber",
+    "mapTo": "cargoEarthSign_amber",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.55,
+          0.22,
+          0.02,
+          1
+        ],
+        "roughnessFactor": 0.78
+      }
+    ]
+  },
+  "cargoEarthSign_teal": {
+    "name": "cargoEarthSign_teal",
+    "mapTo": "cargoEarthSign_teal",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.02,
+          0.22,
+          0.24,
+          1
+        ],
+        "roughnessFactor": 0.78
+      }
+    ]
+  },
+  "cargoEarthSign_grey": {
+    "name": "cargoEarthSign_grey",
+    "mapTo": "cargoEarthSign_grey",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.16,
+          0.17,
+          0.18,
+          1
+        ],
+        "roughnessFactor": 0.78
+      }
+    ]
+  },
+  "cargoEarthSign_blue": {
+    "name": "cargoEarthSign_blue",
+    "mapTo": "cargoEarthSign_blue",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.049,
+          0.16,
+          0.31,
+          1
+        ],
+        "roughnessFactor": 0.78
+      }
+    ]
+  },
+  "cargoEarthSign_slate": {
+    "name": "cargoEarthSign_slate",
+    "mapTo": "cargoEarthSign_slate",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.12,
+          0.17,
+          0.2,
+          1
+        ],
+        "roughnessFactor": 0.78
+      }
+    ]
+  },
+  "cargoEarthSign_ink": {
+    "name": "cargoEarthSign_ink",
+    "mapTo": "cargoEarthSign_ink",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.97,
+          0.94,
+          0.84,
+          1
+        ],
+        "roughnessFactor": 0.72
+      }
+    ]
+  },
+  "cargoEarthSign_post": {
+    "name": "cargoEarthSign_post",
+    "mapTo": "cargoEarthSign_post",
+    "class": "Material",
+    "version": 1.5,
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.09,
+          0.09,
+          0.09,
+          1
+        ],
+        "roughnessFactor": 0.5
+      }
+    ]
+  }
+}

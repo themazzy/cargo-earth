@@ -144,6 +144,23 @@ function M.teleport(lat, lon, name)
   return a.teleport(lat, lon, name)
 end
 
+-- Building footprints round a point (modding API 1.4, 'buildings'): cb(result) with result.buildings
+-- { {id, lat, lon, class, outline = { {lat, lon}, ... }}, ... } nearest first, once from the disk and once more when the
+-- missing map cells came (result.pending). Returns the request's id, or nil and why.
+function M.buildings(lat, lon, cb)
+  local a = api()
+  if not has(a, 'buildings') or type(a.buildings) ~= 'function' then return nil, 'BeamNG.Earth without building data' end
+  local ok, id, why = pcall(a.buildings, lat, lon, { radius = 100, limit = 1 }, cb)
+  if not ok then return nil, tostring(id) end
+  return id, why
+end
+
+-- True between a rebase's two frames: positions in the game are not to be trusted until it ends.
+function M.rebasing()
+  local a = api()
+  return a ~= nil and type(a.rebasing) == 'function' and a.rebasing() == true
+end
+
 function M.notify(text, seconds)
   local a = api()
   if a then return a.notify(text, seconds) end
