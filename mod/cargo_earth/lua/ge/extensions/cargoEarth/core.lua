@@ -3821,7 +3821,8 @@ local function helperTick(p)
   local hs = helper.status().state
   S.earthPlaces = S.earthPlaces or {}
   require('cargoEarth/earthplaces').tick(S.earthPlaces, S.clock, p.lat, p.lon,
-    areas and (helper.enabled == false or hs == 'off' or hs == 'error'), earth.placesFn and earth.placesFn(), onHelperArea)
+    areas and (helper.enabled == false or hs == 'off' or hs == 'error'), earth.placesFn and earth.placesFn(), onHelperArea,
+    function(key) return S.fidx ~= nil and food.hasArea(S.fidx, key) end)
 end
 
 ------------------------------------------------------------------------------------------ radio

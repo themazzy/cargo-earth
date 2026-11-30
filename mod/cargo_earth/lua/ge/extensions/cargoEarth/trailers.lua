@@ -127,6 +127,12 @@ local function trailerGround(p, refZ)
 end
 M.trailerGround = trailerGround
 
+-- A direction flattened to the ground and of length 1 (north when it has none).
+function M.flatDir(d)
+  local v = vec3(d.x, d.y, 0)
+  return v:length() > 1e-3 and v:normalized() or vec3(0, 1, 0)
+end
+
 -- A trailer of this model (and configuration: a .pc path or a table) spawned on the ground behind the player's vehicle
 -- (or at `at` = { pos, dir }: where the trailer it replaces stood). The vehicle, or nil and why.
 local function spawnBehind(veh, model, config, at)
@@ -878,6 +884,10 @@ function M.takePool(poolId, model, config, tow, lenM, swap)
     local room, why = M.roomBehind(nil, lenM)
     if not room then return false, M.noRoom(why) end
   end
+  -- the spot is checked before the trailer that is out goes (Codex: a failed swap left no trailer at all)
+  local spot = at and at.pos or (veh:getPosition() - M.flatDir(veh:getDirectionVector()) * M.BEHIND_M)
+  local okSpot, whySpot = trailerGround(spot, at and at.pos.z or veh:getPosition().z)
+  if not okSpot then return false, M.noRoom(whySpot) end
   M.parkPool(poolId)
   local v, err, noRoom = spawnBehind(veh, model, config, at)
   if not v then return false, noRoom and M.noRoom(err) or err end

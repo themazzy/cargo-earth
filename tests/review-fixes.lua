@@ -56,8 +56,13 @@ calls[1].cb({ places = { { id = 'r', name = 'Cafe', category = 'cafe', lat = 50.
 assert(#calls == 2 and calls[2].opts.cursor == 'c2', 'the next page is asked')
 calls[2].cb({ places = { { id = 'h', name = 'Hotel', category = 'hotel', lat = 50.011, lon = 14.411 } } })
 assert(#got == 1 and got[1].key == ep.key(50.01, 14.41) and #got[1].restaurants == 1 and #got[1].autos == 1)
-ep.tick(state, 5, 50.01, 14.41, true, places, function() end)
-assert(#calls == 2, 'an area that came is not asked again')
+ep.tick(state, 5, 50.01, 14.41, true, places, function() end, function() return true end)
+assert(#calls == 2, 'a cell that came is not asked again')
+ep.tick(state, 6, 50.06, 14.41, true, places, function() end, function() return true end)
+assert(#calls == 3 and calls[3].opts.radius == 3000, 'driving 5 km on asks round the new spot')
+calls[3].cb({ places = {} })
+ep.tick(state, 7, 50.01, 14.41, true, places, function() end, function() return false end)
+assert(#calls == 4, 'a cell whose data was dropped is asked again')
 
 -- trailers: ground near the truck's height, no roof; steady ground; room for a swap; measured deck
 local Vector = {}
@@ -69,6 +74,7 @@ end
 function Vector.__add(p, q) return vec3(p.x + q.x, p.y + q.y, p.z + q.z) end
 function Vector.__sub(p, q) return vec3(p.x - q.x, p.y - q.y, p.z - q.z) end
 function Vector.__mul(p, k) return vec3(p.x * k, p.y * k, p.z * k) end
+function Vector.__unm(p) return vec3(-p.x, -p.y, -p.z) end
 function Vector:dot(q) return self.x * q.x + self.y * q.y + self.z * q.z end
 function Vector:length() return math.sqrt(self:dot(self)) end
 function Vector:normalized() return self * (1 / self:length()) end
@@ -96,6 +102,26 @@ world.ground = -6
 assert(not trailers.trailerGround(vec3(0, -16, 1), 1), 'ground far below the truck (a road under a bridge): not there')
 world.ground = 0
 assert(trailers.noRoom('a wall'):find('^No room'))
+
+-- a stock-load swap under a low roof keeps the trailer it has (Codex)
+local deleted = false
+local oldTrailer = { getID = function() return 77 end, getPosition = function() return vec3(0, -10, 1) end,
+  getDirectionVector = function() return vec3(0, 1, 0) end, delete = function() deleted = true end }
+scenetree = { findObjectById = function(vid) return vid == 77 and oldTrailer or nil end }
+local truck = { getID = function() return 1 end, getPosition = function() return vec3(0, 0, 1) end,
+  getDirectionVector = function() return vec3(0, 1, 0) end }
+getPlayerVehicle = function() return truck end
+core_vehicles = { spawnNewVehicle = function() return { getID = function() return 78 end } end,
+  getModel = function() return { model = {} } end }
+trailers.modelExists = function() return true end
+local spawned = core_vehicles.spawnNewVehicle
+core_vehicles.spawnNewVehicle = function() return oldTrailer end
+assert(trailers.takePool('own1', 'flatbed', nil, nil, 14, false) == true, 'taken out on open ground')
+core_vehicles.spawnNewVehicle = spawned
+world.roof = 4
+local swapped, swapWhy = trailers.takePool('own1', 'flatbed', nil, nil, 14, true)
+assert(not swapped and swapWhy:find('^No room') and not deleted, 'a swap that cannot stand there leaves the trailer out')
+world.roof = nil
 
 local spots = { vec3(10, 0, 1), vec3(16, 0, 1) }
 assert(not trailers.groundSteady(spots, 100), 'first look starts the wait')

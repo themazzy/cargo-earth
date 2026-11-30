@@ -2,10 +2,9 @@
 -- BeamNG.Earth itself (modding API 1.4 places(): Overture places from the map cells the app has, 3 km round a point).
 -- Fewer than the helper streams (no addresses: customers and passengers are other named places), but the game stays
 -- playable (Jan's review, 2026-11-30). The answer is turned into the helper's /v1/area shape, so the rest of the mod
--- takes it as it takes a helper area, and a helper area with the same key replaces it later.
+-- takes it as it takes a helper area, and helper areas add their own rows when it is back.
 -- Pure rules plus a tick that is handed the Earth call.
 local M = {}
-M.AREA = 0.1            -- the helper's area size (degrees): the same keys
 M.TILE = 0.05           -- the helper's address tile size
 M.RADIUS_M = 3000
 M.LIMIT = 200           -- rows a page
@@ -55,7 +54,10 @@ local function first(rules, text)
   end
 end
 
-function M.key(lat, lon) return math.floor(lat / M.AREA) .. '_' .. math.floor(lon / M.AREA) end
+-- One query covers RADIUS_M round the player, so its key is a cell of CELL degrees (about 2 km), not a whole helper
+-- area: driving on asks again for the next cell (Codex). 'earth:' keys never replace a helper area's rows.
+M.CELL = 0.02
+function M.key(lat, lon) return 'earth:' .. math.floor(lat / M.CELL) .. '_' .. math.floor(lon / M.CELL) end
 local function tileKey(lat, lon) return math.floor(lat / M.TILE) .. '_' .. math.floor(lon / M.TILE) end
 
 -- Earth's places { id, name, category, lat, lon, open } -> a helper area for `key` (the same rows the helper sends).
@@ -96,7 +98,8 @@ end
 -- state: {} kept by the caller. Asks Earth for the area round the player when the helper can't: helperDown = true.
 -- places(lat, lon, opts, cb) is Earth's call (nil when this Earth has none); onArea(area) gets each built area.
 -- Returns true while the fallback is in use.
-function M.tick(state, now, lat, lon, helperDown, places, onArea)
+-- has(key): is that cell's data still indexed (the food index drops the oldest areas)? A dropped cell is asked again.
+function M.tick(state, now, lat, lon, helperDown, places, onArea, has)
   if not helperDown or type(places) ~= 'function' or not (finite(lat) and finite(lon)) then
     state.active = nil
     return false
@@ -105,6 +108,7 @@ function M.tick(state, now, lat, lon, helperDown, places, onArea)
   state.done = state.done or {}
   local key = M.key(lat, lon)
   local d = state.done[key]
+  if d and d.ok and has and not has(key) then state.done[key], d = nil, nil end
   if d and (d.ok or now < (d.at or 0) + M.RETRY_S) then return true end
   if state.asking and now < state.asking + 160 then return true end
   state.asking = now
