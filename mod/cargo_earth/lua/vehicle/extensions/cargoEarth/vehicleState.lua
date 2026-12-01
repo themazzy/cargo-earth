@@ -182,6 +182,26 @@ local function beamKeys()
   end
   return out
 end
+-- The keys numbered by how often each has come before it, in the car's own order: 'key#1', 'key#2'... The game's
+-- generated nodes (every node of a wheel and its tyre) have no name, so all of a tyre part's nodes share one key; and
+-- one part fills both sides of an axle. Without the numbers, every saved wheel node went onto one node of the new
+-- build, and the rest stretched until the wheels came off (player report, 2026-12-01: after the parts shop, the
+-- wheels on one side were gone). An unchanged part builds its nodes in the same order, so the numbers pair them.
+-- list: { [i] = key } (i from 1). Returns a new list.
+function M.numbered(list)
+  local out, seen, idx = {}, {}, {}
+  for i in pairs(type(list) == 'table' and list or {}) do
+    if type(i) == 'number' then idx[#idx + 1] = i end
+  end
+  table.sort(idx)
+  for _, i in ipairs(idx) do
+    local k = tostring(list[i])
+    seen[k] = (seen[k] or 0) + 1
+    out[i] = k .. '#' .. seen[k]
+  end
+  return out
+end
+
 local function sameKeys(saved, now)
   if type(saved) ~= 'table' then return true end   -- an older snapshot: the counts are all there is to check
   for i, k in pairs(now) do if saved[i] ~= k then return false end end
@@ -193,10 +213,10 @@ end
 -- lua state of the old build are not loaded (they belong to its parts), so only the body's damage carries over.
 -- lift: how far the saved shape was raised (M.liftOffGround); the new parts are raised with it, so nothing stretches.
 function M.partialLoad(state, lift)
-  local keys = state.cargoEarthKeys
+  local keys = { nodes = M.numbered(state.cargoEarthKeys.nodes), beams = M.numbered(state.cargoEarthKeys.beams) }
   local nodeCid, beamCid = {}, {}
-  for i, k in pairs(nodeKeys()) do nodeCid[k] = i - 1 end
-  for i, k in pairs(beamKeys()) do beamCid[k] = i - 1 end
+  for i, k in pairs(M.numbered(nodeKeys())) do nodeCid[k] = i - 1 end
+  for i, k in pairs(M.numbered(beamKeys())) do beamCid[k] = i - 1 end
   local moved, set = 0, {}
   for i, node in pairs(state.nodes) do
     local cid = nodeCid[keys.nodes[tonumber(i)] or false]
@@ -288,9 +308,9 @@ function M.run(action, path, token)
       if same then
         cidOf = function(i) return i - 1 end
       else
-        local nodeCid = {}
-        for i, k in pairs(nodeKeys()) do nodeCid[k] = i - 1 end
-        cidOf = function(i) return nodeCid[keys.nodes[i] or false] end
+        local nodeCid, saved = {}, M.numbered(keys.nodes)
+        for i, k in pairs(M.numbered(nodeKeys())) do nodeCid[k] = i - 1 end
+        cidOf = function(i) return nodeCid[saved[i] or false] end
       end
       M.wheelSet = wheelNodes()
       local lift = M.liftOffGround(state, cidOf)
