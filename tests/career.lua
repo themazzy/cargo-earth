@@ -6856,6 +6856,20 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   core.garageDo('drivable')
   assert(s.career.money == money - 500 and g.repair == 500 and repairsDone == 3, 'paid 500, the body bill stays owed: ' .. tostring(g.repair))
   assert(s.career.activeSeconds - before == st.fix.drivable.min * 60, 'the repair takes its time')
+  -- a second click before the car is read back is not paid again (Codex)
+  money = s.career.money
+  local again = core.garageDo('drivable')
+  assert(s.career.money == money and repairsDone == 3, 'no double repair: ' .. tostring(again.msg))
+  advance(core, 4)
+  -- a crash puncture beside a small dent: the full repair costs at least the puncture (Codex)
+  reports.now = { wheels = { { name = 'FL', flat = true }, { name = 'FR' } }, engine = {}, devices = {}, replace = {},
+    parts = { 'pigeon_body', 'tire_F' } }
+  g.repair, g.carriedRepair, g.car.insured = 5, 5, nil
+  core.carCheckWanted(0)
+  advance(core, 2)
+  money = s.career.money
+  core.garageRepair(false)
+  assert(s.career.money == money - 75 and g.repair == 0, 'full repair paid the puncture: ' .. tostring(money - s.career.money))
   -- a used spare is replaced at a fuel station
   st = core.garageState()
   assert(st.fix.spareUsed, 'spare still to be replaced')

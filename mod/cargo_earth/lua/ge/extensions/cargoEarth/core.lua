@@ -4860,7 +4860,12 @@ function M.garageRepair(insure)
   -- charged by its flagged problems
   local info = M.repairInfo and M.repairInfo() or nil
   if info and info.full and not M.stopped() then return garageSay(false, 'Stop the car first.') end
+  -- flagged problems (a crash puncture) cost their own price even beside a small dent (Codex)
+  local bill = g.repair
+  if full > 0 and info and info.full and info.full.raw > full then g.repair, full = info.full.raw, info.full.raw end
   if full <= 0 and info and info.full and info.full.cost > 0 then
+    -- charged on the car's report: not again before the last repair has been read back (Codex)
+    if M.mending() then return garageSay(false, 'The last repair is still under way.') end
     local ok, why, own = garage.chargeRepair(g, S.career, info.full.cost, 0, false, S.career.activeSeconds or 0, 'Repair')
     if not ok then return garageSay(false, why) end
     M.passTime(info.full.min, 'Repairing the car')
@@ -4871,7 +4876,8 @@ function M.garageRepair(insure)
     return garageSay(true, string.format('Repaired (-%d CZK)', own))
   end
   local ok, msg, cost, payout = garage.repairCar(M.G, g, S.career, factor, insure ~= false, S.career.activeSeconds or 0)
-  if ok and info and info.full then M.passTime(info.full.min, 'Repairing the car') M.carCheckWanted(2) end
+  if not ok then g.repair = bill end
+  if ok and info and info.full then M.passTime(info.full.min, 'Repairing the car') M.mendDone(g.car) end
   if ok and factor < 1 then
     msg = string.format('Repaired in your workshop (-%d CZK, %d CZK saved%s)', cost, full - cost,
       (payout or 0) > 0 and string.format(', insurance paid %d CZK', payout) or '')
@@ -5215,6 +5221,7 @@ function M.carCheckWanted(delay)
   if not S.checkAt or at < S.checkAt then S.checkAt = at end
 end
 function M.carCheckTick()
+  if S.mendBusy then M.mending() end
   if S.checkAt and S.clock >= S.checkAt then
     S.checkAt = nil
     if M.G.carCheck then pcall(M.G.carCheck) end
@@ -5264,6 +5271,22 @@ end
 
 -- Mends the car in place, but for the saved damage of every part not in `skip`: the car's damage is saved first, the
 -- car repaired, and the damage put back on the rest (as on loading a save). left: the bill still owed after.
+-- A repair under way: from the click until the car is mended, its damage put back and read again. Another fix in
+-- that time would be paid twice on the old report (Codex).
+function M.mending()
+  local b, g = S.mendBusy, S.career.garage
+  if not b then return false end
+  if b.car ~= g.car or S.clock - b.at > 60 then S.mendBusy = nil return false end
+  if not b.done or b.car.restoreSkip or g.restoringDamage then b.clear = nil return true end
+  if not b.clear then b.clear = S.clock M.carCheckWanted(1) end
+  local chk = S.carCheck
+  if chk and chk.car == b.car and chk.at >= b.clear then S.mendBusy = nil return false end
+  return true
+end
+function M.mendDone(car)
+  S.mendBusy = { car = car, at = S.clock, done = true }
+  S.carCheck = nil
+end
 -- freshLua: the car's lua state (engine, drivetrain) is not put back either, so a mended engine stays mended (Codex)
 function M.mendInPlace(skip, left, captured, freshLua)
   local g = S.career.garage
@@ -5274,9 +5297,11 @@ function M.mendInPlace(skip, left, captured, freshLua)
       if g.car == car and S.career.garage == g then M.mendInPlace(skip, left, true, freshLua) end
     end) then return true end
   end
+  if not captured then S.mendBusy = { car = car, at = S.clock } end
   garage.expectFix(g)
-  if not pcall(M.G.repair) then g.fixUntil = nil return false end
+  if not pcall(M.G.repair) then g.fixUntil = nil S.mendBusy = nil return false end
   g.damageBaseline, g.restoringDamage = nil, nil
+  M.mendDone(car)
   g.repair = math.max(0, math.floor((tonumber(left) or 0) / 5 + 0.5) * 5)
   g.carriedRepair, g.lastDamage = g.repair, 0
   car.restoreSkip = car.physicalDamage and type(skip) == 'table' and next(skip) and skip or nil
@@ -5316,7 +5341,7 @@ function M.repairInfo()
   end
   if r.full > 0 then
     local cost = math.floor(r.full * factor / 5 + 0.5) * 5
-    out.full = { cost = cost, min = r.fullMin, insured = insurance.quote(car, g.repair or 0, math.min(cost, g.repair or 0)) }
+    out.full = { cost = cost, raw = r.full, min = r.fullMin, insured = insurance.quote(car, g.repair or 0, math.min(cost, g.repair or 0)) }
   end
   -- roadside help: a wear breakdown, or a crash flat tyre with no spare to fit
   local free = repairs.freeRoadside(car, insured, now)
@@ -5390,6 +5415,7 @@ function M.roadsideTyre()
   local g = S.career.garage
   local info = M.repairInfo()
   if not info or not info.roadside or info.roadside.kind ~= 'tyre' then return false, 'Your car is running.' end
+  if M.mending() then return false, 'The last repair is still under way.' end
   if not M.stopped() then return false, 'Stop the car first.' end
   local rep = M.carReport()
   local cost = info.roadside.cost
@@ -5415,6 +5441,7 @@ function M.fitSpare()
   if not info.spare then return false, 'This car carries no spare tyre.' end
   if info.spareUsed then return false, 'The spare is already on. Buy a new one at a fuel station.' end
   if not info.canSpare then return false, 'The spare fixes one flat tyre.' end
+  if M.mending() then return false, 'The last repair is still under way.' end
   if not M.stopped() then return false, 'Stop the car first.' end
   local rep = M.carReport()
   local car = g.car
@@ -5450,6 +5477,7 @@ function M.topUpOil()
   local c = S.career
   local info = M.repairInfo()
   if not info or not info.canTopUp then return false, 'The engine is not losing oil.' end
+  if M.mending() then return false, 'The last repair is still under way.' end
   if not M.stopped() then return false, 'Stop the car first.' end
   local cost = repairs.TOPUP_COST
   if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK)', cost) end
@@ -5477,6 +5505,7 @@ function M.repairDrivable()
   local g, c = S.career.garage, S.career
   local info = M.repairInfo()
   if not info or not info.drivable then return false, 'Nothing to make drivable.' end
+  if M.mending() then return false, 'The last repair is still under way.' end
   if not M.stopped() then return false, 'Stop the car first.' end
   local rep = M.carReport()
   local cost, left = info.drivable.cost, info.drivable.left

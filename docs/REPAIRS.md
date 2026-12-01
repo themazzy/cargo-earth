@@ -25,7 +25,7 @@ career clock jumps forward, so order timers keep running and an order can still 
 
 | Fix | Time | Price | Notes |
 | --- | --- | --- | --- |
-| Fit the spare | 10 min | free, then a new spare at a station (a quarter of a tyre service) | Only cars whose parts include a real spare tyre (e.g. `pigeon_sparetire`; not the water ballast). One flat tyre. |
+| Fit spare tyre | 10 min | free, then a new spare at a station (a quarter of a tyre service) | Only cars whose parts include a real spare tyre (e.g. `pigeon_sparetire`; not the water ballast). One flat tyre. |
 | Top up the oil | 5 min | 40 CZK | Only for crash oil leaks. Old oil needs an oil change, not more oil. It keeps leaking. |
 | Roadside help | 30 min | as before (2 services + fee) | Wear breakdowns. Insured car: one free call per 60 min of play. |
 | Roadside tyre | 30 min | a quarter tyre × 2 + fee per flat | Crash flats when no spare can be fitted. Same free call. |
