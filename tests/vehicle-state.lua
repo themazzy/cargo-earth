@@ -194,6 +194,54 @@ do
   obj.setNodePosition, obj.setNodeMass, obj.setBeamLength, obj.breakBeam, obj.commitLoad = nil, nil, nil, nil, nil
   v.data.nodes, v.data.beams = {1}, {1}
 end
+-- a drivable repair or a fitted spare (cargoEarth/repairs): the skipped parts' nodes and beams stay as new
+do
+  local setPos, broke = {}, {}
+  obj.setNodePosition = function(_, cid, p) setPos[cid] = p end
+  obj.setNodeMass, obj.setBeamLength, obj.commitLoad = function() end, function() end, function() end
+  obj.breakBeam = function(_, cid) broke[cid] = true end
+  v.data.nodes = { [0] = {cid=0, name='e1', partOrigin='pigeon_engine'}, [1] = {cid=1, name='b1', partOrigin='pigeon_body'},
+    [2] = {cid=2, partOrigin='tire_F'} }
+  v.data.beams = { [0] = {cid=0, id1=0, id2=1, partOrigin='pigeon_engine'}, [1] = {cid=1, id1=1, id2=2, partOrigin='pigeon_body'} }
+  assert(state.keyPart('e1|pigeon_engine#2') == 'pigeon_engine' and state.keyPart('a|b|tire_F') == 'tire_F', 'key part')
+  state.partialLoad({ cargoEarthKeys = { nodes = { 'e1|pigeon_engine', 'b1|pigeon_body', 'nil|tire_F' },
+      beams = { 'e1|b1|pigeon_engine', 'b1|nil|pigeon_body' } },
+    nodes = { {{10,0,0}}, {{20,0,0}}, {{30,0,0}} }, beams = { {1, true, 0}, {1, true, 0} } }, 0,
+    { pigeon_engine = true, tire_F = true })
+  assert(not setPos[0] and not setPos[2] and setPos[1].x == 20, 'engine and tyre stay new, the body keeps its dent')
+  assert(not broke[0] and broke[1], 'only the body beam breaks again')
+  obj.setNodePosition, obj.setNodeMass, obj.setBeamLength, obj.breakBeam, obj.commitLoad = nil, nil, nil, nil, nil
+  v.data.nodes, v.data.beams = {1}, {1}
+end
+-- the car side's report: engine flags, wheels in the breakdown order, parts to replace, every part, the spare
+do
+  local savedDT, savedW, savedPT, savedPC = damageTracker, wheels, powertrain, partCondition
+  damageTracker = { getDamage = function(g, n)
+    return (g == 'engine' and n == 'radiatorLeak') or (g == 'wheels' and n == 'brakeRR') or (g == 'powertrain' and n == 'driveshaft') end }
+  wheels = { wheels = { [1] = { name = 'FR', isTireDeflated = true }, [0] = { name = 'FL' }, [2] = { name = 'RR' } } }
+  powertrain = { getDevices = function() return { driveshaft = {}, mainEngine = {} } end }
+  v.data.activeParts = { ['/a/'] = 'pigeon_body', ['/b/'] = 'pigeon_bumper_F', ['/c/'] = 'pigeon_sparetire' }
+  partCondition = { getConditions = function() return { ['/b/'] = { visualState = { jbeam = { needsReplacement = true } } },
+    ['/a/'] = { visualState = { jbeam = {} } } } end }
+  local r = state.report()
+  assert(#r.engine == 1 and r.engine[1] == 'radiatorLeak', 'engine flags')
+  assert(r.wheels[1].name == 'FL' and r.wheels[2].flat and r.wheels[3].brake, 'wheels sorted like the breakdowns count them')
+  assert(#r.devices == 1 and r.devices[1] == 'driveshaft', 'broken powertrain device')
+  assert(#r.replace == 1 and r.replace[1] == 'pigeon_bumper_F' and #r.parts == 3, 'parts to replace and all parts')
+  damageTracker, wheels, powertrain, partCondition = savedDT, savedW, savedPT, savedPC
+  v.data.activeParts = nil
+end
+-- the oil top-up finds the engine's oil among the thermals module's upvalues
+do
+  local fluidReservoirs = { oil = { currentMass = 1, initialMass = 4.35 } }
+  local thermals = { setPartConditionRadiator = function() return fluidReservoirs end }
+  local savedPT = powertrain
+  powertrain = { getDevicesByType = function() return { { thermals = thermals } } end }
+  if debug and debug.getupvalue then
+    assert(state.topUpOil() and fluidReservoirs.oil.currentMass == 4.35 and message:find('true'), 'sump filled')
+  end
+  powertrain = savedPT
+end
 -- busted tyres on loading (player report 2026-11-27): the saved shape is raised until no wheel node is below where
 -- it stands now, so no tyre lands inside the ground
 do

@@ -6749,3 +6749,115 @@ test('own trailers part 3: drawbar trailers behind a box truck, drivers paid by 
   assert(fleet.trailerPay(rigid, used) == fleet.DRAWBAR_PAY, 'drawbar pay')
   assert(fleet.trailerPay({}, used) == 1 and base > 0, 'no trailer')
 end)
+
+test('repairs: one list for wear and crashes, the bill split, spare, top-up and free roadside help', function()
+  local repairs = require('cargoEarth/repairs')
+  assert(repairs.drivePart('pigeon_radiator') and repairs.drivePart('tire_01a_10x5_19') and repairs.drivePart('pigeon_suspension_F'), 'drive parts')
+  assert(not repairs.drivePart('pigeon_bumper_F') and not repairs.drivePart('pigeon_door_L') and not repairs.drivePart('pigeon_sparetire'), 'body parts')
+  assert(repairs.spareName({ 'pigeon_body', 'pigeon_sparetire' }) == 'pigeon_sparetire', 'a real spare')
+  assert(not repairs.spareName({ 'pigeon_sparetire_ballast' }) and not repairs.spareName({ 'pickup_spareholder' }), 'ballast and holder are no spares')
+  local tyres = repairs.tyreParts({ 'tire_01a_10x5_19', 'pigeon_sparetire', 'pigeon_wheel_02a' })
+  assert(tyres.tire_01a_10x5_19 and not tyres.pigeon_sparetire and not tyres.pigeon_wheel_02a, 'a spare replaces tyres only')
+  -- a worn tyre burst on wheel 2 (FR); a crash punctured RR and dented the bumper and the radiator
+  local car = { breakdown = { id = 'tyres', wheel = 4, text = 'A worn tyre burst.', cost = 675 } }
+  local rep = { wheels = { { name = 'FL' }, { name = 'FR', flat = true }, { name = 'RR', flat = true } }, engine = { 'radiatorLeak' },
+    devices = {}, replace = { 'pigeon_bumper_F', 'pigeon_radiator' }, parts = { 'pigeon_body', 'pigeon_sparetire', 'tire_F' } }
+  local values = { pigeon_bumper_F = { name = 'Front Bumper', value = 300 }, pigeon_radiator = { name = 'Radiator', value = 100 } }
+  local r = repairs.problems(car, rep, 1000, values, 300)
+  local byId = {}
+  for _, row in ipairs(r.rows) do byId[row.id] = row end
+  assert(byId.wear and byId.wear.cause == 'wear' and byId.wear.name:find('FR'), 'the worn tyre: wear, on FR')
+  assert(byId['flat:3'] and byId['flat:3'].cause == 'crash' and not byId['flat:2'], 'the crash flat is RR; FR is not counted twice')
+  assert(byId['engine:radiatorLeak'].drive and byId['part:pigeon_bumper_F'].name == 'Front Bumper' and not byId['part:pigeon_bumper_F'].drive)
+  assert(math.abs(r.share - 0.25) < 1e-9, 'drivable share by part value: ' .. r.share)
+  assert(r.drivable == 250 and r.full == 1000, 'drivable 250 of 1000: ' .. r.drivable)
+  assert(r.drivableMin > 0 and r.fullMin > r.drivableMin, 'repairs take time')
+  assert(not r.canSpare and #r.flats == 2, 'two flats: one spare is not enough')
+  rep.wheels[3].flat = nil
+  r = repairs.problems(car, rep, 1000, values, 300)
+  assert(r.canSpare and r.spareCost == 75, 'one flat and a spare in the boot')
+  car.spareUsed = true
+  assert(not repairs.problems(car, rep, 1000, values, 300).canSpare, 'the spare is used')
+  -- a puncture with no damage number is still a repair, priced by the problem
+  r = repairs.problems({}, { wheels = { { name = 'FL', flat = true } }, engine = {}, devices = {}, replace = {}, parts = {} }, 0, {}, 300)
+  assert(r.drivable == repairs.TYRE_COST and r.full == repairs.TYRE_COST, 'puncture priced: ' .. r.drivable)
+  -- only crash oil leaks can be topped up (old oil needs an oil change)
+  r = repairs.problems({ breakdown = { id = 'oil', text = 'Old oil.' } }, { wheels = {}, engine = { 'oilpanLeak', 'starvedOfOil' }, devices = {}, replace = {}, parts = {} }, 0, {}, 300)
+  assert(r.canTopUp and #r.rows == 2, 'oil pan leak can be topped up')
+  r = repairs.problems({ breakdown = { id = 'oil', text = 'Old oil.' } }, { wheels = {}, engine = {}, devices = {}, replace = {}, parts = {} }, 0, {}, 300)
+  assert(not r.canTopUp, 'old oil cannot be topped up')
+  -- body only: nothing to make drivable
+  r = repairs.problems({}, { wheels = {}, engine = {}, devices = {}, replace = { 'pigeon_door_L' }, parts = {} }, 400, {}, 300)
+  assert(r.drivable == 0 and r.full == 400, 'body damage only')
+  -- an insured car: one free roadside call per hour of play
+  local c2 = {}
+  assert(repairs.freeRoadside(c2, true, 100) and not repairs.freeRoadside(c2, false, 100), 'insured only')
+  c2.freeRoadsideAt = 100
+  assert(not repairs.freeRoadside(c2, true, 100 + 3599) and repairs.freeRoadside(c2, true, 100 + 3600), 'once an hour')
+  assert(repairs.freeRoadsideIn(c2, true, 100 + 1800) == 30, 'minutes until the next free call')
+  local t = repairs.timeText('Fitting the spare tyre', 75)
+  assert(t.text == '1 h 15 min pass' and t.minutes == 75, t.text)
+  -- the money side of a partial repair: the insurer pays its share of the part repaired
+  local garage = require('cargoEarth/garage')
+  local g = { repair = 1000, car = { insured = { since = 0 }, insCover = 1000 } }
+  local career = { money = 1000 }
+  local ok, _, own, payout = garage.chargeRepair(g, career, 250, 750, true, 0, 'Repair to drive')
+  assert(ok and payout == 225 and own == 25 and career.money == 975, 'insurer pays 90 % of the drivable part: ' .. tostring(payout))
+  assert(math.abs(g.car.insCover - 750) < 1e-6, 'cover shrinks with the repaired share')
+end)
+
+test('repairs in the career: spare tyre, free roadside tyre when insured, drivable repair, time passes', function()
+  local core, s = fresh()
+  fuelAdapter(core)
+  local g = s.career.garage
+  g.debt, s.career.money, s.career.activeSeconds = 0, 5000, 10000
+  local reports, repairsDone, fades = {}, 0, {}
+  local oldDecode = jsonDecode
+  jsonDecode = function(key) return copy(reports[key]) end
+  core.G.carCheck = function() core.onCargoEarthCarCheck(vehicle.id, 'now') return true end
+  core.G.ownedVehicle = function() return { id = vehicle.id } end
+  core.G.repair = function() repairsDone = repairsDone + 1 end
+  core.G.fade = function(title, text) fades[#fades + 1] = title .. ': ' .. text return true end
+  reports.now = { wheels = { { name = 'FL' }, { name = 'FR', flat = true } }, engine = {}, devices = {}, replace = {},
+    parts = { 'pigeon_body', 'pigeon_sparetire', 'tire_F' } }
+  core.garageState()
+  advance(core, 2)
+  local st = core.garageState()
+  assert(st.fix and st.fix.canSpare and st.fix.rows[1].id == 'flat:2' and st.fix.rows[1].cause == 'crash', 'a crash flat and the spare')
+  assert(st.fix.drivable and st.fix.drivable.cost == 75, 'a puncture is a drivable repair')
+  local t0 = s.career.activeSeconds
+  st = core.garageDo('spare')
+  assert(g.car.spareUsed and repairsDone == 1 and s.career.activeSeconds == t0 + 600, 'spare on, 10 min passed: ' .. tostring(st.msg))
+  assert(fades[1] == 'Fitting the spare tyre: 10 min pass', tostring(fades[1]))
+  assert(core.phoneState().timeSkip.title == 'Fitting the spare tyre', 'the phone says what happens')
+  -- another puncture: no spare left, roadside help brings a tyre (free once an hour for an insured car)
+  g.car.insured = { since = 0 }
+  advance(core, 10)
+  st = core.garageState()
+  assert(st.fix.roadside and st.fix.roadside.kind == 'tyre' and st.fix.roadside.free, 'free roadside tyre')
+  local money = s.career.money
+  t0 = s.career.activeSeconds
+  core.garageDo('roadside')
+  assert(s.career.money == money and g.car.freeRoadsideAt == t0 and repairsDone == 2, 'free, and the car mended')
+  assert(s.career.activeSeconds == t0 + 1800, '30 min waiting for help')
+  advance(core, 10)
+  st = core.garageState()
+  assert(st.fix.roadside and not st.fix.roadside.free and st.fix.roadside.cost > 0 and st.fix.roadside.freeIn == 30, 'paid within the hour')
+  -- a crash: bumper and radiator need replacing (shop values 200 each), a leaking radiator
+  reports.now = { wheels = { { name = 'FL' }, { name = 'FR' } }, engine = { 'radiatorLeak' }, devices = {},
+    replace = { 'pigeon_bumper_F', 'pigeon_radiator' }, parts = { 'pigeon_body', 'pigeon_bumper_F', 'pigeon_radiator', 'tire_F' } }
+  g.repair, g.carriedRepair, g.car.value = 1000, 1000, 100000
+  core.carCheckWanted(0)
+  advance(core, 2)
+  st = core.garageState()
+  assert(st.fix.drivable and st.fix.drivable.cost == 500 and st.fix.drivable.left == 500, 'half the bill makes it drivable: ' .. tostring(st.fix.drivable and st.fix.drivable.cost) .. ' ' .. tostring(st.fix.drivable and st.fix.drivable.left) .. ' ' .. tostring(g.repair))
+  money = s.career.money
+  local before = s.career.activeSeconds
+  core.garageDo('drivable')
+  assert(s.career.money == money - 500 and g.repair == 500 and repairsDone == 3, 'paid 500, the body bill stays owed: ' .. tostring(g.repair))
+  assert(s.career.activeSeconds - before == st.fix.drivable.min * 60, 'the repair takes its time')
+  -- a used spare is replaced at a fuel station
+  st = core.garageState()
+  assert(st.fix.spareUsed, 'spare still to be replaced')
+  jsonDecode = oldDecode
+end)

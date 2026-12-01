@@ -1,0 +1,223 @@
+-- cargoEarth/repairs: what is wrong with the car, and how it is put right (issue #241; Jan, 2026-12-01).
+--
+-- One list for wear and crashes. Wear is the mod's own breakdowns (cargoEarth/upkeep: a worn tyre gone flat, a worn
+-- brake, old oil); a crash is what the game flags after a hit (vehicleState.report: flat tyres, broken wheels and
+-- brakes, the engine's damage flags, broken powertrain parts, parts that need replacing). A flat from wear and a flat
+-- from a crash look the same in the car; the list says which is which, and every fix works on both:
+--   * a spare tyre (only on cars that carry a real one, Jan) fixes one flat tyre, worn or crashed, in SPARE_MIN;
+--     a new spare is bought at a fuel station afterwards (SPARE_COST share of a tyre service);
+--   * an oil top-up only for an engine losing oil through a crash (a cracked oil pan): old oil needs an oil change,
+--     not more oil (Jan);
+--   * roadside help for a wear breakdown (paid; an insured car gets one free call every FREE_ROADSIDE_S of play);
+--   * the crash bill split by part: "Make it drivable" mends what makes the car go, stop and steer (DRIVE_WORDS),
+--     "Full repair" mends the body too. The bill stays the game's damage number (cargoEarth/garage); its drivable
+--     share is the drivable parts' share of the damaged parts' value, but never less than the flagged problems'
+--     own prices (a crash puncture shows no damage number).
+-- Every fix takes play time (cargoEarth/core skips it with a fade): order timers keep running.
+-- Pure rules: no game calls here.
+local M = {}
+
+M.SPARE_MIN = 10           -- minutes to fit the spare
+M.SPARE_COST = 0.25        -- a new spare: a quarter of a tyre service
+M.TOPUP_MIN = 5
+M.TOPUP_COST = 40
+M.ROADSIDE_MIN = 30        -- roadside help comes and works
+M.FREE_ROADSIDE_S = 3600   -- an insured car: one free roadside call per hour of play (Jan, 2026-12-01)
+-- Repair time: a base, then minutes per damaged part, capped
+M.DRIVABLE_MIN, M.DRIVABLE_PER, M.DRIVABLE_MAX = 15, 10, 90
+M.FULL_MIN, M.FULL_PER, M.FULL_MAX = 20, 8, 150
+M.FULL_PER_BILL = 0.04     -- and a minute for every 25 CZK of body work
+M.DEFAULT_VALUE = 100      -- a part the shop does not price weighs this much
+
+-- Words in a part's name that make it a part the car needs to drive (split on _ and digits).
+M.DRIVE_WORDS = {}
+for w in ([[engine radiator transmission gearbox clutch differential diff driveshaft halfshaft axle hub hubs wheel
+  wheels tire tires tyre tyres brake brakes suspension strut struts shock shocks spring springs coilover coilovers
+  damper dampers steering rack swaybar knuckle subframe crossmember fueltank tank oilpan intake exhaust turbo
+  supercharger intercooler coolant leaf leafsprings trailingarm controlarm arms driveline transfercase rangebox
+  powersteering motor battery]]):gmatch('%a+') do M.DRIVE_WORDS[w] = true end
+
+local function round5(x) return math.floor(x / 5 + 0.5) * 5 end
+
+local function words(name)
+  local out = {}
+  for w in tostring(name or ''):lower():gmatch('%a+') do out[#out + 1] = w end
+  return out
+end
+
+-- Is this part one the car needs to go, stop and steer? (Not a spare wheel in the boot.)
+function M.drivePart(name)
+  local low = tostring(name or ''):lower()
+  if low:find('spare', 1, true) then return false end
+  for _, w in ipairs(words(name)) do
+    if M.DRIVE_WORDS[w] then return true end
+  end
+  return false
+end
+
+-- Does the car carry a real spare tyre? (BeamNG cars like the Pigeon have a spare tire part; a water-filled ballast
+-- tyre or an empty holder is not one.)
+function M.spareName(parts)
+  for _, name in ipairs(type(parts) == 'table' and parts or {}) do
+    local low = tostring(name):lower()
+    if low:find('spare', 1, true) and (low:find('tire', 1, true) or low:find('tyre', 1, true) or low:find('wheel', 1, true))
+      and not low:find('ballast', 1, true) and not low:find('holder', 1, true) then
+      return name
+    end
+  end
+end
+
+-- The tyre parts a fitted spare replaces (left as new when the car's damage goes back on).
+function M.tyreParts(parts)
+  local out = {}
+  for _, name in ipairs(type(parts) == 'table' and parts or {}) do
+    local low = tostring(name):lower()
+    if (low:find('tire', 1, true) or low:find('tyre', 1, true)) and not low:find('spare', 1, true) then out[name] = true end
+  end
+  return out
+end
+
+-- Every fitted part a drivable repair leaves as new.
+function M.driveParts(parts)
+  local out = {}
+  for _, name in ipairs(type(parts) == 'table' and parts or {}) do
+    if M.drivePart(name) then out[name] = true end
+  end
+  return out
+end
+
+-- The game's engine flags: what the player reads, how much it weighs on the bill (CZK at least), and whether a
+-- top-up helps (oil lost through a crash).
+M.ENGINE = {
+  radiatorLeak = { name = 'Radiator leaking', text = 'The engine will overheat. Get it to a workshop soon.', cost = 150 },
+  oilpanLeak = { name = 'Oil leaking', text = 'A cracked oil pan: the oil runs out, then the engine seizes. A top-up buys a few km.', cost = 120, topUp = true },
+  oilRadiatorLeak = { name = 'Oil cooler leaking', text = 'The oil runs out slowly. A top-up buys some km.', cost = 120, topUp = true },
+  headGasketDamaged = { name = 'Head gasket blown', text = 'Less power, and it loses coolant.', cost = 300 },
+  pistonRingsDamaged = { name = 'Piston rings damaged', text = 'Less power, and it burns oil.', cost = 400 },
+  rodBearingsDamaged = { name = 'Rod bearings damaged', text = 'The engine knocks. It may fail any moment.', cost = 500 },
+  engineLockedUp = { name = 'Engine seized', text = 'It will not turn. Only a workshop can fix it.', cost = 700 },
+  blockMelted = { name = 'Engine destroyed', text = 'The block melted. The engine needs rebuilding.', cost = 900 },
+  cylinderWallsMelted = { name = 'Engine destroyed', text = 'The cylinders melted. The engine needs rebuilding.', cost = 900 },
+  engineHydrolocked = { name = 'Engine hydrolocked', text = 'Water got into the engine.', cost = 600 },
+  catastrophicOverrevDamage = { name = 'Engine over-revved', text = 'The engine is badly damaged.', cost = 600 },
+  catastrophicOverTorqueDamage = { name = 'Engine overloaded', text = 'The engine is badly damaged.', cost = 600 },
+  exhaustBroken = { name = 'Exhaust broken', text = 'Loud, but it still drives.', cost = 80 },
+}
+-- (flags that only describe the effect: shown with their cause, not on their own)
+M.EFFECT = { starvedOfOil = 'oil', oilLevelCritical = 'oil', coolantOverheating = 'heat', engineReducedTorque = true,
+  engineDisabled = true }
+M.TYRE_COST, M.WHEEL_COST, M.BRAKE_COST, M.DEVICE_COST = 75, 150, 90, 250
+
+local function wheelLabel(w) return tostring(w and w.name or '?') end
+
+-- The wheel a wear breakdown hit: counted the way the car side counts (sorted wheels, wrapped round).
+function M.wearWheel(b, wheels)
+  if type(b) ~= 'table' or type(b.wheel) ~= 'number' or #wheels == 0 then return nil end
+  return math.floor(b.wheel) % #wheels + 1
+end
+
+-- The list. car: the career car (breakdown); rep: the car side's report (nil: not read yet); bill: the crash repair
+-- bill (garage g.repair); values: { [part] = { name, value } } from the parts shop; tyreCost: a tyre service's price.
+-- Returns { rows = { { id, cause = 'wear'|'crash', drive = bool, name, text, wheel, topUp, cost } }, flats, spare... }
+function M.problems(car, rep, bill, values, tyreCost)
+  values = values or {}
+  local rows = {}
+  local b = type(car) == 'table' and car.breakdown or nil
+  local wheels = type(rep) == 'table' and type(rep.wheels) == 'table' and rep.wheels or {}
+  local wearIdx = b and (b.id == 'tyres' or b.id == 'brakes') and M.wearWheel(b, wheels) or nil
+  if type(b) == 'table' then
+    local where = wearIdx and wheels[wearIdx] and (' (' .. wheelLabel(wheels[wearIdx]) .. ')') or ''
+    local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed', oil = b.seized and 'Engine seized (old oil)' or 'Old oil: engine running hot' }
+    rows[#rows + 1] = { id = 'wear', cause = 'wear', drive = true, name = (names[b.id] or 'Breakdown') .. where,
+      text = b.text, wheel = wearIdx, roadside = true, wearId = b.id }
+  end
+  local flats = {}
+  for i, w in ipairs(wheels) do
+    local wornFlat = wearIdx == i and b and b.id == 'tyres'
+    if w.flat then flats[#flats + 1] = i end
+    if w.flat and not wornFlat then
+      rows[#rows + 1] = { id = 'flat:' .. i, cause = 'crash', drive = true, name = 'Flat tyre (' .. wheelLabel(w) .. ')',
+        text = 'Punctured in a crash.', wheel = i, cost = M.TYRE_COST }
+    end
+    if w.broken then
+      rows[#rows + 1] = { id = 'wheel:' .. i, cause = 'crash', drive = true, name = 'Broken wheel (' .. wheelLabel(w) .. ')',
+        text = 'It came off its axle. The car will not drive straight.', wheel = i, cost = M.WHEEL_COST }
+    elseif w.brake and not (wearIdx == i and b and b.id == 'brakes') then
+      rows[#rows + 1] = { id = 'brake:' .. i, cause = 'crash', drive = true, name = 'Broken brake (' .. wheelLabel(w) .. ')',
+        text = 'Damaged in a crash: the car pulls when you brake.', wheel = i, cost = M.BRAKE_COST }
+    end
+  end
+  local engine, seenName = type(rep) == 'table' and rep.engine or {}, {}
+  local oilLow = false
+  for _, f in ipairs(engine) do if M.EFFECT[f] == 'oil' then oilLow = true end end
+  for _, f in ipairs(engine) do
+    local e = M.ENGINE[f]
+    if e and not seenName[e.name] then
+      seenName[e.name] = true
+      rows[#rows + 1] = { id = 'engine:' .. f, cause = 'crash', drive = true, name = e.name,
+        text = e.text .. ((e.topUp and oilLow) and ' The oil level is critical.' or ''), topUp = e.topUp or nil, cost = e.cost }
+    end
+  end
+  for _, d in ipairs(type(rep) == 'table' and rep.devices or {}) do
+    rows[#rows + 1] = { id = 'device:' .. d, cause = 'crash', drive = true, name = 'Broken ' .. tostring(d):gsub('(%l)(%u)', '%1 %2'):lower(),
+      text = 'Part of the drivetrain broke in a crash.', cost = M.DEVICE_COST }
+  end
+  local weights = { drive = 0, body = 0 }
+  for _, part in ipairs(type(rep) == 'table' and rep.replace or {}) do
+    local info = values[part] or {}
+    local drive = M.drivePart(part)
+    local w = math.max(1, tonumber(info.value) or M.DEFAULT_VALUE)
+    weights[drive and 'drive' or 'body'] = weights[drive and 'drive' or 'body'] + w
+    rows[#rows + 1] = { id = 'part:' .. part, cause = 'crash', drive = drive, part = part,
+      name = info.name or part, text = drive and 'Damaged: needs replacing to drive well.' or 'Bodywork damaged.' }
+  end
+  -- the crash bill split: the drivable share of the damaged parts, and at least the flagged problems' prices
+  bill = math.max(0, tonumber(bill) or 0)
+  local flagged, flaggedN, driveRows = 0, 0, 0
+  for _, r in ipairs(rows) do
+    if r.cause == 'crash' and r.drive then
+      driveRows = driveRows + 1
+      if r.cost then flagged, flaggedN = flagged + r.cost, flaggedN + 1 end
+    end
+  end
+  local share
+  if weights.drive + weights.body > 0 then share = weights.drive / (weights.drive + weights.body)
+  elseif driveRows > 0 then share = 1 else share = 0 end
+  local drivable = driveRows > 0 and round5(math.max(bill * share, flagged)) or 0
+  local full = math.max(round5(bill), drivable)
+  local bodyParts = 0
+  for _, r in ipairs(rows) do if r.cause == 'crash' and not r.drive then bodyParts = bodyParts + 1 end end
+  local out = { rows = rows, flats = flats, drivable = drivable, full = full, share = share, driveRows = driveRows,
+    bodyParts = bodyParts, bill = bill }
+  out.drivableMin = driveRows > 0 and math.min(M.DRIVABLE_MAX, M.DRIVABLE_MIN + M.DRIVABLE_PER * driveRows) or 0
+  out.fullMin = full > 0 and math.min(M.FULL_MAX, M.FULL_MIN + M.FULL_PER * (driveRows + bodyParts)
+    + math.floor(math.max(0, full - drivable) * M.FULL_PER_BILL)) or 0
+  -- the spare: one flat tyre (worn or crashed) on a car with a real spare that is still in the boot
+  out.spare = type(rep) == 'table' and M.spareName(rep.parts) or nil
+  out.spareUsed = type(car) == 'table' and car.spareUsed == true or nil
+  out.canSpare = out.spare ~= nil and not out.spareUsed and #flats == 1 or false
+  out.spareCost = round5((tonumber(tyreCost) or 300) * M.SPARE_COST)
+  for _, r in ipairs(rows) do if r.topUp then out.canTopUp = true end end
+  return out
+end
+
+-- Can this car's roadside call be free now? An insured car, once per FREE_ROADSIDE_S of play.
+function M.freeRoadside(car, insured, now)
+  if not insured or type(car) ~= 'table' then return false end
+  local last = tonumber(car.freeRoadsideAt)
+  return not last or (now or 0) - last >= M.FREE_ROADSIDE_S or (now or 0) < last
+end
+-- Minutes until the next free call (0 when it is free now or the car is not insured).
+function M.freeRoadsideIn(car, insured, now)
+  if not insured or M.freeRoadside(car, insured, now) then return 0 end
+  return math.ceil((M.FREE_ROADSIDE_S - ((now or 0) - car.freeRoadsideAt)) / 60)
+end
+
+-- The fade text while time passes: { title, text, minutes }.
+function M.timeText(what, minutes)
+  local m = math.max(1, math.floor((minutes or 0) + 0.5))
+  local span = m >= 60 and string.format('%d h %02d min', math.floor(m / 60), m % 60) or string.format('%d min', m)
+  return { title = what, text = span .. ' pass', minutes = m }
+end
+
+return M

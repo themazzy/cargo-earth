@@ -90,8 +90,16 @@ function M.due(G, g)
   return math.abs(now - last.damage) > 1
 end
 
-function M.restore(G, g, done)
-  return request(G, 'restore', g.car.physicalDamage, done)
+-- skip: { [part name] = true } parts the restore leaves as new (cargoEarth/repairs: a drivable repair, a spare tyre).
+function M.restore(G, g, done, skip)
+  local data = g.car.physicalDamage
+  if type(skip) == 'table' and next(skip) and type(data) == 'table' then
+    local copy = {}
+    for k, val in pairs(data) do copy[k] = val end
+    copy.cargoEarthSkip = skip
+    data = copy
+  end
+  return request(G, 'restore', data, done)
 end
 
 function M.clear(car)
