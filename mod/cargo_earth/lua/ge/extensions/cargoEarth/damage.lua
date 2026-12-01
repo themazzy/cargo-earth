@@ -58,6 +58,8 @@ function M.capture(G, g, done)
     ok = ok and type(data) == 'table' and data.format == 'v2' and car.damageRevision == revision
     if ok then
       car.physicalDamage = data
+      -- a new snapshot of the car as it is: the mended parts' exclusions belonged to the old one (cargoEarth/repairs)
+      car.restoreSkip, car.restoreFreshLua = nil, nil
       seen[car] = { damage = before, at = clock }
     end
     for _, callback in ipairs(callbacks) do callback(ok == true) end

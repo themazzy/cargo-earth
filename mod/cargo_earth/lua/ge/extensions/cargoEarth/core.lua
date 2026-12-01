@@ -1832,7 +1832,12 @@ local function finishDelivery(force)
   local felt = j.taxi and require('cargoEarth/taxi').mode(j).speedOnly and 100 or condition
   -- passengers mind a dented car: a star off for body work left unrepaired (crash damage since you bought it; the
   -- car's age and wear do not count). Deliveries never care (Jan).
-  local dent = (j.taxi or j.bus) and not j.companyShift and require('cargoEarth/repairs').dentStars(c.garage.repair) or 0
+  local dent = 0
+  if (j.taxi or j.bus) and not j.companyShift then
+    -- the body's share of the bill only: a mended engine or a new tyre is no dent (Codex)
+    local okI, info = pcall(M.repairInfo)
+    dent = require('cargoEarth/repairs').dentStars(okI and info and info.bodyBill or 0)
+  end
   local stars = rating.add(c, track, rating.stars(judged, j.minutes, felt, (j.starPenalty or 0) + dent))
   local note = dent > 0 and stars < 5 and 'The car was dented.' or rating.note(track, stars, late > 0, felt < 100, c.delivered)
   local newRecords = records.record(c, j, { pay = pay, tip = tip, minutes = minutes, stars = stars, date = today,
@@ -4344,8 +4349,9 @@ local function garageTick(dt)
     if g.car.physicalDamage then
       local car = g.car
       -- a drivable repair or a fitted spare (cargoEarth/repairs): those parts stay as new
+      -- (the exclusions stay on the car until a new snapshot replaces the saved one: cargoEarth/damage.capture)
       local skip, freshLua = car.restoreSkip, car.restoreFreshLua
-      car.restoreSkip, car.restoreFreshLua = nil, nil
+      car.restorePending = nil
       g.restoringDamage = {car = car, bill = g.repair or 0, tyreFix = tyreFix and not skip, skip = skip}
       local pending = g.restoringDamage
       if not require('cargoEarth/damage').restore(M.G, g, function(ok)
@@ -4879,7 +4885,7 @@ function M.garageRepair(insure)
   if info and info.full and not M.stopped() then return garageSay(false, 'Stop the car.') end
   -- a partial fix still putting the car's damage back: a full repair now would be undone by it (Codex)
   local b = S.mendBusy
-  if (b and b.car == g.car and not b.done) or g.restoringDamage or (g.car and g.car.restoreSkip) then
+  if (b and b.car == g.car and not b.done) or g.restoringDamage or (g.car and g.car.restorePending) then
     return garageSay(false, 'Repair in progress.')
   end
   -- big repairs at a workshop, home or HQ; small ones at a fuel station too (Jan)
@@ -5301,7 +5307,7 @@ function M.mending()
   local b, g = S.mendBusy, S.career.garage
   if not b then return false end
   if b.car ~= g.car or S.clock - b.at > 60 then S.mendBusy = nil return false end
-  if not b.done or b.car.restoreSkip or g.restoringDamage then b.clear = nil return true end
+  if not b.done or b.car.restorePending or g.restoringDamage then b.clear = nil return true end
   if not b.clear then b.clear = S.clock M.carCheckWanted(1) end
   local chk = S.carCheck
   if chk and chk.car == b.car and chk.at >= b.clear then S.mendBusy = nil return false end
@@ -5351,6 +5357,7 @@ function M.mendInPlace(skip, left, freshLua)
   g.carriedRepair, g.lastDamage = g.repair, 0
   car.restoreSkip = car.physicalDamage and type(skip) == 'table' and next(skip) and skip or nil
   car.restoreFreshLua = car.restoreSkip and freshLua and true or nil
+  car.restorePending = car.restoreSkip and true or nil   -- until the saved damage is back on (blocks other fixes)
   if g.repair <= 0 and not car.restoreSkip then require('cargoEarth/damage').clear(car) end
   conditionAt = S.clock + 1
   M.carCheckWanted(3)
@@ -5376,7 +5383,9 @@ function M.repairInfo()
   local insured = insurance.insured(car)
   local out = { rows = r.rows, read = rep ~= nil, spare = r.spare ~= nil, spareUsed = r.spareUsed, canSpare = r.canSpare,
     spareMin = repairs.SPARE_MIN, spareCost = r.spareCost, canTopUp = r.canTopUp, topUpCost = repairs.TOPUP_COST,
-    topUpMin = repairs.TOPUP_MIN, roadsideMin = repairs.ROADSIDE_MIN, bodyParts = r.bodyParts }
+    topUpMin = repairs.TOPUP_MIN, roadsideMin = repairs.ROADSIDE_MIN, bodyParts = r.bodyParts,
+    -- body work left: the bill but for its drivable share (with no damaged parts read, all of it)
+    bodyBill = math.floor((g.repair or 0) * (1 - (r.share or 0)) / 5 + 0.5) * 5 }
   if r.driveRows > 0 and r.drivable > 0 then
     local cost = math.floor(r.drivable * factor / 5 + 0.5) * 5
     -- the body's share of the bill stays owed

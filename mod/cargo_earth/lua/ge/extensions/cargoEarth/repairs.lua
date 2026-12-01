@@ -226,7 +226,12 @@ function M.problems(car, rep, bill, values, tyreCost)
   out.spareCost = round5((tonumber(tyreCost) or 300) * M.SPARE_COST)
   for _, r in ipairs(rows) do if r.topUp then out.canTopUp = true end end
   -- where each repair can be done: 'small' (a fuel station too) or 'big' (a repair shop, home, the headquarters)
-  out.drivableNeed, out.fullNeed = 'small', bill > 0 and 'big' or 'small'
+  -- a damage bill with no part to replace is body work (dents); with no report yet, assume the worst (Codex: a bill
+  -- alone is no proof of body damage when every damaged part is a small job)
+  local partRows = 0
+  for _, r in ipairs(rows) do if r.part then partRows = partRows + 1 end end
+  out.drivableNeed = 'small'
+  out.fullNeed = bill > 0 and (type(rep) ~= 'table' or partRows == 0) and 'big' or 'small'
   for _, r in ipairs(rows) do
     if r.cause == 'crash' and not r.small then
       out.fullNeed = 'big'

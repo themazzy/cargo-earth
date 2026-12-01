@@ -6805,6 +6805,9 @@ test('repairs: one list for wear and crashes, the bill split, spare, top-up and 
   assert(need.drivableNeed == 'big' and need.fullNeed == 'big', 'a seized engine is a workshop job')
   need = repairs.problems({}, { wheels = {}, engine = { 'radiatorLeak' }, devices = {}, replace = { 'pigeon_radiator', 'pigeon_bumper_F' } }, 500, {}, 300)
   assert(need.drivableNeed == 'small' and need.fullNeed == 'big', 'radiator at the pumps, the bumper at a workshop')
+  need = repairs.problems({}, { wheels = {}, engine = {}, devices = {}, replace = { 'pigeon_radiator' } }, 300, {}, 300)
+  assert(need.fullNeed == 'small', 'a bill for a radiator alone is still a fuel station job (Codex)')
+  assert(repairs.problems({}, nil, 300, {}, 300).fullNeed == 'big', 'no report yet: a workshop to be safe')
   assert(repairs.canHere('small', 'station') and not repairs.canHere('big', 'station') and repairs.canHere('big', 'home')
     and not repairs.canHere('small', nil), 'places')
   local tow = repairs.tow(10, false)
@@ -6945,7 +6948,13 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   -- a full repair waits until the patch-up's saved damage is back on the car (Codex)
   assert(select(2, core.garageRepair(false)) == 'Repair in progress.', 'no full repair while the damage goes back')
   advance(core, 80)
-  assert(not g.car.restoreSkip and not g.restoringDamage, 'saved damage back on')
+  assert(not g.car.restoreSkip and not g.car.restorePending and not g.restoringDamage, 'saved damage back on, new snapshot taken')
+  reports.now = { wheels = { { name = 'FL' }, { name = 'FR' } }, engine = {}, devices = {},
+    replace = { 'pigeon_bumper_F' }, parts = { 'pigeon_body', 'pigeon_bumper_F', 'pigeon_radiator', 'tire_F' } }
+  core.carCheckWanted(0)
+  advance(core, 2)
+  local bi = core.repairInfo()
+  assert(bi.bodyBill == 500, 'the body work left is what a passenger minds: ' .. tostring(bi.bodyBill) .. ' ' .. tostring(g.repair))
   -- a crash puncture beside a small dent: the full repair costs at least the puncture (Codex)
   reports.now = { wheels = { { name = 'FL', flat = true }, { name = 'FR' } }, engine = {}, devices = {}, replace = {},
     parts = { 'pigeon_body', 'tire_F' } }
