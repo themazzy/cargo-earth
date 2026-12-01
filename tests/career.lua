@@ -6851,9 +6851,22 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   advance(core, 2)
   st = core.garageState()
   assert(st.fix.drivable and st.fix.drivable.cost == 500 and st.fix.drivable.left == 500, 'half the bill makes it drivable: ' .. tostring(st.fix.drivable and st.fix.drivable.cost) .. ' ' .. tostring(st.fix.drivable and st.fix.drivable.left) .. ' ' .. tostring(g.repair))
+  -- the car's damage is read first: a failed snapshot costs nothing and mends nothing (Codex)
+  local snapshots = require('cargoEarth/damage')
+  local snapOk = false
+  core.G.vehicleState = function(action, path, token)
+    if action == 'capture' and snapOk then disk[path] = {format = 'v2'} end
+    snapshots.complete(token, 1, action ~= 'capture' or snapOk)
+    return true
+  end
+  money = s.career.money
+  core.garageDo('drivable')
+  assert(s.career.money == money and g.repair == 1000 and repairsDone == 2, 'failed snapshot: nothing paid or mended')
+  snapOk = true
   money = s.career.money
   local before = s.career.activeSeconds
   core.garageDo('drivable')
+  core.G.vehicleState = nil
   assert(s.career.money == money - 500 and g.repair == 500 and repairsDone == 3, 'paid 500, the body bill stays owed: ' .. tostring(g.repair))
   assert(s.career.activeSeconds - before == st.fix.drivable.min * 60, 'the repair takes its time')
   -- a second click before the car is read back is not paid again (Codex)

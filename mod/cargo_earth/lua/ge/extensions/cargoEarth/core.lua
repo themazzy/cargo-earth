@@ -5287,17 +5287,36 @@ function M.mendDone(car)
   S.mendBusy = { car = car, at = S.clock, done = true }
   S.carCheck = nil
 end
+-- A fix that mends only some parts (skip) needs the car's damage as it is now. run() (the whole fix: checks, payment,
+-- time, mendInPlace) waits for that snapshot, so a failed snapshot costs nothing and changes nothing (Codex).
+-- Returns run()'s answer, or true and 'Working…' while the snapshot is taken (run's answer is then shown as a notice).
+function M.afterCapture(run)
+  local g = S.career.garage
+  local car = g.car
+  if S.freshCar == car or not car or not (car.physicalDamage or (g.repair or 0) > 0) then return run() end
+  if M.mending() then return false, 'Repair in progress.' end
+  local token = {}
+  S.mendBusy = { car = car, at = S.clock, token = token }
+  if not require('cargoEarth/damage').captureFresh(M.G, g, function(ok)
+    if S.mendBusy and S.mendBusy.token == token then S.mendBusy = nil end
+    if g.car ~= car or S.career.garage ~= g then return end
+    if not ok then say('Repair failed.', 5) return end
+    S.freshCar = car
+    local fine, done, msg = pcall(run)
+    S.freshCar = nil
+    if fine and msg then say(msg, 5) elseif not fine then say('Repair failed.', 5) end
+    if fine and done then saveCareer() end
+  end) then
+    S.mendBusy = nil
+    return false, 'Repair failed.'
+  end
+  return true, 'Working…'
+end
 -- freshLua: the car's lua state (engine, drivetrain) is not put back either, so a mended engine stays mended (Codex)
-function M.mendInPlace(skip, left, captured, freshLua)
+function M.mendInPlace(skip, left, freshLua)
   local g = S.career.garage
   if not M.G.repair or not g.car or not garage.inOwnCar(M.G, g) then return false end
   local car = g.car
-  if not captured and (car.physicalDamage or (g.repair or 0) > 0) then
-    if require('cargoEarth/damage').captureFresh(M.G, g, function()
-      if g.car == car and S.career.garage == g then M.mendInPlace(skip, left, true, freshLua) end
-    end) then return true end
-  end
-  if not captured then S.mendBusy = { car = car, at = S.clock } end
   garage.expectFix(g)
   if not pcall(M.G.repair) then g.fixUntil = nil S.mendBusy = nil return false end
   g.damageBaseline, g.restoringDamage = nil, nil
@@ -5410,7 +5429,8 @@ local function garageRoadside()
 end
 
 -- Roadside help for a crash flat tyre: new tyres on the spot.
-function M.roadsideTyre()
+function M.roadsideTyre() return M.afterCapture(M.roadsideTyreNow) end
+function M.roadsideTyreNow()
   local repairs = require('cargoEarth/repairs')
   local g = S.career.garage
   local info = M.repairInfo()
@@ -5433,7 +5453,8 @@ end
 
 -- The spare tyre goes on: one flat tyre, worn or crashed, on a car that carries a real spare. A worn tyre's breakdown
 -- ends (the other tyres are still due a service).
-function M.fitSpare()
+function M.fitSpare() return M.afterCapture(M.fitSpareNow) end
+function M.fitSpareNow()
   local repairs = require('cargoEarth/repairs')
   local g = S.career.garage
   local info = M.repairInfo()
@@ -5500,7 +5521,8 @@ end
 
 -- "Make it drivable": the drivable share of the crash bill; the parts the car needs to drive are left as new, the
 -- body keeps its damage (and the rest of the bill).
-function M.repairDrivable()
+function M.repairDrivable() return M.afterCapture(M.repairDrivableNow) end
+function M.repairDrivableNow()
   local repairs = require('cargoEarth/repairs')
   local g, c = S.career.garage, S.career
   local info = M.repairInfo()
@@ -5512,7 +5534,7 @@ function M.repairDrivable()
   local ok, why, own, payout = garage.chargeRepair(g, c, cost, left, true, c.activeSeconds or 0, 'Patch-up')
   if not ok then return false, why end
   M.passTime(info.drivable.min, 'Patching up')
-  if not M.mendInPlace(repairs.driveParts(rep and rep.parts), left, nil, true) then
+  if not M.mendInPlace(repairs.driveParts(rep and rep.parts), left, true) then
     c.money = (c.money or 0) + own
     return false, 'Repair failed.'
   end
