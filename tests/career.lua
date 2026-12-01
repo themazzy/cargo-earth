@@ -6867,6 +6867,8 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   g.repair, g.carriedRepair, g.car.insured = 5, 5, nil
   core.carCheckWanted(0)
   advance(core, 2)
+  st = core.garageState()
+  assert(st.repair == 75 and g.repair == 5, 'the quote shows what is charged: ' .. tostring(st.repair))
   money = s.career.money
   core.garageRepair(false)
   assert(s.career.money == money - 75 and g.repair == 0, 'full repair paid the puncture: ' .. tostring(money - s.career.money))

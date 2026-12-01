@@ -5788,9 +5788,13 @@ function M.garageState()
   local cap = garage.repairCap(g)
   out.repairCapped = cap ~= nil and out.repair > 0 and out.repair >= cap or nil
   if out.repair > 0 then
-    -- what the repair costs here (workshop discount) and the part the insurance would pay
-    local pays, cost = garage.repairInsured(g, M.repairFactor(earth.pose()))
-    out.repairCost, out.repairInsured = cost, pays > 0 and pays or nil
+    -- what the repair costs here (workshop discount) and the part the insurance would pay; a flagged problem (a
+    -- crash puncture) beside a small dent costs at least its own price, as garageRepair charges it (Codex)
+    local bill = g.repair
+    if out.fix and out.fix.full and out.fix.full.raw > bill then g.repair = out.fix.full.raw end
+    local ok, pays, cost = pcall(garage.repairInsured, g, M.repairFactor(earth.pose()))
+    out.repair, g.repair = g.repair, bill
+    if ok then out.repairCost, out.repairInsured = cost, pays > 0 and pays or nil end
   end
   if not S.career.employment then out.insurance = M.insuranceState() end
   if g.preview then
