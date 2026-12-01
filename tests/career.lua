@@ -6818,6 +6818,14 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   core.G.ownedVehicle = function() return { id = vehicle.id } end
   core.G.repair = function() repairsDone = repairsDone + 1 end
   core.G.fade = function(title, text) fades[#fades + 1] = title .. ': ' .. text return true end
+  -- the car's damage snapshots (every partial fix takes one first)
+  local snapshots = require('cargoEarth/damage')
+  local snapOk = true
+  core.G.vehicleState = function(action, path, token)
+    if action == 'capture' and snapOk then disk[path] = {format = 'v2'} end
+    snapshots.complete(token, 1, action ~= 'capture' or snapOk)
+    return true
+  end
   reports.now = { wheels = { { name = 'FL' }, { name = 'FR', flat = true } }, engine = {}, devices = {}, replace = {},
     parts = { 'pigeon_body', 'pigeon_sparetire', 'tire_F' } }
   core.garageState()
@@ -6852,13 +6860,7 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   st = core.garageState()
   assert(st.fix.drivable and st.fix.drivable.cost == 500 and st.fix.drivable.left == 500, 'half the bill makes it drivable: ' .. tostring(st.fix.drivable and st.fix.drivable.cost) .. ' ' .. tostring(st.fix.drivable and st.fix.drivable.left) .. ' ' .. tostring(g.repair))
   -- the car's damage is read first: a failed snapshot costs nothing and mends nothing (Codex)
-  local snapshots = require('cargoEarth/damage')
-  local snapOk = false
-  core.G.vehicleState = function(action, path, token)
-    if action == 'capture' and snapOk then disk[path] = {format = 'v2'} end
-    snapshots.complete(token, 1, action ~= 'capture' or snapOk)
-    return true
-  end
+  snapOk = false
   money = s.career.money
   core.garageDo('drivable')
   assert(s.career.money == money and g.repair == 1000 and repairsDone == 2, 'failed snapshot: nothing paid or mended')
@@ -6867,7 +6869,6 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   money = s.career.money
   local before = s.career.activeSeconds
   core.garageDo('drivable')
-  core.G.vehicleState = nil
   assert(s.career.money == money - 500 and g.repair == 500 and repairsDone == 3, 'paid 500, the body bill stays owed: ' .. tostring(g.repair))
   assert(s.career.activeSeconds - before == st.fix.drivable.min * 60, 'the repair takes its time')
   advance(core, 1)
@@ -6892,4 +6893,5 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   st = core.garageState()
   assert(st.fix.spareUsed, 'spare still to be replaced')
   jsonDecode = oldDecode
+  core.G.vehicleState = nil
 end)

@@ -5293,7 +5293,8 @@ end
 function M.afterCapture(run)
   local g = S.career.garage
   local car = g.car
-  if S.freshCar == car or not car or not (car.physicalDamage or (g.repair or 0) > 0) then return run() end
+  -- always a fresh snapshot: a crash puncture or engine flag can come with no damage bill at all (Codex)
+  if S.freshCar == car or not car then return run() end
   if M.mending() then return false, 'Repair in progress.' end
   local token = {}
   S.mendBusy = { car = car, at = S.clock, token = token }
