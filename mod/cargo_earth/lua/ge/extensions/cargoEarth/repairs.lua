@@ -209,7 +209,7 @@ function M.problems(car, rep, bill, values, tyreCost)
   end
   local share
   if weights.drive + weights.body > 0 then share = weights.drive / (weights.drive + weights.body)
-  elseif driveRows > 0 then share = 1 else share = 0 end
+  else share = 0 end   -- no damaged parts read: the bill is body work (dents); the flagged problems cost their own (Codex)
   local drivable = driveRows > 0 and round5(math.max(bill * share, flagged)) or 0
   local full = math.max(round5(bill), drivable)
   local bodyParts = 0

@@ -6808,6 +6808,8 @@ test('repairs: one list for wear and crashes, the bill split, spare, top-up and 
   need = repairs.problems({}, { wheels = {}, engine = {}, devices = {}, replace = { 'pigeon_radiator' } }, 300, {}, 300)
   assert(need.fullNeed == 'small', 'a bill for a radiator alone is still a fuel station job (Codex)')
   assert(repairs.problems({}, nil, 300, {}, 300).fullNeed == 'big', 'no report yet: a workshop to be safe')
+  need = repairs.problems({}, { wheels = { { name = 'FL', flat = true } }, engine = {}, devices = {}, replace = {} }, 1000, {}, 300)
+  assert(need.share == 0 and need.drivable == 75, 'a dent beside a puncture: the patch-up pays the tyre, the dent stays (Codex)')
   assert(repairs.canHere('small', 'station') and not repairs.canHere('big', 'station') and repairs.canHere('big', 'home')
     and not repairs.canHere('small', nil), 'places')
   local tow = repairs.tow(10, false)
@@ -6933,6 +6935,14 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   core.garageDo('drivable')
   assert(s.career.money == money and g.repair == 1000 and repairsDone == 2, 'failed snapshot: nothing paid or mended')
   snapOk = true
+  -- a repair the game refuses: nothing paid, no claim, the cover kept (Codex)
+  local okRepair = core.G.repair
+  core.G.repair = function() error('refused') end
+  local before0, ins0, cover0 = s.career.money, g.insurance and g.insurance.claims or 0, g.car.insCover
+  core.garageDo('drivable')
+  assert(s.career.money == before0 and (g.insurance and g.insurance.claims or 0) == ins0 and g.car.insCover == cover0 and g.repair == 1000,
+    'a failed patch-up is rolled back')
+  core.G.repair = okRepair
   s.insTow = { car = g.car, bill = 1000, cover = 0, untilT = s.clock + 30 }
   money = s.career.money
   local before = s.career.activeSeconds

@@ -4896,13 +4896,14 @@ function M.garageRepair(insure)
   if full <= 0 and info and info.full and info.full.cost > 0 then
     -- charged on the car's report: not again before the last repair has been read back (Codex)
     if M.mending() then return garageSay(false, 'Repair in progress.') end
+    local undo = M.chargeUndo(g, S.career)
     local ok, why, own = garage.chargeRepair(g, S.career, info.full.cost, 0, false, S.career.activeSeconds or 0, 'Repair')
     if not ok then return garageSay(false, why) end
-    M.passTime(info.full.min, 'Repairing')
     if not M.mendInPlace(nil, 0) then
-      S.career.money = (S.career.money or 0) + own
+      undo()
       return garageSay(false, 'Repair failed.')
     end
+    M.passTime(info.full.min, 'Repairing')
     return garageSay(true, string.format('Repaired (-%d CZK)', own))
   end
   local ok, msg, cost, payout = garage.repairCar(M.G, g, S.career, factor, insure ~= false, S.career.activeSeconds or 0)
@@ -5683,6 +5684,23 @@ function M.onCargoEarthOilTopUp(id, filled)
   say('Top-up failed. Refunded.', 6)
 end
 
+-- What a repair charge changes (wallet, spent, the insurance record, the car's cover), to put back if the repair
+-- then fails.
+function M.chargeUndo(g, c)
+  local function copy(t)
+    if type(t) ~= 'table' then return t end
+    local o = {}
+    for k, v in pairs(t) do o[k] = copy(v) end
+    return o
+  end
+  local car = g.car
+  local money, spent, ins, cover = c.money, g.spent, copy(g.insurance), car and car.insCover
+  return function()
+    c.money, g.spent, g.insurance = money, spent, ins
+    if car then car.insCover = cover end
+  end
+end
+
 -- "Make it drivable": the drivable share of the crash bill; the parts the car needs to drive are left as new, the
 -- body keeps its damage (and the rest of the bill).
 function M.repairDrivable()
@@ -5701,13 +5719,14 @@ function M.repairDrivableNow()
   if not M.stopped() then return false, 'Stop the car.' end
   local rep = M.carReport()
   local cost, left = info.drivable.cost, info.drivable.left
+  local undo = M.chargeUndo(g, c)
   local ok, why, own, payout = garage.chargeRepair(g, c, cost, left, true, c.activeSeconds or 0, 'Patch-up')
   if not ok then return false, why end
-  M.passTime(info.drivable.min, 'Patching up')
   if not M.mendInPlace(repairs.driveParts(rep and rep.parts), left, true) then
-    c.money = (c.money or 0) + own
+    undo()   -- the money, the claim and the cover, as if nothing was bought (Codex)
     return false, 'Repair failed.'
   end
+  M.passTime(info.drivable.min, 'Patching up')
   S.phone.wreck = nil
   saveCareer()
   return true, string.format('Patched up (-%d CZK%s).%s', own,
