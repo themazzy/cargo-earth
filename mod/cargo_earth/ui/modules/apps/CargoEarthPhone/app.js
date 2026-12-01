@@ -2097,7 +2097,7 @@ angular.module('beamng.apps')
           '<button class="cep-btn" ng-if="g.car && !g.own" ng-click="gdo(\'bring\')">Bring my car</button>' +
           '<div class="cep-row" ng-if="g.own"><button class="cep-btn" ng-if="!g.loaner" ng-click="gdo(\'openParts\')">Parts shop</button>' +
             '<button class="cep-btn go" ng-disabled="!(g.repair > 0)" ng-click="gdo(\'repair\')">{{ g.repair > 0 ? (g.repairInsured ? "Repair with insurance: " + fmt.money(g.repairCost - g.repairInsured) : "Repair: " + fmt.money(g.repair)) : "No damage" }}</button></div>' +
-          '<button class="cep-sm ghost" ng-if="g.own && g.repairInsured" style="width:100%;margin-top:6px" title="No claim, rate stays" ng-click="gdo(\'repairOwn\')">Pay it all yourself · {{ fmt.money(g.repairCost) }}</button>' +
+          '<button class="cep-sm ghost" ng-if="g.own && g.repairInsured" style="width:100%;margin-top:6px" title="No claim: your insurance rate stays as it is" ng-click="gdo(\'repairOwn\')">Pay it all yourself · {{ fmt.money(g.repairCost) }}</button>' +
           '<div ng-if="g.breakdown">' +
             '<button class="cep-btn" style="margin-top:6px" ng-click="gdo(\'roadside\')">Call roadside help · {{ fmt.money(g.breakdown.cost) }}</button>' +
           '</div></div>' +
