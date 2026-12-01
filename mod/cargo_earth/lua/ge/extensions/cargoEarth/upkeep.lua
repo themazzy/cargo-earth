@@ -10,11 +10,11 @@ local M = {}
 -- (halved 2026-11-12: a used car often needs all three at once, which cost over two hours of deliveries)
 M.ITEMS = {
   { id = 'oil', name = 'Oil change', every = 800, cost = 60,
-    breakdown = 'The engine overheated and stopped: the oil change was overdue.' },
+    breakdown = 'The engine runs hot and rough on the old oil: less power, and it can stall. Keep driving and it can seize.' },
   { id = 'tyres', name = 'Tyres', every = 2500, cost = 300,
-    breakdown = 'A worn tyre burst.' },
+    breakdown = 'A worn tyre burst: the car pulls to that side.' },
   { id = 'brakes', name = 'Brakes', every = 1600, cost = 175,
-    breakdown = 'The worn brakes overheated: the car is not safe to drive.' },
+    breakdown = 'A worn brake failed on one wheel: the car pulls when you brake.' },
 }
 M.TIER_COST = { car = 1, suv = 1.15, van = 1.3, rigid = 2.4, semi = 3.2,  -- bigger vehicles cost more to service
   -- your own trailers (cargoEarth/trailerpool): tyres and brakes only, by size
@@ -24,6 +24,17 @@ M.PER_KM = 0.004         -- breakdown chance per km for each whole interval over
 M.MAX_CHANCE = 0.5
 M.ROADSIDE = 2           -- a breakdown's roadside help costs this many services of the failed item
 M.ROADSIDE_FEE = 75
+-- Breakdowns (Jan, 2026-11-30: realistic, by what was skipped; before, every breakdown kept the engine off):
+--   tyres:  one tyre goes flat (the game's own deflation), the car still drives;
+--   brakes: one wheel's brake almost stops working (BRAKE_LEFT of its torque), so the car pulls when braking;
+--   oil:    the engine runs hot and rough (part integrity OIL_ENGINE: misfires, less power) and stalls now and then
+--           (STALL_PER_KM, it starts again); every further km is another roll at the breakdown chance, and when it
+--           hits the engine seizes: only then does it stay off until roadside help comes.
+-- Roadside help, or a service of that item at a station or the headquarters, puts it right.
+M.BRAKE_LEFT = 0.1
+M.OIL_ENGINE = 0.45
+M.STALL_PER_KM = 0.08
+M.SEIZED = 'The engine seized: the oil change was long overdue. It will not start until roadside help comes.'
 M.STARTER_WEAR = { oil = 0.6, tyres = 0.5, brakes = 0.4 }   -- a beat-up starter car starts with this much used
 
 local byId = {}
@@ -133,14 +144,40 @@ function M.service(c, car, ids, factor, where)
   if not economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), label) then return false, 'The payment failed.' end
   local s = M.ensure(car)
   for _, id in ipairs(list) do s[id] = 0 faults.serviced(car, id) end
+  -- the service puts right a breakdown of that item (not a seized engine: that takes roadside help)
+  local b = car.breakdown
+  if type(b) == 'table' and not M.stops(b) then
+    for _, id in ipairs(list) do
+      if id == b.id then car.breakdown, car.tyreFixDue = nil, id == 'tyres' or nil end
+    end
+  end
   return true, string.format('Serviced %s (%s) for %d CZK.', car.name or 'the car', table.concat(names, ', '), cost), cost
 end
 
--- A breakdown of the most overdue item: { id, text, cost } (what the roadside help costs).
-function M.breakdown(car)
+-- A breakdown of the most overdue item: { id, text, cost (what the roadside help costs), wheel, v }.
+-- wheel: which wheel fails (tyres, brakes), counted in the car's own wheel list (the game side wraps it round).
+function M.breakdown(car, rnd)
   local it = M.worst(car)
   if not it then return nil end
-  return { id = it.id, text = it.breakdown, cost = round5(M.cost(car, it.id) * M.ROADSIDE + M.ROADSIDE_FEE) }
+  local wheel = rnd and math.floor(rnd() * 1000) or 0
+  return { id = it.id, text = it.breakdown, cost = round5(M.cost(car, it.id) * M.ROADSIDE + M.ROADSIDE_FEE),
+    wheel = wheel, v = 2 }
+end
+
+-- A breakdown saved before 0.12.4 (it only kept the engine off) becomes the matching new one: a flat tyre, a failed
+-- brake or a hot engine. Returns the breakdown (nil when there is none).
+function M.normalize(b)
+  if type(b) ~= 'table' or not byId[b.id] then return nil end
+  if b.v ~= 2 then
+    b.v, b.wheel, b.seized = 2, tonumber(b.wheel) or 0, nil
+    b.text = byId[b.id].breakdown
+  end
+  return b
+end
+
+-- Does this breakdown keep the engine off? Only a seized engine.
+function M.stops(b)
+  return type(b) == 'table' and b.id == 'oil' and b.seized == true
 end
 
 -- Roadside help: the failed item is serviced; what the wallet cannot cover is owed. Returns paid, owed.
