@@ -415,8 +415,9 @@ function M.run(action, path, token)
       -- parts left as new (cargoEarth/repairs): only the rest of the saved shape goes back on
       local skip = type(state.cargoEarthSkip) == 'table' and next(state.cargoEarthSkip) and keys
         and type(keys.nodes) == 'table' and type(keys.beams) == 'table' and state.cargoEarthSkip or nil
-      -- same build: the rest of the car's own lua state (as beamstate.load restores it) still comes back (Codex)
-      local keepLua = skip and same
+      -- same build: the rest of the car's own lua state (as beamstate.load restores it) still comes back (Codex),
+      -- except after a drivable repair: that state holds the engine and drivetrain damage just mended
+      local keepLua = skip and same and not state.cargoEarthFreshLua
       if skip then same = false end
       local rotation = quatFromDir(obj:getDirectionVector(), obj:getDirectionVectorUp())
       for _, node in pairs(state.nodes) do node[1] = (rotation * vec3(node[1])):toTable() end

@@ -91,12 +91,13 @@ function M.due(G, g)
 end
 
 -- skip: { [part name] = true } parts the restore leaves as new (cargoEarth/repairs: a drivable repair, a spare tyre).
-function M.restore(G, g, done, skip)
+function M.restore(G, g, done, skip, freshLua)
   local data = g.car.physicalDamage
   if type(skip) == 'table' and next(skip) and type(data) == 'table' then
     local copy = {}
     for k, val in pairs(data) do copy[k] = val end
     copy.cargoEarthSkip = skip
+    copy.cargoEarthFreshLua = freshLua and true or nil
     data = copy
   end
   return request(G, 'restore', data, done)

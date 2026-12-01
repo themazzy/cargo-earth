@@ -227,6 +227,12 @@ do
   local loads = calls
   state.run('restore','snapshot.json',9)
   assert(imported == 'engine state' and calls == loads and message:find('true'), 'partial restore keeps the lua state')
+  -- a drivable repair mended the engine: its saved lua state stays away (Codex)
+  imported = nil
+  file.luaState, file.cargoEarthSkip, file.cargoEarthFreshLua = 'engine state', {pigeon_engine=true}, true
+  for _ = 1, 40 do state.updateGFX(0.1) end
+  state.run('restore','snapshot.json',10)
+  assert(imported == nil and calls == loads, 'drivable repair keeps the mended engine state fresh')
   importPersistentData = savedImport
   obj.setNodePosition, obj.setNodeMass, obj.setBeamLength, obj.breakBeam, obj.commitLoad = nil, nil, nil, nil, nil
   v.data.nodes, v.data.beams = {1}, {1}

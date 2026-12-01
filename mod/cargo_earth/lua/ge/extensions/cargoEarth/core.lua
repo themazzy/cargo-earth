@@ -4328,15 +4328,15 @@ local function garageTick(dt)
     if g.car.physicalDamage then
       local car = g.car
       -- a drivable repair or a fitted spare (cargoEarth/repairs): those parts stay as new
-      local skip = car.restoreSkip
-      car.restoreSkip = nil
+      local skip, freshLua = car.restoreSkip, car.restoreFreshLua
+      car.restoreSkip, car.restoreFreshLua = nil, nil
       g.restoringDamage = {car = car, bill = g.repair or 0, tyreFix = tyreFix and not skip, skip = skip}
       local pending = g.restoringDamage
       if not require('cargoEarth/damage').restore(M.G, g, function(ok)
         if g.restoringDamage == pending then
           pending.ready, pending.ok = S.clock + 1, ok
         end
-      end, skip) then pending.ready, pending.ok = S.clock + 1, false end
+      end, skip, freshLua) then pending.ready, pending.ok = S.clock + 1, false end
     end
   end
   fuelTick(own)
@@ -5264,13 +5264,14 @@ end
 
 -- Mends the car in place, but for the saved damage of every part not in `skip`: the car's damage is saved first, the
 -- car repaired, and the damage put back on the rest (as on loading a save). left: the bill still owed after.
-function M.mendInPlace(skip, left, captured)
+-- freshLua: the car's lua state (engine, drivetrain) is not put back either, so a mended engine stays mended (Codex)
+function M.mendInPlace(skip, left, captured, freshLua)
   local g = S.career.garage
   if not M.G.repair or not g.car or not garage.inOwnCar(M.G, g) then return false end
   local car = g.car
   if not captured and (car.physicalDamage or (g.repair or 0) > 0) then
     if require('cargoEarth/damage').captureFresh(M.G, g, function()
-      if g.car == car and S.career.garage == g then M.mendInPlace(skip, left, true) end
+      if g.car == car and S.career.garage == g then M.mendInPlace(skip, left, true, freshLua) end
     end) then return true end
   end
   garage.expectFix(g)
@@ -5279,6 +5280,7 @@ function M.mendInPlace(skip, left, captured)
   g.repair = math.max(0, math.floor((tonumber(left) or 0) / 5 + 0.5) * 5)
   g.carriedRepair, g.lastDamage = g.repair, 0
   car.restoreSkip = car.physicalDamage and type(skip) == 'table' and next(skip) and skip or nil
+  car.restoreFreshLua = car.restoreSkip and freshLua and true or nil
   if g.repair <= 0 and not car.restoreSkip then require('cargoEarth/damage').clear(car) end
   conditionAt = S.clock + 1
   M.carCheckWanted(3)
@@ -5481,7 +5483,7 @@ function M.repairDrivable()
   local ok, why, own, payout = garage.chargeRepair(g, c, cost, left, true, c.activeSeconds or 0, 'Repair to drive')
   if not ok then return false, why end
   M.passTime(info.drivable.min, 'Making the car drivable')
-  if not M.mendInPlace(repairs.driveParts(rep and rep.parts), left) then
+  if not M.mendInPlace(repairs.driveParts(rep and rep.parts), left, nil, true) then
     c.money = (c.money or 0) + own
     return false, 'The car could not be repaired here.'
   end
