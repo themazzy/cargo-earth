@@ -174,6 +174,26 @@ do
   file.cargoEarthKeys = nil
   beamstate.save, beamstate.load, beamstate.onBeamDeformed = saved.beamstateSave or beamstate.save, load, nil
 end
+-- unnamed wheel nodes (player report 2026-12-01: wheels off after the parts shop): the game's generated wheel nodes
+-- have no name, so a tyre part's nodes share one key; they pair up by their order, each onto its own node
+do
+  local n = state.numbered({ 'nil|tyre', 'b1|body', 'nil|tyre', 'nil|tyre' })
+  assert(n[1] == 'nil|tyre#1' and n[2] == 'b1|body#1' and n[3] == 'nil|tyre#2' and n[4] == 'nil|tyre#3')
+  local setPos = {}
+  obj.setNodePosition = function(_, cid, p) setPos[cid] = p end
+  obj.setNodeMass, obj.setBeamLength, obj.breakBeam, obj.commitLoad = function() end, function() end, function() end, function() end
+  -- new build: an engine node first (a swapped engine), then the same body and tyre
+  v.data.nodes = { [0] = {cid=0, partOrigin='engine2'}, [1] = {cid=1, name='b1', partOrigin='body'},
+    [2] = {cid=2, partOrigin='tyre'}, [3] = {cid=3, partOrigin='tyre'}, [4] = {cid=4, partOrigin='tyre'} }
+  v.data.beams = {}
+  state.partialLoad({ cargoEarthKeys = { nodes = { 'nil|tyre', 'b1|body', 'nil|tyre', 'nil|tyre' }, beams = {} },
+    nodes = { {{10,0,0}}, {{20,0,0}}, {{30,0,0}}, {{40,0,0}} }, beams = {} }, 0)
+  assert(not setPos[0], 'the new engine stays new')
+  assert(setPos[1].x == 20 and setPos[2].x == 10 and setPos[3].x == 30 and setPos[4].x == 40,
+    'each wheel node onto its own node: ' .. tostring(setPos[2] and setPos[2].x) .. ' ' .. tostring(setPos[4] and setPos[4].x))
+  obj.setNodePosition, obj.setNodeMass, obj.setBeamLength, obj.breakBeam, obj.commitLoad = nil, nil, nil, nil, nil
+  v.data.nodes, v.data.beams = {1}, {1}
+end
 -- busted tyres on loading (player report 2026-11-27): the saved shape is raised until no wheel node is below where
 -- it stands now, so no tyre lands inside the ground
 do
