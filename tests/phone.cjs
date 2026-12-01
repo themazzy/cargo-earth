@@ -693,6 +693,7 @@ console.log('Phone: navigation, active-work shortcuts, template, Unicode, folded
   assert(directive.template.includes('<div class="cem-dim" ng-if="brightNow() < 100"'), 'a dim layer over the Menu')
   assert(directive.template.includes('still: ease.still'), 'moving effects can be stopped')
   assert(/\.cep-dim,\.cem-dim\{[^}]*pointer-events:none/.test(fs.readFileSync('mod/cargo_earth/ui/modules/apps/CargoEarthPhone/app.js', 'utf8')), 'taps go through the dim layer')
+  assert(/\.cep-screen\{position:relative;isolation:isolate/.test(fs.readFileSync('mod/cargo_earth/ui/modules/apps/CargoEarthPhone/app.js', 'utf8')), 'the phone dimmer stays under the Menu')
   answer = {screen: 'waiting', look: {bright: 60, dashBright: 40, still: true, clock12: true}}
   const lit = {$evalAsync: fn => fn(), $watch: () => {}, $on: () => {}}
   directive.link(lit)

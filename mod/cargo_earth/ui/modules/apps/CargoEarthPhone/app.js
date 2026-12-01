@@ -992,7 +992,8 @@ angular.module('beamng.apps')
     '.cep-dim,.cem-dim{position:absolute;left:0;top:0;right:0;bottom:0;background:#000;pointer-events:none;z-index:2147483000}' +
     // Settings › Moving effects off: no pulses, equaliser or slides
     '.cep.still *,.cep.still *:before,.cep.still *:after,.cem.still *,.cem.still *:before,.cem.still *:after{animation:none!important;transition:none!important}' +
-    '.cep-screen{position:relative;width:100%;height:100%;border-radius:26px;overflow:hidden;background:var(--paper);' +
+    // isolation: the screen's own stacking context, so its dim layer never paints over the Menu window (Codex)
+    '.cep-screen{position:relative;isolation:isolate;width:100%;height:100%;border-radius:26px;overflow:hidden;background:var(--paper);' +
     'display:flex;flex-direction:column}' +
     '.cep-bar{display:flex;justify-content:space-between;align-items:center;min-height:34px;padding:2px 12px 2px 18px;font-size:12px;font-weight:600;border-bottom:1px solid var(--line)}' +
     '.cep-bar-l,.cep-bar-r{display:flex;align-items:center;gap:5px;white-space:nowrap}' +
