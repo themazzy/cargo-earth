@@ -4860,6 +4860,11 @@ function M.garageRepair(insure)
   -- charged by its flagged problems
   local info = M.repairInfo and M.repairInfo() or nil
   if info and info.full and not M.stopped() then return garageSay(false, 'Stop the car.') end
+  -- a partial fix still putting the car's damage back: a full repair now would be undone by it (Codex)
+  local b = S.mendBusy
+  if (b and b.car == g.car and not b.done) or g.restoringDamage or (g.car and g.car.restoreSkip) then
+    return garageSay(false, 'Repair in progress.')
+  end
   -- flagged problems (a crash puncture) cost their own price even beside a small dent (Codex)
   local bill = g.repair
   if full > 0 and info and info.full and info.full.raw > full then g.repair, full = info.full.raw, info.full.raw end

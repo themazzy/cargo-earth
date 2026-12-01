@@ -6877,7 +6877,10 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   money = s.career.money
   local again = core.garageDo('drivable')
   assert(s.career.money == money and repairsDone == 3, 'no double repair: ' .. tostring(again.msg))
-  advance(core, 4)
+  -- a full repair waits until the patch-up's saved damage is back on the car (Codex)
+  assert(select(2, core.garageRepair(false)) == 'Repair in progress.', 'no full repair while the damage goes back')
+  advance(core, 80)
+  assert(not g.car.restoreSkip and not g.restoringDamage, 'saved damage back on')
   -- a crash puncture beside a small dent: the full repair costs at least the puncture (Codex)
   reports.now = { wheels = { { name = 'FL', flat = true }, { name = 'FR' } }, engine = {}, devices = {}, replace = {},
     parts = { 'pigeon_body', 'tire_F' } }
