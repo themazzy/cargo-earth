@@ -4619,7 +4619,7 @@ local function fuelCar()
   if fuelWatch.off then return nil, 'This vehicle’s tank cannot be filled from the phone.' end
   if fuelPending then return nil, 'Refuelling…' end
   local p = earth.pose()
-  if not p or p.camera or (p.speed or 0) > M.STOP_SPEED then return nil, 'Stop the car first.' end
+  if not p or p.camera or (p.speed or 0) > M.STOP_SPEED then return nil, 'Stop the car.' end
   return g.car, nil, p
 end
 
@@ -4859,25 +4859,25 @@ function M.garageRepair(insure)
   -- the time it takes (cargoEarth/repairs), and a crash with no damage number (a puncture, a broken brake) is
   -- charged by its flagged problems
   local info = M.repairInfo and M.repairInfo() or nil
-  if info and info.full and not M.stopped() then return garageSay(false, 'Stop the car first.') end
+  if info and info.full and not M.stopped() then return garageSay(false, 'Stop the car.') end
   -- flagged problems (a crash puncture) cost their own price even beside a small dent (Codex)
   local bill = g.repair
   if full > 0 and info and info.full and info.full.raw > full then g.repair, full = info.full.raw, info.full.raw end
   if full <= 0 and info and info.full and info.full.cost > 0 then
     -- charged on the car's report: not again before the last repair has been read back (Codex)
-    if M.mending() then return garageSay(false, 'The last repair is still under way.') end
+    if M.mending() then return garageSay(false, 'Repair in progress.') end
     local ok, why, own = garage.chargeRepair(g, S.career, info.full.cost, 0, false, S.career.activeSeconds or 0, 'Repair')
     if not ok then return garageSay(false, why) end
-    M.passTime(info.full.min, 'Repairing the car')
+    M.passTime(info.full.min, 'Repairing')
     if not M.mendInPlace(nil, 0) then
       S.career.money = (S.career.money or 0) + own
-      return garageSay(false, 'The car could not be repaired here.')
+      return garageSay(false, 'Repair failed.')
     end
     return garageSay(true, string.format('Repaired (-%d CZK)', own))
   end
   local ok, msg, cost, payout = garage.repairCar(M.G, g, S.career, factor, insure ~= false, S.career.activeSeconds or 0)
   if not ok then g.repair = bill end
-  if ok and info and info.full then M.passTime(info.full.min, 'Repairing the car') M.mendDone(g.car) end
+  if ok and info and info.full then M.passTime(info.full.min, 'Repairing') M.mendDone(g.car) end
   if ok and factor < 1 then
     msg = string.format('Repaired in your workshop (-%d CZK, %d CZK saved%s)', cost, full - cost,
       (payout or 0) > 0 and string.format(', insurance paid %d CZK', payout) or '')
@@ -5389,7 +5389,7 @@ local function garageRoadside()
     if g.car then g.car.breakdown = nil end
     return M.roadsideTyre()
   end
-  if not M.stopped() then return false, 'Stop the car first.' end
+  if not M.stopped() then return false, 'Stop the car.' end
   failure.cost = tonumber(failure.cost) or 0
   upkeep.normalize(failure)
   local label = 'Roadside help: ' .. upkeep.byId[failure.id].name:lower()
@@ -5397,14 +5397,14 @@ local function garageRoadside()
   upkeep.ensure(g.car)[failure.id] = 0
   require('cargoEarth/faults').serviced(g.car, failure.id)
   g.car.breakdown = nil
-  M.passTime(require('cargoEarth/repairs').ROADSIDE_MIN, 'Waiting for roadside help')
+  M.passTime(require('cargoEarth/repairs').ROADSIDE_MIN, 'Roadside help')
   M.breakdownFixed(failure)
   saveCareer()
-  local what = failure.id == 'tyres' and 'fitted a new tyre' or failure.id == 'brakes' and 'fixed the brake'
-    or failure.seized and 'freed the engine and changed the oil' or 'changed the oil'
-  local msg = string.format('Roadside help %s %s%s.%s', what,
-    free and 'for free (your insurance)' or string.format('for %d CZK', failure.cost),
-    owed > 0 and string.format(' (%d CZK added to your debt)', owed) or '', failure.seized and ' Start the engine and drive on.' or '')
+  local what = failure.id == 'tyres' and 'New tyre' or failure.id == 'brakes' and 'Brake fixed'
+    or failure.seized and 'Engine freed, oil changed' or 'Oil changed'
+  local msg = string.format('%s %s%s.', what,
+    free and '(free)' or string.format('(-%d CZK)', failure.cost),
+    owed > 0 and string.format(' (%d CZK to debt)', owed) or '')
   say(msg)
   return true, msg
 end
@@ -5414,19 +5414,19 @@ function M.roadsideTyre()
   local repairs = require('cargoEarth/repairs')
   local g = S.career.garage
   local info = M.repairInfo()
-  if not info or not info.roadside or info.roadside.kind ~= 'tyre' then return false, 'Your car is running.' end
-  if M.mending() then return false, 'The last repair is still under way.' end
-  if not M.stopped() then return false, 'Stop the car first.' end
+  if not info or not info.roadside or info.roadside.kind ~= 'tyre' then return false, 'Nothing to fix.' end
+  if M.mending() then return false, 'Repair in progress.' end
+  if not M.stopped() then return false, 'Stop the car.' end
   local rep = M.carReport()
   local cost = info.roadside.cost
   local _, owed, free = M.payRoadside(g.car, cost, 'Roadside help: new tyre')
-  M.passTime(repairs.ROADSIDE_MIN, 'Waiting for roadside help')
+  M.passTime(repairs.ROADSIDE_MIN, 'Roadside help')
   if not M.mendInPlace(repairs.tyreParts(rep and rep.parts), g.repair or 0) then
-    return false, 'The tyre could not be changed here.'
+    return false, 'Tyre change failed.'
   end
   saveCareer()
-  local msg = string.format('Roadside help fitted a new tyre %s%s.', free and 'for free (your insurance)' or string.format('for %d CZK', cost),
-    owed > 0 and string.format(' (%d CZK added to your debt)', owed) or '')
+  local msg = string.format('New tyre %s%s.', free and '(free)' or string.format('(-%d CZK)', cost),
+    owed > 0 and string.format(' (%d CZK to debt)', owed) or '')
   say(msg)
   return true, msg
 end
@@ -5437,38 +5437,38 @@ function M.fitSpare()
   local repairs = require('cargoEarth/repairs')
   local g = S.career.garage
   local info = M.repairInfo()
-  if not info then return false, 'Sit in your car first.' end
-  if not info.spare then return false, 'This car carries no spare tyre.' end
-  if info.spareUsed then return false, 'The spare is already on. Buy a new one at a fuel station.' end
-  if not info.canSpare then return false, 'The spare fixes one flat tyre.' end
-  if M.mending() then return false, 'The last repair is still under way.' end
-  if not M.stopped() then return false, 'Stop the car first.' end
+  if not info then return false, 'Get in your car.' end
+  if not info.spare then return false, 'No spare tyre.' end
+  if info.spareUsed then return false, 'Spare already used.' end
+  if not info.canSpare then return false, 'Spare fixes one flat only.' end
+  if M.mending() then return false, 'Repair in progress.' end
+  if not M.stopped() then return false, 'Stop the car.' end
   local rep = M.carReport()
   local car = g.car
   local b = car.breakdown
   if type(b) == 'table' and b.id == 'tyres' then car.breakdown, car.tyreFixDue = nil, nil end
   car.spareUsed = true
-  M.passTime(repairs.SPARE_MIN, 'Fitting the spare tyre')
+  M.passTime(repairs.SPARE_MIN, 'Fitting spare')
   if not M.mendInPlace(repairs.tyreParts(rep and rep.parts), g.repair or 0) then
     car.spareUsed, car.breakdown = nil, b
-    return false, 'The spare could not be fitted here.'
+    return false, 'Could not fit the spare.'
   end
   saveCareer()
-  return true, 'The spare tyre is on. Buy a new spare at a fuel station.'
+  return true, 'Spare fitted.'
 end
 
 -- A new spare, where a service is possible.
 function M.buySpare()
   local g, c = S.career.garage, S.career
   local info = M.repairInfo()
-  if not info or not info.spareUsed then return false, 'Your spare tyre is in the boot.' end
-  if not info.spareWhere then return false, 'Buy a spare at a fuel station, your home workshop or your headquarters.' end
+  if not info or not info.spareUsed then return false, 'Spare not used.' end
+  if not info.spareWhere then return false, 'Buy it at a fuel station, home or HQ.' end
   local cost = info.spareCost
   if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK)', cost) end
   economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), (g.car.name or 'Car') .. ': new spare tyre')
   g.car.spareUsed = nil
   saveCareer()
-  return true, string.format('New spare tyre in the boot (-%d CZK).', cost)
+  return true, string.format('New spare (-%d CZK).', cost)
 end
 
 -- An oil top-up for an engine losing oil through a crash. (Old oil needs an oil change, not more oil: Jan.)
@@ -5476,17 +5476,17 @@ function M.topUpOil()
   local repairs = require('cargoEarth/repairs')
   local c = S.career
   local info = M.repairInfo()
-  if not info or not info.canTopUp then return false, 'The engine is not losing oil.' end
-  if M.mending() then return false, 'The last repair is still under way.' end
-  if not M.stopped() then return false, 'Stop the car first.' end
+  if not info or not info.canTopUp then return false, 'No oil leak.' end
+  if M.mending() then return false, 'Repair in progress.' end
+  if not M.stopped() then return false, 'Stop the car.' end
   local cost = repairs.TOPUP_COST
   if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK)', cost) end
-  if not (M.G.topUpOil and M.G.topUpOil()) then return false, 'The oil could not be topped up.' end
+  if not (M.G.topUpOil and M.G.topUpOil()) then return false, 'Top-up failed.' end
   economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), 'Oil top-up')
   S.topUp = { cost = cost, car = S.career.garage.car }
-  M.passTime(repairs.TOPUP_MIN, 'Topping up the oil')
+  M.passTime(repairs.TOPUP_MIN, 'Topping up oil')
   M.carCheckWanted(2)
-  return true, 'Oil topped up. It still leaks: get the car to a workshop.'
+  return true, 'Oil topped up. Still leaking.'
 end
 function M.onCargoEarthOilTopUp(id, filled)
   local t = S.topUp
@@ -5495,7 +5495,7 @@ function M.onCargoEarthOilTopUp(id, filled)
   local own = M.G.ownedVehicle and M.G.ownedVehicle()
   if own and own.id ~= id then return end
   economy.post(S.career, t.cost, 'upkeep', economy.nextId(S.career, 'upkeep'), 'Oil top-up refunded')
-  say('This engine could not be topped up. The money was refunded.', 6)
+  say('Top-up failed. Refunded.', 6)
 end
 
 -- "Make it drivable": the drivable share of the crash bill; the parts the car needs to drive are left as new, the
@@ -5504,23 +5504,23 @@ function M.repairDrivable()
   local repairs = require('cargoEarth/repairs')
   local g, c = S.career.garage, S.career
   local info = M.repairInfo()
-  if not info or not info.drivable then return false, 'Nothing to make drivable.' end
-  if M.mending() then return false, 'The last repair is still under way.' end
-  if not M.stopped() then return false, 'Stop the car first.' end
+  if not info or not info.drivable then return false, 'Nothing to fix.' end
+  if M.mending() then return false, 'Repair in progress.' end
+  if not M.stopped() then return false, 'Stop the car.' end
   local rep = M.carReport()
   local cost, left = info.drivable.cost, info.drivable.left
-  local ok, why, own, payout = garage.chargeRepair(g, c, cost, left, true, c.activeSeconds or 0, 'Repair to drive')
+  local ok, why, own, payout = garage.chargeRepair(g, c, cost, left, true, c.activeSeconds or 0, 'Patch-up')
   if not ok then return false, why end
-  M.passTime(info.drivable.min, 'Making the car drivable')
+  M.passTime(info.drivable.min, 'Patching up')
   if not M.mendInPlace(repairs.driveParts(rep and rep.parts), left, nil, true) then
     c.money = (c.money or 0) + own
-    return false, 'The car could not be repaired here.'
+    return false, 'Repair failed.'
   end
   S.phone.wreck = nil
   saveCareer()
-  return true, string.format('The car drives again (-%d CZK%s).%s', own,
+  return true, string.format('Patched up (-%d CZK%s).%s', own,
     (payout or 0) > 0 and string.format(', insurance paid %d CZK', payout) or '',
-    left > 0 and string.format(' Body work left: %d CZK.', left) or ''), own
+    left > 0 and string.format(' Body left: %d CZK.', left) or ''), own
 end
 -- Where a service is possible now: at the headquarters or home (the workshop's share off) or at a fuel station.
 local function serviceSpot()
@@ -5548,7 +5548,7 @@ local function garageService(id, item)
   else
     car = g.car
     if not car or car.loaner then return false, 'The loaner is serviced by its company.' end
-    if not garage.inOwnCar(M.G, g) then return false, 'Sit in your car first.' end
+    if not garage.inOwnCar(M.G, g) then return false, 'Get in your car.' end
     where, factor = serviceSpot()
     if not where then return false, 'Drive to a fuel station, your home workshop or your headquarters for a service.' end
   end
@@ -5566,7 +5566,7 @@ function M.garageFixFault(item)
   local g, c = S.career.garage, S.career
   local car = g.car
   if not car or car.loaner then return false, 'There is no car of yours to repair.' end
-  if not garage.inOwnCar(M.G, g) then return false, 'Sit in your car first.' end
+  if not garage.inOwnCar(M.G, g) then return false, 'Get in your car.' end
   local where, factor = serviceSpot()
   if not where then return false, 'Drive to a fuel station, your home workshop or your headquarters for the repair.' end
   local ok, msg = require('cargoEarth/faults').repair(c, car, item, factor, where)

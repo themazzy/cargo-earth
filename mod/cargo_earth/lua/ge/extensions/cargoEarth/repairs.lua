@@ -89,19 +89,19 @@ end
 -- The game's engine flags: what the player reads, how much it weighs on the bill (CZK at least), and whether a
 -- top-up helps (oil lost through a crash).
 M.ENGINE = {
-  radiatorLeak = { name = 'Radiator leaking', text = 'The engine will overheat. Get it to a workshop soon.', cost = 150 },
-  oilpanLeak = { name = 'Oil leaking', text = 'A cracked oil pan: the oil runs out, then the engine seizes. A top-up buys a few km.', cost = 120, topUp = true },
-  oilRadiatorLeak = { name = 'Oil cooler leaking', text = 'The oil runs out slowly. A top-up buys some km.', cost = 120, topUp = true },
-  headGasketDamaged = { name = 'Head gasket blown', text = 'Less power, and it loses coolant.', cost = 300 },
-  pistonRingsDamaged = { name = 'Piston rings damaged', text = 'Less power, and it burns oil.', cost = 400 },
-  rodBearingsDamaged = { name = 'Rod bearings damaged', text = 'The engine knocks. It may fail any moment.', cost = 500 },
-  engineLockedUp = { name = 'Engine seized', text = 'It will not turn. Only a workshop can fix it.', cost = 700 },
-  blockMelted = { name = 'Engine destroyed', text = 'The block melted. The engine needs rebuilding.', cost = 900 },
-  cylinderWallsMelted = { name = 'Engine destroyed', text = 'The cylinders melted. The engine needs rebuilding.', cost = 900 },
-  engineHydrolocked = { name = 'Engine hydrolocked', text = 'Water got into the engine.', cost = 600 },
-  catastrophicOverrevDamage = { name = 'Engine over-revved', text = 'The engine is badly damaged.', cost = 600 },
-  catastrophicOverTorqueDamage = { name = 'Engine overloaded', text = 'The engine is badly damaged.', cost = 600 },
-  exhaustBroken = { name = 'Exhaust broken', text = 'Loud, but it still drives.', cost = 80 },
+  radiatorLeak = { name = 'Radiator leak', text = 'Overheating', cost = 150 },
+  oilpanLeak = { name = 'Oil pan leak', text = 'Losing oil', cost = 120, topUp = true },
+  oilRadiatorLeak = { name = 'Oil cooler leak', text = 'Losing oil slowly', cost = 120, topUp = true },
+  headGasketDamaged = { name = 'Head gasket blown', text = 'Losing coolant', cost = 300 },
+  pistonRingsDamaged = { name = 'Piston rings damaged', text = 'Burning oil', cost = 400 },
+  rodBearingsDamaged = { name = 'Rod bearings damaged', text = 'Knocking', cost = 500 },
+  engineLockedUp = { name = 'Engine seized', text = 'Workshop only', cost = 700 },
+  blockMelted = { name = 'Engine destroyed', text = 'Block melted', cost = 900 },
+  cylinderWallsMelted = { name = 'Engine destroyed', text = 'Cylinders melted', cost = 900 },
+  engineHydrolocked = { name = 'Engine hydrolocked', text = 'Water in the engine', cost = 600 },
+  catastrophicOverrevDamage = { name = 'Engine over-revved', text = 'Badly damaged', cost = 600 },
+  catastrophicOverTorqueDamage = { name = 'Engine overloaded', text = 'Badly damaged', cost = 600 },
+  exhaustBroken = { name = 'Exhaust broken', text = 'Loud', cost = 80 },
 }
 -- (flags that only describe the effect: shown with their cause, not on their own)
 M.EFFECT = { starvedOfOil = 'oil', oilLevelCritical = 'oil', coolantOverheating = 'heat', engineReducedTorque = true,
@@ -127,9 +127,9 @@ function M.problems(car, rep, bill, values, tyreCost)
   local wearIdx = b and (b.id == 'tyres' or b.id == 'brakes') and M.wearWheel(b, wheels) or nil
   if type(b) == 'table' then
     local where = wearIdx and wheels[wearIdx] and (' (' .. wheelLabel(wheels[wearIdx]) .. ')') or ''
-    local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed', oil = b.seized and 'Engine seized (old oil)' or 'Old oil: engine running hot' }
+    local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed', oil = b.seized and 'Engine seized (old oil)' or 'Old oil, overheating' }
     rows[#rows + 1] = { id = 'wear', cause = 'wear', drive = true, name = (names[b.id] or 'Breakdown') .. where,
-      text = b.text, wheel = wearIdx, roadside = true, wearId = b.id }
+      text = ({ tyres = 'Pulls to one side', brakes = 'Pulls when braking', oil = 'May stall or seize' })[b.id] or b.text, wheel = wearIdx, roadside = true, wearId = b.id }
   end
   local flats = {}
   for i, w in ipairs(wheels) do
@@ -137,14 +137,14 @@ function M.problems(car, rep, bill, values, tyreCost)
     if w.flat then flats[#flats + 1] = i end
     if w.flat and not wornFlat then
       rows[#rows + 1] = { id = 'flat:' .. i, cause = 'crash', drive = true, name = 'Flat tyre (' .. wheelLabel(w) .. ')',
-        text = 'Punctured in a crash.', wheel = i, cost = M.TYRE_COST }
+        text = 'Puncture', wheel = i, cost = M.TYRE_COST }
     end
     if w.broken then
       rows[#rows + 1] = { id = 'wheel:' .. i, cause = 'crash', drive = true, name = 'Broken wheel (' .. wheelLabel(w) .. ')',
-        text = 'It came off its axle. The car will not drive straight.', wheel = i, cost = M.WHEEL_COST }
+        text = 'Bent', wheel = i, cost = M.WHEEL_COST }
     elseif w.brake and not (wearIdx == i and b and b.id == 'brakes') then
       rows[#rows + 1] = { id = 'brake:' .. i, cause = 'crash', drive = true, name = 'Broken brake (' .. wheelLabel(w) .. ')',
-        text = 'Damaged in a crash: the car pulls when you brake.', wheel = i, cost = M.BRAKE_COST }
+        text = 'Pulls when braking', wheel = i, cost = M.BRAKE_COST }
     end
   end
   local engine, seenName = type(rep) == 'table' and rep.engine or {}, {}
@@ -155,12 +155,12 @@ function M.problems(car, rep, bill, values, tyreCost)
     if e and not seenName[e.name] then
       seenName[e.name] = true
       rows[#rows + 1] = { id = 'engine:' .. f, cause = 'crash', drive = true, name = e.name,
-        text = e.text .. ((e.topUp and oilLow) and ' The oil level is critical.' or ''), topUp = e.topUp or nil, cost = e.cost }
+        text = e.text .. ((e.topUp and oilLow) and ' · oil critical' or ''), topUp = e.topUp or nil, cost = e.cost }
     end
   end
   for _, d in ipairs(type(rep) == 'table' and rep.devices or {}) do
     rows[#rows + 1] = { id = 'device:' .. d, cause = 'crash', drive = true, name = 'Broken ' .. tostring(d):gsub('(%l)(%u)', '%1 %2'):lower(),
-      text = 'Part of the drivetrain broke in a crash.', cost = M.DEVICE_COST }
+      text = 'Drivetrain', cost = M.DEVICE_COST }
   end
   local weights = { drive = 0, body = 0 }
   for _, part in ipairs(type(rep) == 'table' and rep.replace or {}) do
@@ -169,7 +169,7 @@ function M.problems(car, rep, bill, values, tyreCost)
     local w = math.max(1, tonumber(info.value) or M.DEFAULT_VALUE)
     weights[drive and 'drive' or 'body'] = weights[drive and 'drive' or 'body'] + w
     rows[#rows + 1] = { id = 'part:' .. part, cause = 'crash', drive = drive, part = part,
-      name = info.name or part, text = drive and 'Damaged: needs replacing to drive well.' or 'Bodywork damaged.' }
+      name = info.name or part, text = drive and 'Needs replacing' or 'Body damage' }
   end
   -- the crash bill split: the drivable share of the damaged parts, and at least the flagged problems' prices
   bill = math.max(0, tonumber(bill) or 0)
@@ -217,7 +217,7 @@ end
 function M.timeText(what, minutes)
   local m = math.max(1, math.floor((minutes or 0) + 0.5))
   local span = m >= 60 and string.format('%d h %02d min', math.floor(m / 60), m % 60) or string.format('%d min', m)
-  return { title = what, text = span .. ' pass', minutes = m }
+  return { title = what, text = '+' .. span, minutes = m }
 end
 
 return M

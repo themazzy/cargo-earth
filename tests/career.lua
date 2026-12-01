@@ -1522,7 +1522,7 @@ test('refuelling away from a station is refused; delivery works anywhere and can
   assert(not core.garageState().fuel.station.at)
   assert(core.garageDo('refuel').msg:find('Park at a station') and tank.ratio == 0.5)
   pose.speed = 10
-  assert(core.garageDo('fuelDelivery').msg == 'Stop the car first.')
+  assert(core.garageDo('fuelDelivery').msg == 'Stop the car.')
   pose.speed = 0
   s.career.money, s.career.garage.debt = 20, 0
   local page = core.garageDo('fuelDelivery')
@@ -6795,8 +6795,8 @@ test('repairs: one list for wear and crashes, the bill split, spare, top-up and 
   c2.freeRoadsideAt = 100
   assert(not repairs.freeRoadside(c2, true, 100 + 3599) and repairs.freeRoadside(c2, true, 100 + 3600), 'once an hour')
   assert(repairs.freeRoadsideIn(c2, true, 100 + 1800) == 30, 'minutes until the next free call')
-  local t = repairs.timeText('Fitting the spare tyre', 75)
-  assert(t.text == '1 h 15 min pass' and t.minutes == 75, t.text)
+  local t = repairs.timeText('Fitting spare', 75)
+  assert(t.text == '+1 h 15 min' and t.minutes == 75, t.text)
   -- the money side of a partial repair: the insurer pays its share of the part repaired
   local garage = require('cargoEarth/garage')
   local g = { repair = 1000, car = { insured = { since = 0 }, insCover = 1000 } }
@@ -6828,8 +6828,8 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   local t0 = s.career.activeSeconds
   st = core.garageDo('spare')
   assert(g.car.spareUsed and repairsDone == 1 and s.career.activeSeconds == t0 + 600, 'spare on, 10 min passed: ' .. tostring(st.msg))
-  assert(fades[1] == 'Fitting the spare tyre: 10 min pass', tostring(fades[1]))
-  assert(core.phoneState().timeSkip.title == 'Fitting the spare tyre', 'the phone says what happens')
+  assert(fades[1] == 'Fitting spare: +10 min', tostring(fades[1]))
+  assert(core.phoneState().timeSkip.title == 'Fitting spare', 'the phone says what happens')
   -- another puncture: no spare left, roadside help brings a tyre (free once an hour for an insured car)
   g.car.insured = { since = 0 }
   advance(core, 10)

@@ -1942,11 +1942,9 @@ angular.module('beamng.apps')
             '<div class="cep-fix-row" ng-repeat="r in g.fix.rows track by r.id"><div class="cep-fix-head"><span class="cep-name">{{ r.name }}</span>' +
               '<span class="cep-cause" ng-class="r.cause">{{ r.cause === "wear" ? "Wear" : "Crash" }}</span></div>' +
               '<small>{{ fmt.text(r.text) }}</small></div>' +
-            '<div class="cep-sub" ng-if="!g.fix.rows.length && g.fix.spareUsed">Nothing wrong. Your spare tyre is on.</div>' +
-            '<small class="cep-fix-note" ng-if="g.fix.rows.length">Every fix takes play time. Order timers keep running.' +
-              '{{ g.fix.roadside && g.fix.roadside.freeIn ? " Free roadside help again in " + g.fix.roadside.freeIn + " min." : "" }}</small>' +
-            '<small class="cep-fix-note" ng-if="g.fix.spareUsed && !g.fix.spareWhere">The spare is on. Buy a new one at a fuel station.</small>' +
-            '<small class="cep-fix-note" ng-if="g.fix.spare && !g.fix.spareUsed && !g.fix.canSpare && g.fix.rows.length">Spare tyre in the boot: it fixes one flat tyre.</small>' +
+            '<div class="cep-sub" ng-if="!g.fix.rows.length && g.fix.spareUsed">Spare on.</div>' +
+            '<small class="cep-fix-note" ng-if="g.fix.rows.length && g.fix.roadside && g.fix.roadside.freeIn">Free roadside in {{ g.fix.roadside.freeIn }} min</small>' +
+            '<small class="cep-fix-note" ng-if="g.fix.spareUsed && !g.fix.spareWhere">No spare. Buy one at a fuel station.</small>' +
           '</div>' +
           '<div class="cep-li" ng-if="g.upkeep && g.own"><div><div class="cep-name">Service</div>' +
             '<div class="cep-pills"><span ng-repeat="it in g.upkeep.items track by it.id" ng-class="{late: it.due}">{{ it.name }}: {{ it.due ? "overdue" : fmt.int(it.kmLeft) + " km" }}</span></div>' +
@@ -2123,12 +2121,12 @@ angular.module('beamng.apps')
           '<button class="cep-sm ghost" ng-if="g.own && g.repairInsured" style="width:100%;margin-top:6px" title="No claim: your insurance rate stays as it is" ng-click="gdo(\'repairOwn\')">Pay it all yourself · {{ fmt.money(g.repairCost) }}</button>' +
           '<div class="cep-fix-acts" ng-if="g.own && g.fix && (g.fix.rows.length || (g.fix.spareUsed && g.fix.spareWhere))" aria-label="Fixes">' +
             '<button class="cep-sm go" ng-if="g.fix.canSpare" ng-click="gdo(\'spare\')">Fit spare tyre<small>{{ g.fix.spareMin }} min</small></button>' +
-            '<button class="cep-sm" ng-if="g.fix.canTopUp" ng-disabled="g.money < g.fix.topUpCost" ng-click="gdo(\'topUp\')">Top up the oil · {{ fmt.money(g.fix.topUpCost) }}<small>{{ g.fix.topUpMin }} min</small></button>' +
+            '<button class="cep-sm" ng-if="g.fix.canTopUp" ng-disabled="g.money < g.fix.topUpCost" ng-click="gdo(\'topUp\')">Top up oil · {{ fmt.money(g.fix.topUpCost) }}<small>{{ g.fix.topUpMin }} min</small></button>' +
             '<button class="cep-sm" ng-if="g.fix.roadside" ng-click="gdo(\'roadside\')">' +
-              '{{ g.fix.roadside.kind === "tyre" ? "Roadside tyre" : "Roadside help" }} · {{ g.fix.roadside.free ? "free (insured)" : fmt.money(g.fix.roadside.cost) }}<small>{{ g.fix.roadsideMin }} min</small></button>' +
-            '<button class="cep-sm" ng-if="g.fix.drivable" ng-disabled="g.money < g.fix.drivable.cost - g.fix.drivable.insured" ng-click="gdo(\'drivable\')" title="Mends what the car needs to drive. The body keeps its damage.">' +
-              'Make it drivable · {{ fmt.money(g.fix.drivable.cost - g.fix.drivable.insured) }}<small>{{ fmt.mins(g.fix.drivable.min) }}</small></button>' +
-            '<button class="cep-sm ghost" ng-if="g.fix.spareUsed && g.fix.spareWhere" ng-disabled="g.money < g.fix.spareCost" ng-click="gdo(\'buySpare\')">New spare tyre · {{ fmt.money(g.fix.spareCost) }}</button>' +
+              '{{ g.fix.roadside.kind === "tyre" ? "New tyre" : "Roadside help" }} · {{ g.fix.roadside.free ? "free" : fmt.money(g.fix.roadside.cost) }}<small>{{ g.fix.roadsideMin }} min</small></button>' +
+            '<button class="cep-sm" ng-if="g.fix.drivable" ng-disabled="g.money < g.fix.drivable.cost - g.fix.drivable.insured" ng-click="gdo(\'drivable\')" title="Engine, wheels, brakes. Body stays dented.">' +
+              'Patch up · {{ fmt.money(g.fix.drivable.cost - g.fix.drivable.insured) }}<small>{{ fmt.mins(g.fix.drivable.min) }}</small></button>' +
+            '<button class="cep-sm ghost" ng-if="g.fix.spareUsed && g.fix.spareWhere" ng-disabled="g.money < g.fix.spareCost" ng-click="gdo(\'buySpare\')">Buy spare · {{ fmt.money(g.fix.spareCost) }}</button>' +
           '</div>' +
           '</div>' +
         '<div ng-if="g && g.started && g.preview && !g.parts" class="cep-actionbar" aria-label="Vehicle preview actions">' +
@@ -2809,12 +2807,12 @@ angular.module('beamng.apps')
           '<button class="cep-sm ghost" ng-click="act(\'wreckClose\')">Later</button></div></div>' +
       // a breakdown keeps the engine off until roadside help is paid (cargoEarth/core: the 'roadside' phone action)
       '<div class="cep-pump cep-wreck" role="alertdialog" aria-label="Car broken down" ng-if="s.breakdown && !s.wreck">' +
-        '<div class="cep-pump-head"><span>Your car has broken down</span></div>' +
+        '<div class="cep-pump-head"><span>Breakdown</span></div>' +
         '<div class="cep-pump-msg">{{ fmt.text(s.breakdown.text) }}</div>' +
         '<div class="cep-pump-msg" ng-if="s.breakdown.msg">{{ s.breakdown.msg }}</div>' +
         '<div class="cep-pump-row">' +
           '<button class="cep-sm" ng-if="s.breakdown.canSpare" ng-click="act(\'spare\')">Fit spare tyre<small>{{ s.breakdown.spareMin }} min</small></button>' +
-          '<button class="cep-sm" ng-click="act(\'roadside\')">Call roadside help<small>{{ s.breakdown.free ? "free (insured)" : fmt.money(s.breakdown.cost) }}{{ s.breakdown.roadsideMin ? " · " + s.breakdown.roadsideMin + " min" : "" }}</small></button>' +
+          '<button class="cep-sm" ng-click="act(\'roadside\')">Roadside help<small>{{ s.breakdown.free ? "free" : fmt.money(s.breakdown.cost) }}{{ s.breakdown.roadsideMin ? " · " + s.breakdown.roadsideMin + " min" : "" }}</small></button>' +
           '<button class="cep-sm ghost" ng-click="act(\'breakdownLater\')">Later</button></div></div>' +
       '<div class="cep-notices" aria-label="Job notifications">' +
       '<div class="cep-msg" role="alert" ng-if="s.insNote">{{ s.insNote }}</div>' +
