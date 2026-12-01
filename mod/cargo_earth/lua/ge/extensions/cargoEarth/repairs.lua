@@ -14,6 +14,11 @@
 --     share is the drivable parts' share of the damaged parts' value, but never less than the flagged problems'
 --     own prices (a crash puncture shows no damage number).
 -- Every fix takes play time (cargoEarth/core skips it with a fade): order timers keep running.
+-- Part B (Jan, 2026-12-01): where a repair can be done. Small jobs (tyres, wheels, brakes, radiator, oil leaks,
+-- exhaust) at a fuel station, a repair shop, home or the headquarters; big ones (engine, drivetrain, suspension,
+-- steering, body) only at a repair shop, home or the headquarters. A tow takes the car there: a call-out fee and a
+-- price per km; an insured car's free roadside call covers the first TOW_FREE_KM. Body work left unrepaired costs
+-- passenger jobs (taxi, bus, coach) a star once it is big enough; deliveries never care.
 -- Pure rules: no game calls here.
 local M = {}
 
@@ -28,6 +33,20 @@ M.DRIVABLE_MIN, M.DRIVABLE_PER, M.DRIVABLE_MAX = 15, 10, 90
 M.FULL_MIN, M.FULL_PER, M.FULL_MAX = 20, 8, 150
 M.FULL_PER_BILL = 0.04     -- and a minute for every 25 CZK of body work
 M.DEFAULT_VALUE = 100      -- a part the shop does not price weighs this much
+-- Where repairs happen (part B)
+M.PLACES = { small = { station = true, shop = true, home = true, hq = true }, big = { shop = true, home = true, hq = true } }
+M.SHOP_RADIUS_KM = 0.15    -- this close to a repair shop's point counts as being there
+M.TOW_FEE, M.TOW_PER_KM, M.TOW_FREE_KM = 200, 20, 40
+M.TOW_ROAD = 1.3           -- straight km to road km
+M.TOW_KMH = 50             -- the tow truck's average, plus TOW_WAIT minutes to arrive and load
+M.TOW_WAIT = 20
+M.TOW_MAX_KM = 60          -- places further than this are not offered (home and HQ always are)
+M.TOW_PICKS = 3            -- how many of the nearest places are listed
+M.DENT_STAR_BILL = 400     -- passenger jobs: a star off while this much body work is left unrepaired
+
+-- Small jobs: what a fuel station can fix.
+M.SMALL_WORDS = {}
+for w in ([[wheel wheels tire tires tyre tyres hub hubs brake brakes radiator exhaust]]):gmatch('%a+') do M.SMALL_WORDS[w] = true end
 
 -- Words in a part's name that make it a part the car needs to drive (split on _ and digits).
 M.DRIVE_WORDS = {}
@@ -43,6 +62,13 @@ local function words(name)
   local out = {}
   for w in tostring(name or ''):lower():gmatch('%a+') do out[#out + 1] = w end
   return out
+end
+
+function M.smallPart(name)
+  for _, w in ipairs(words(name)) do
+    if M.SMALL_WORDS[w] then return true end
+  end
+  return false
 end
 
 -- Is this part one the car needs to go, stop and steer? (Not a spare wheel in the boot.)
@@ -89,9 +115,9 @@ end
 -- The game's engine flags: what the player reads, how much it weighs on the bill (CZK at least), and whether a
 -- top-up helps (oil lost through a crash).
 M.ENGINE = {
-  radiatorLeak = { name = 'Radiator leak', text = 'Overheating', cost = 150 },
-  oilpanLeak = { name = 'Oil pan leak', text = 'Losing oil', cost = 120, topUp = true },
-  oilRadiatorLeak = { name = 'Oil cooler leak', text = 'Losing oil slowly', cost = 120, topUp = true },
+  radiatorLeak = { name = 'Radiator leak', text = 'Overheating', cost = 150, small = true },
+  oilpanLeak = { name = 'Oil pan leak', text = 'Losing oil', cost = 120, small = true, topUp = true },
+  oilRadiatorLeak = { name = 'Oil cooler leak', text = 'Losing oil slowly', cost = 120, small = true, topUp = true },
   headGasketDamaged = { name = 'Head gasket blown', text = 'Losing coolant', cost = 300 },
   pistonRingsDamaged = { name = 'Piston rings damaged', text = 'Burning oil', cost = 400 },
   rodBearingsDamaged = { name = 'Rod bearings damaged', text = 'Knocking', cost = 500 },
@@ -101,7 +127,7 @@ M.ENGINE = {
   engineHydrolocked = { name = 'Engine hydrolocked', text = 'Water in the engine', cost = 600 },
   catastrophicOverrevDamage = { name = 'Engine over-revved', text = 'Badly damaged', cost = 600 },
   catastrophicOverTorqueDamage = { name = 'Engine overloaded', text = 'Badly damaged', cost = 600 },
-  exhaustBroken = { name = 'Exhaust broken', text = 'Loud', cost = 80 },
+  exhaustBroken = { name = 'Exhaust broken', text = 'Loud', cost = 80, small = true },
 }
 -- (flags that only describe the effect: shown with their cause, not on their own)
 M.EFFECT = { starvedOfOil = 'oil', oilLevelCritical = 'oil', coolantOverheating = 'heat', engineReducedTorque = true,
@@ -129,7 +155,8 @@ function M.problems(car, rep, bill, values, tyreCost)
     local where = wearIdx and wheels[wearIdx] and (' (' .. wheelLabel(wheels[wearIdx]) .. ')') or ''
     local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed', oil = b.seized and 'Engine seized (old oil)' or 'Old oil, overheating' }
     rows[#rows + 1] = { id = 'wear', cause = 'wear', drive = true, name = (names[b.id] or 'Breakdown') .. where,
-      text = ({ tyres = 'Pulls to one side', brakes = 'Pulls when braking', oil = 'May stall or seize' })[b.id] or b.text, wheel = wearIdx, roadside = true, wearId = b.id }
+      text = ({ tyres = 'Pulls to one side', brakes = 'Pulls when braking', oil = 'May stall or seize' })[b.id] or b.text, wheel = wearIdx, roadside = true, wearId = b.id,
+      small = true }
   end
   local flats = {}
   for i, w in ipairs(wheels) do
@@ -137,14 +164,14 @@ function M.problems(car, rep, bill, values, tyreCost)
     if w.flat then flats[#flats + 1] = i end
     if w.flat and not wornFlat then
       rows[#rows + 1] = { id = 'flat:' .. i, cause = 'crash', drive = true, name = 'Flat tyre (' .. wheelLabel(w) .. ')',
-        text = 'Puncture', wheel = i, cost = M.TYRE_COST }
+        text = 'Puncture', wheel = i, cost = M.TYRE_COST, small = true }
     end
     if w.broken then
       rows[#rows + 1] = { id = 'wheel:' .. i, cause = 'crash', drive = true, name = 'Broken wheel (' .. wheelLabel(w) .. ')',
-        text = 'Bent', wheel = i, cost = M.WHEEL_COST }
+        text = 'Bent', wheel = i, cost = M.WHEEL_COST, small = true }
     elseif w.brake and not (wearIdx == i and b and b.id == 'brakes') then
       rows[#rows + 1] = { id = 'brake:' .. i, cause = 'crash', drive = true, name = 'Broken brake (' .. wheelLabel(w) .. ')',
-        text = 'Pulls when braking', wheel = i, cost = M.BRAKE_COST }
+        text = 'Pulls when braking', wheel = i, cost = M.BRAKE_COST, small = true }
     end
   end
   local engine, seenName = type(rep) == 'table' and rep.engine or {}, {}
@@ -155,7 +182,7 @@ function M.problems(car, rep, bill, values, tyreCost)
     if e and not seenName[e.name] then
       seenName[e.name] = true
       rows[#rows + 1] = { id = 'engine:' .. f, cause = 'crash', drive = true, name = e.name,
-        text = e.text .. ((e.topUp and oilLow) and ' · oil critical' or ''), topUp = e.topUp or nil, cost = e.cost }
+        text = e.text .. ((e.topUp and oilLow) and ' · oil critical' or ''), topUp = e.topUp or nil, cost = e.cost, small = e.small or nil }
     end
   end
   for _, d in ipairs(type(rep) == 'table' and rep.devices or {}) do
@@ -169,7 +196,7 @@ function M.problems(car, rep, bill, values, tyreCost)
     local w = math.max(1, tonumber(info.value) or M.DEFAULT_VALUE)
     weights[drive and 'drive' or 'body'] = weights[drive and 'drive' or 'body'] + w
     rows[#rows + 1] = { id = 'part:' .. part, cause = 'crash', drive = drive, part = part,
-      name = info.name or part, text = drive and 'Needs replacing' or 'Body damage' }
+      name = info.name or part, text = drive and 'Needs replacing' or 'Body damage', small = drive and M.smallPart(part) or nil }
   end
   -- the crash bill split: the drivable share of the damaged parts, and at least the flagged problems' prices
   bill = math.max(0, tonumber(bill) or 0)
@@ -198,7 +225,37 @@ function M.problems(car, rep, bill, values, tyreCost)
   out.canSpare = out.spare ~= nil and not out.spareUsed and #flats == 1 or false
   out.spareCost = round5((tonumber(tyreCost) or 300) * M.SPARE_COST)
   for _, r in ipairs(rows) do if r.topUp then out.canTopUp = true end end
+  -- where each repair can be done: 'small' (a fuel station too) or 'big' (a repair shop, home, the headquarters)
+  out.drivableNeed, out.fullNeed = 'small', bill > 0 and 'big' or 'small'
+  for _, r in ipairs(rows) do
+    if r.cause == 'crash' and not r.small then
+      out.fullNeed = 'big'
+      if r.drive then out.drivableNeed = 'big' end
+    end
+  end
   return out
+end
+
+-- Can this job ('small' | 'big') be done at this place ('station' | 'shop' | 'home' | 'hq' | nil)?
+function M.canHere(need, place)
+  return place ~= nil and (M.PLACES[need or 'big'] or M.PLACES.big)[place] == true
+end
+-- Where to go for it, for the message.
+function M.whereText(need)
+  return need == 'small' and 'Go to a fuel station or workshop.' or 'Go to a workshop, home or HQ.'
+end
+
+-- A tow over straight km: road km, price, minutes. free: the insured free call (covers TOW_FREE_KM).
+function M.tow(straightKm, free)
+  local km = math.max(0, (tonumber(straightKm) or 0) * M.TOW_ROAD)
+  local cost = free and math.max(0, km - M.TOW_FREE_KM) * M.TOW_PER_KM or M.TOW_FEE + km * M.TOW_PER_KM
+  local minutes = math.min(240, M.TOW_WAIT + km / M.TOW_KMH * 60)
+  return { km = math.floor(km * 10 + 0.5) / 10, cost = round5(cost), min = math.floor(minutes + 0.5), free = free or nil }
+end
+
+-- Stars a passenger takes off for a dented car: body work left unrepaired (crash damage since you bought it).
+function M.dentStars(bodyBill)
+  return (tonumber(bodyBill) or 0) >= M.DENT_STAR_BILL and 1 or 0
 end
 
 -- Can this car's roadside call be free now? An insured car, once per FREE_ROADSIDE_S of play.

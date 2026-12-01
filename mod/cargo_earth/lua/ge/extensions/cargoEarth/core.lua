@@ -1830,8 +1830,11 @@ local function finishDelivery(force)
   local track = rating.track(j)
   -- a passenger in a rush rates only the speed
   local felt = j.taxi and require('cargoEarth/taxi').mode(j).speedOnly and 100 or condition
-  local stars = rating.add(c, track, rating.stars(judged, j.minutes, felt, j.starPenalty))
-  local note = rating.note(track, stars, late > 0, felt < 100, c.delivered)
+  -- passengers mind a dented car: a star off for body work left unrepaired (crash damage since you bought it; the
+  -- car's age and wear do not count). Deliveries never care (Jan).
+  local dent = (j.taxi or j.bus) and not j.companyShift and require('cargoEarth/repairs').dentStars(c.garage.repair) or 0
+  local stars = rating.add(c, track, rating.stars(judged, j.minutes, felt, (j.starPenalty or 0) + dent))
+  local note = dent > 0 and stars < 5 and 'The car was dented.' or rating.note(track, stars, late > 0, felt < 100, c.delivered)
   local newRecords = records.record(c, j, { pay = pay, tip = tip, minutes = minutes, stars = stars, date = today,
     earnedToday = c.today.earned })
   local droppedKg = cargo.weight(j)
@@ -4865,6 +4868,8 @@ function M.garageRepair(insure)
   if (b and b.car == g.car and not b.done) or g.restoringDamage or (g.car and g.car.restoreSkip) then
     return garageSay(false, 'Repair in progress.')
   end
+  -- big repairs at a workshop, home or HQ; small ones at a fuel station too (Jan)
+  if info and info.full and info.full.away then return garageSay(false, info.full.away) end
   -- flagged problems (a crash puncture) cost their own price even beside a small dent (Codex)
   local bill = g.repair
   if full > 0 and info and info.full and info.full.raw > full then g.repair, full = info.full.raw, info.full.raw end
@@ -5384,8 +5389,120 @@ function M.repairInfo()
   end
   -- a used spare is replaced at a fuel station, your home workshop or the headquarters
   if r.spare and r.spareUsed then out.spareWhere = M.serviceSpot() end
+  -- where the repairs can be done (part B): nil when here, else where to go
+  out.need = r.driveRows > 0 and r.drivableNeed or r.fullNeed
+  out.place = M.repairPlace()
+  if out.drivable then out.drivable.need, out.drivable.away = r.drivableNeed, M.repairHere(r.drivableNeed) end
+  if out.full then out.full.need, out.full.away = r.fullNeed, M.repairHere(r.fullNeed) end
   return out
 end
+-- Where the car stands for a repair (part B): 'hq', 'home', 'shop' (a repair shop from the helper's places), 'station'
+-- (a fuel station), or nil. Also the place's name.
+function M.repairPlace()
+  local repairs = require('cargoEarth/repairs')
+  local c = S.career
+  local p = earth.status() == 'ok' and earth.pose() or nil
+  if not p or p.camera then return nil end
+  if firm.atHq(c, p) then return 'hq', c.firm.hq.n or 'HQ' end
+  if home.near(c, p) then return 'home', 'Home' end
+  local shop = S.autoIdx and fuel.nearest(S.autoIdx, p.lat, p.lon, 'garage', repairs.SHOP_RADIUS_KM)
+  if shop then return 'shop', shop.n end
+  for _, kind in ipairs({ fuel.stationKind('gasoline'), fuel.stationKind('electric') }) do
+    local station, km = fuel.nearest(S.fuelIdx, p.lat, p.lon, kind, 1)
+    if station and km * 1000 <= fuel.STATION_RADIUS then return 'station', station.n end
+  end
+  return nil
+end
+-- nil when this repair ('small' | 'big') can be done here, else why not.
+function M.repairHere(need)
+  local repairs = require('cargoEarth/repairs')
+  if repairs.canHere(need, M.repairPlace()) then return nil end
+  return repairs.whereText(need)
+end
+
+-- The places a tow can take the car: the nearest that can do the repair it needs, then home and the headquarters
+-- (always listed, Jan). Cached for a few seconds (the Garage asks often).
+function M.towOptions()
+  local repairs = require('cargoEarth/repairs')
+  local insurance = require('cargoEarth/insurance')
+  local c, g = S.career, S.career.garage
+  local car = g.car
+  local p = earth.status() == 'ok' and earth.pose() or nil
+  if not car or not p or p.camera then return nil end
+  local info = M.repairInfo()
+  local need = info and info.need or 'big'
+  local key = string.format('%s|%.3f|%.3f|%s', need, p.lat, p.lon, tostring(car.freeRoadsideAt))
+  local cache = S.towCache
+  if cache and cache.key == key and cache.car == car and S.clock - cache.at < 5 then return cache.list end
+  local free = repairs.freeRoadside(car, insurance.insured(car), c.activeSeconds or 0)
+  local list, here = {}, M.repairPlace()
+  local function add(id, kind, name, lat, lon)
+    local straight = jobs.km(p.lat, p.lon, lat, lon)
+    if straight < 0.2 then return end
+    local t = repairs.tow(straight, free)
+    t.id, t.kind, t.name, t.g = id, kind, name, { lat, lon }
+    list[#list + 1] = t
+  end
+  local near = {}
+  local kinds = need == 'small' and { 'garage', fuel.stationKind('gasoline') } or { 'garage' }
+  for _, kind in ipairs(kinds) do
+    local idx = kind == 'garage' and S.autoIdx or S.fuelIdx
+    for _, row in ipairs(idx and fuel.within(idx, p.lat, p.lon, kind, 0.2, repairs.TOW_MAX_KM) or {}) do
+      near[#near + 1] = { s = row.station, km = row.km, kind = kind == 'garage' and 'shop' or 'station' }
+    end
+  end
+  table.sort(near, function(a, b) return a.km < b.km or (a.km == b.km and a.s.id < b.s.id) end)
+  for i = 1, math.min(repairs.TOW_PICKS, #near) do
+    local n = near[i]
+    add(n.s.id, n.kind, n.s.n, n.s.g[1], n.s.g[2])
+  end
+  if c.home and type(c.home.g) == 'table' then add('home', 'home', 'Home', c.home.g[1], c.home.g[2]) end
+  local hq = c.firm and c.firm.hq
+  if hq and type(hq.g) == 'table' then add('hq', 'hq', hq.n or 'HQ', hq.g[1], hq.g[2]) end
+  local out = { need = need, here = here and repairs.canHere(need, here) or nil, free = free or nil, list = list }
+  S.towCache = { key = key, car = car, at = S.clock, list = out }
+  return out
+end
+
+-- Tow the car to one of towOptions' places: paid (fee + km), or the insured free call (TOW_FREE_KM free, the rest
+-- per km). Time passes while it is towed.
+function M.towTo(id)
+  local repairs = require('cargoEarth/repairs')
+  local c, g = S.career, S.career.garage
+  local car = g.car
+  if c.employment then return false, 'End the company work first.' end
+  if not car or not garage.inOwnCar(M.G, g) then return false, 'Get in your car.' end
+  if trailers.id() then return false, 'Unhitch the trailer first.' end
+  if not M.stopped() then return false, 'Stop the car.' end
+  if M.mending() then return false, 'Repair in progress.' end
+  S.towCache = nil
+  local opts = M.towOptions()
+  local pick
+  for _, o in ipairs(opts and opts.list or {}) do if o.id == id then pick = o end end
+  if not pick then return false, 'Pick a place.' end
+  local paid, owed = 0, 0
+  if pick.cost > 0 then
+    paid = math.max(0, math.min(pick.cost, math.floor(c.money or 0)))
+  end
+  -- the trip may reset the car in the game: the bill stays (M.insuranceTick)
+  S.insTow = { car = car, bill = g.repair or 0, cover = car.insCover or 0, untilT = S.clock + 30 }
+  g.fixUntil = garage.clock() + 30
+  local ok, why = earth.teleport(pick.g[1], pick.g[2], pick.name)
+  if not ok then
+    S.insTow, g.fixUntil = nil, nil
+    return false, 'Tow failed: ' .. tostring(why)
+  end
+  if pick.free then car.freeRoadsideAt = c.activeSeconds or 0 end
+  local label = 'Tow to ' .. tostring(pick.name)
+  if paid > 0 then economy.post(c, -paid, 'upkeep', economy.nextId(c, 'upkeep'), label) end
+  if paid < pick.cost then owed = pick.cost - paid garage.addDebt(g, owed, 'roadside', label) end
+  car.insWreck, S.phone.wreck, S.towCache = nil, nil, nil
+  M.passTime(pick.min, 'Towing')
+  saveCareer()
+  return true, string.format('Towed to %s %s%s.', pick.name, pick.cost > 0 and string.format('(-%d CZK)', pick.cost) or '(free)',
+    owed > 0 and string.format(' (%d CZK to debt)', owed) or '')
+end
+
 function M.roadsideTyreCost(car, n)
   return math.floor((upkeep.cost(car, 'tyres') * 0.25 * upkeep.ROADSIDE * math.max(1, n or 1) + upkeep.ROADSIDE_FEE) / 5 + 0.5) * 5
 end
@@ -5530,12 +5647,18 @@ end
 
 -- "Make it drivable": the drivable share of the crash bill; the parts the car needs to drive are left as new, the
 -- body keeps its damage (and the rest of the bill).
-function M.repairDrivable() return M.afterCapture(M.repairDrivableNow) end
+function M.repairDrivable()
+  -- checked before the snapshot too, so the answer comes at once
+  local info = M.repairInfo()
+  if info and info.drivable and info.drivable.away then return false, info.drivable.away end
+  return M.afterCapture(M.repairDrivableNow)
+end
 function M.repairDrivableNow()
   local repairs = require('cargoEarth/repairs')
   local g, c = S.career.garage, S.career
   local info = M.repairInfo()
   if not info or not info.drivable then return false, 'Nothing to fix.' end
+  if info.drivable.away then return false, info.drivable.away end
   if M.mending() then return false, 'Repair in progress.' end
   if not M.stopped() then return false, 'Stop the car.' end
   local rep = M.carReport()
@@ -5804,6 +5927,10 @@ function M.garageState()
   -- what is wrong and how to fix it (cargoEarth/repairs)
   local okR, rinfo = pcall(M.repairInfo)
   out.fix = okR and rinfo or nil
+  if out.fix and (#out.fix.rows > 0 or (g.repair or 0) > 0) then
+    local okT, tow = pcall(M.towOptions)
+    out.fix.tow = okT and tow or nil
+  end
   if out.breakdown and out.fix and out.fix.roadside then out.breakdown.cost, out.breakdown.free = out.fix.roadside.cost, out.fix.roadside.free end
   out.capacity = firm.capacity(S.career)
   out.car = g.car and g.car.name or nil
@@ -5956,7 +6083,8 @@ function M.garageDo(name, a, b)
     repairOwn = function() return M.garageRepair(false) end,
     insure = function(id) return garageSay(M.insuranceDo('insure', id)) end,
     uninsure = function(id) return garageSay(M.insuranceDo('uninsure', id)) end,
-    tow = function(where) return garageSay(M.insuranceDo('tow', nil, where)) end, paydebt = M.garagePayDebt, sellCar = M.garageSellCar,
+    tow = function(where) return garageSay(M.insuranceDo('tow', nil, where)) end,
+    towTo = function(id) return garageSay(M.towTo(id)) end, paydebt = M.garagePayDebt, sellCar = M.garageSellCar,
     buyListing = M.garageBuyListing, preview = M.garagePreview, back = M.garagePreviewEnd, bring = M.garageBringCar,
     switchCar = garageSwitchCar, hireDriver = garageHireDriver, releaseDriver = garageReleaseDriver,
     roadside = garageRoadside, drivable = M.repairDrivable, spare = M.fitSpare, buySpare = M.buySpare,

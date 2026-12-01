@@ -1081,6 +1081,7 @@ angular.module('beamng.apps')
     '.cep-fix-acts .cep-sm{flex:1 1 46%;min-height:28px;padding:4px 8px;font-size:12px;white-space:normal;line-height:1.2}' +
     '.cep-fix-acts .cep-sm small{display:inline;margin-left:4px;font-size:11px;font-weight:600;opacity:.7;color:inherit}' +
     '.cep-fix-note{display:block;margin-top:6px;color:var(--muted)}' +
+    '.cep-tow{flex:1 1 100%;display:flex;flex-direction:column;gap:4px}.cep-tow .cep-sm{width:100%;text-align:left}' +
     '.cep-skip{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;' +
       'background:rgba(20,18,16,.86);color:#fff;text-align:center;pointer-events:none;animation:cepFade 3s ease forwards}' +
     '.cep-skip b{font-size:17px}.cep-skip span{font-size:13px;opacity:.8}' +
@@ -1944,6 +1945,7 @@ angular.module('beamng.apps')
               '<small>{{ fmt.text(r.text) }}</small></div>' +
             '<div class="cep-sub" ng-if="!g.fix.rows.length && g.fix.spareUsed">Spare on.</div>' +
             '<small class="cep-fix-note" ng-if="g.fix.rows.length && g.fix.roadside && g.fix.roadside.freeIn">Free roadside in {{ g.fix.roadside.freeIn }} min</small>' +
+            '<small class="cep-fix-note" ng-if="(g.fix.drivable && g.fix.drivable.away) || (g.fix.full && g.fix.full.away)">{{ (g.fix.drivable && g.fix.drivable.away) || g.fix.full.away }}</small>' +
             '<small class="cep-fix-note" ng-if="g.fix.spareUsed && !g.fix.spareWhere">No spare. Buy one at a fuel station.</small>' +
           '</div>' +
           '<div class="cep-li" ng-if="g.upkeep && g.own"><div><div class="cep-name">Service</div>' +
@@ -2117,16 +2119,21 @@ angular.module('beamng.apps')
         '<div class="cep-actionbar" aria-label="Garage car actions" ng-if="g.started && gview === \'home\' && !g.preview && !g.parts">' +
           '<button class="cep-btn" ng-if="g.car && !g.own" ng-click="gdo(\'bring\')">Bring my car</button>' +
           '<div class="cep-row" ng-if="g.own"><button class="cep-btn" ng-if="!g.loaner" ng-click="gdo(\'openParts\')">Parts shop</button>' +
-            '<button class="cep-btn go" ng-disabled="!(g.repair > 0 || (g.fix && g.fix.full))" ng-click="gdo(\'repair\')">{{ g.repair > 0 ? (g.fix && g.fix.drivable ? "Full repair" : (g.repairInsured ? "Repair with insurance" : "Repair")) + ": " + fmt.money(g.repairInsured ? g.repairCost - g.repairInsured : g.repair) + (g.fix && g.fix.full ? " · " + fmt.mins(g.fix.full.min) : "") : (g.fix && g.fix.full ? "Repair: " + fmt.money(g.fix.full.cost) + " · " + fmt.mins(g.fix.full.min) : "No damage") }}</button></div>' +
-          '<button class="cep-sm ghost" ng-if="g.own && g.repairInsured" style="width:100%;margin-top:6px" title="No claim: your insurance rate stays as it is" ng-click="gdo(\'repairOwn\')">Pay it all yourself · {{ fmt.money(g.repairCost) }}</button>' +
-          '<div class="cep-fix-acts" ng-if="g.own && g.fix && (g.fix.rows.length || (g.fix.spareUsed && g.fix.spareWhere))" aria-label="Fixes">' +
+            '<button class="cep-btn go" ng-disabled="!(g.repair > 0 || (g.fix && g.fix.full)) || (g.fix && g.fix.full && g.fix.full.away)" ng-click="gdo(\'repair\')">{{ g.repair > 0 ? (g.fix && g.fix.drivable ? "Full repair" : (g.repairInsured ? "Repair with insurance" : "Repair")) + ": " + fmt.money(g.repairInsured ? g.repairCost - g.repairInsured : g.repair) + (g.fix && g.fix.full ? " · " + fmt.mins(g.fix.full.min) : "") : (g.fix && g.fix.full ? "Repair: " + fmt.money(g.fix.full.cost) + " · " + fmt.mins(g.fix.full.min) : "No damage") }}</button></div>' +
+          '<button class="cep-sm ghost" ng-if="g.own && g.repairInsured" style="width:100%;margin-top:6px" title="No claim: your insurance rate stays as it is" ng-disabled="g.fix && g.fix.full && g.fix.full.away" ng-click="gdo(\'repairOwn\')">Pay it all yourself · {{ fmt.money(g.repairCost) }}</button>' +
+          '<div class="cep-fix-acts" ng-if="g.own && g.fix && (g.fix.rows.length || (g.fix.spareUsed && g.fix.spareWhere) || (g.fix.tow && g.fix.tow.list.length))" aria-label="Fixes">' +
             '<button class="cep-sm go" ng-if="g.fix.canSpare" ng-click="gdo(\'spare\')">Fit spare tyre<small>{{ g.fix.spareMin }} min</small></button>' +
             '<button class="cep-sm" ng-if="g.fix.canTopUp" ng-disabled="g.money < g.fix.topUpCost" ng-click="gdo(\'topUp\')">Top up oil · {{ fmt.money(g.fix.topUpCost) }}<small>{{ g.fix.topUpMin }} min</small></button>' +
             '<button class="cep-sm" ng-if="g.fix.roadside" ng-click="gdo(\'roadside\')">' +
               '{{ g.fix.roadside.kind === "tyre" ? "New tyre" : "Roadside help" }} · {{ g.fix.roadside.free ? "free" : fmt.money(g.fix.roadside.cost) }}<small>{{ g.fix.roadsideMin }} min</small></button>' +
-            '<button class="cep-sm" ng-if="g.fix.drivable" ng-disabled="g.money < g.fix.drivable.cost - g.fix.drivable.insured" ng-click="gdo(\'drivable\')" title="Engine, wheels, brakes. Body stays dented.">' +
+            '<button class="cep-sm" ng-if="g.fix.drivable" ng-disabled="g.fix.drivable.away || g.money < g.fix.drivable.cost - g.fix.drivable.insured" ng-click="gdo(\'drivable\')" title="Engine, wheels, brakes. Body stays dented.">' +
               'Patch up · {{ fmt.money(g.fix.drivable.cost - g.fix.drivable.insured) }}<small>{{ fmt.mins(g.fix.drivable.min) }}</small></button>' +
             '<button class="cep-sm ghost" ng-if="g.fix.spareUsed && g.fix.spareWhere" ng-disabled="g.money < g.fix.spareCost" ng-click="gdo(\'buySpare\')">Buy spare · {{ fmt.money(g.fix.spareCost) }}</button>' +
+            // the tow chooser (part B): nearest places that can do the repair, home and HQ always
+            '<button class="cep-sm" ng-if="g.fix.tow && g.fix.tow.list.length" ng-click="gtow.open = !gtow.open">Tow{{ g.fix.tow.free ? " · free call" : "" }} {{ gtow.open ? "▴" : "▾" }}</button>' +
+            '<div class="cep-tow" ng-if="gtow.open && g.fix.tow" aria-label="Tow to">' +
+              '<button class="cep-sm" ng-repeat="t in g.fix.tow.list track by t.id" ng-click="gtow.open = false; gdo(\'towTo\', t.id)">' +
+                '{{ t.name }} · {{ t.km }} km · {{ t.cost ? fmt.money(t.cost) : "free" }}<small>{{ fmt.mins(t.min) }}</small></button></div>' +
           '</div>' +
           '</div>' +
         '<div ng-if="g && g.started && g.preview && !g.parts" class="cep-actionbar" aria-label="Vehicle preview actions">' +
@@ -3460,6 +3467,7 @@ angular.module('beamng.apps')
           scope.setTab('orders')
         } else scope.openCompany()
       }
+      scope.gtow = { open: false }
       scope.gdo = function (name, a, b) {
         var args = [name]
         if (a !== undefined) args.push(a)

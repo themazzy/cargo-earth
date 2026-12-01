@@ -1,7 +1,7 @@
 # Breakdowns, crashes and repairs (issue #241, part A)
 
-Decided with Jan on 2026-12-01. Part B (repairs only at the right places, a tow chooser, body damage on passenger
-jobs) comes later.
+Decided with Jan on 2026-12-01. Part B (below): repairs only at the right places, a tow chooser, body damage on
+passenger jobs.
 
 ## What's wrong
 
@@ -44,6 +44,29 @@ load the parts shop uses). A new snapshot is taken afterwards.
 
 Drive parts are found by words in the part name (`repairs.DRIVE_WORDS`: engine, radiator, wheel, tyre, brake,
 suspension, steering…).
+
+## Where repairs happen (part B)
+
+| Job | Where |
+| --- | --- |
+| Small: tyres, wheels, brakes, radiator, oil leaks, exhaust | fuel station, repair shop, home, HQ |
+| Big: engine, drivetrain, suspension, steering, body | repair shop, home, HQ |
+
+Patch up needs the place for its drive rows; Full repair for all rows (any body work makes it big). Roadside fixes
+(spare, top-up, roadside help) work anywhere. Repair shops are the helper's `garage` places (`S.autoIdx`), 150 m.
+
+## Tow
+
+Garage › My car › Tow lists the 3 nearest places that can do the repair (shops only for a big job, shops and fuel
+stations for a small one, up to 60 km), then home and HQ, always. Price: 200 CZK + 20 CZK per road km (straight
+km × 1.3). An insured car's free roadside call (once per 60 min of play) covers the first 40 km; past that, 20 CZK per
+km. Time: 20 min + the drive at 50 km/h (max 4 h). The insured write-off tow home/HQ stays free as before.
+
+## Body damage
+
+Selling or trading in already takes the unpaid bill off the car's value. Passenger jobs (taxi, bus, coach) lose one
+star while 400 CZK or more of body work is left (crash damage since you bought the car; wear and age don't count).
+Deliveries never care.
 
 ## Untested in game
 
