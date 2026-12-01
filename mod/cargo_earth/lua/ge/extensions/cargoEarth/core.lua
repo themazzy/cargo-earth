@@ -185,6 +185,7 @@ local PHONE_SOUNDS = {
 
 -- Play from the game transition so the sound is heard once, even if the phone is folded.
 local function phoneSound(name)
+  if M.uiPrefs().mute then return end   -- Settings › Phone sounds off
   if Engine and Engine.Audio and Engine.Audio.playOnce then
     pcall(Engine.Audio.playOnce, 'AudioGui', PHONE_SOUNDS[name])
   end
@@ -3281,13 +3282,13 @@ function M.phoneState()
   local c, ph = S.career, S.phone
   local today = (type(c.today) == 'table' and c.today.date == os.date('%Y-%m-%d')) and c.today or { earned = 0, count = 0 }
   local out = { mode = S.mode, online = ph.online, money = c.money or 0, todayEarned = today.earned,
-    todayCount = today.count, status = earth.status(), clock = os.date('%H:%M'), hidden = S.phoneHidden,
+    todayCount = today.count, status = earth.status(), clock = M.clockText(), hidden = S.phoneHidden,
       helper = M.helperInfo(), saveError = S.saveError, company = c.employment and c.employment.companyName,
       companyDamage = c.employment and (c.employment.vehicleDamage or 0), companyOwnerOperator = c.employment and c.employment.ownerOperator,
       companyVehicle = c.employment and employment.vehicleLabel(c.employment),
       currency = moneyInfo(), update = M.updateInfo(), helperBehind = M.helperBehind(), tab = S.phoneTab or 'orders', radio = M.radioBrief(),
       fold = S.phoneFold or false, dark = M.uiPrefs().dark or false, quiet = M.uiPrefs().quiet or nil, mapPrefs = M.mapPrefs(),
-      text = M.uiPrefs().text or 'normal',
+      text = M.uiPrefs().text or 'normal', look = M.lookPrefs(),
       canSwitch = S.job == nil and not c.employment, helperStart = M.helperStartInfo(), unstuck = M.unstuckInfo() }
   if S.pendingCareer or (not S.career.garage.started and S.career.play ~= 'free' and not c.employment) then
     -- the careers to pick from, on the resume and first-run screens
@@ -5805,7 +5806,7 @@ function M.settingsState()
   local out = { mode = S.mode, jobType = id, jobTypes = M.jobSettings.types, careerEpoch = S.careerEpoch or 0,
     canSwitch = S.job == nil and not S.career.employment, canPause = S.career.savedAt ~= nil and S.career.garage.started == true, window = S.window,
     savingDamage = S.pauseSaving ~= nil, reviewingParts = S.parts ~= nil, paused = S.pendingCareer ~= nil, dark = M.uiPrefs().dark or false,
-    text = M.uiPrefs().text or 'normal', items = {},
+    text = M.uiPrefs().text or 'normal', look = M.lookPrefs(), items = {},
     canRestart = S.pendingCareer ~= nil or S.career.garage.started == true or nil, restartWord = M.RESTART_WORD }
   local labels = M.jobSettings.labels(id)
   for _, key in ipairs({'nearKm', 'minKm', 'maxKm'}) do
@@ -5847,7 +5848,8 @@ function M.settingsState()
 end
 
 -- name: mode (a = courier | trucking | taxi | bus), step (a = key, b = +1 | -1), autoReach (a = true | false), reset, window,
--- dark (a = true | false), text (a = small | normal | large), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
+-- dark (a = true | false), text (a = small | normal | large), bright / dashBright (a = up | down | percent),
+-- mute / still / clock12 / quiet (a = true | false: phone sounds off, no moving effects, 12-hour clock, no speeding chime), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
 function M.settingsDo(name, a, b)
   -- the dash phone is the player's own choice, outside the career: it works on the resume screen too
   if name == 'dash' then
@@ -5862,6 +5864,15 @@ function M.settingsDo(name, a, b)
   end
   if name == 'text' then
     M.setText(a)
+    return M.settingsState()
+  end
+  -- brightness and the ease-of-use switches: the player's too, kept outside the save
+  if name == 'bright' or name == 'dashBright' then
+    M.setBright(name, a)
+    return M.settingsState()
+  end
+  if M.UI_SWITCHES[name] then
+    M.setUiSwitch(name, a == true)
     return M.settingsState()
   end
   -- restart (a = the word the player typed): works on the resume screen too, where it drops the saved career
@@ -6425,8 +6436,19 @@ function M.phoneFold(on, screen)
 end
 
 -- The player's look settings, outside any career (they work before a save loads): { dark = true | nil,
--- quiet = true | nil (no chime when driving over the limit), text = 'small' | 'large' | nil (normal) }
+-- quiet = true | nil (no chime when driving over the limit), text = 'small' | 'large' | nil (normal),
+-- bright / dashBright = 30..90 | nil (100 %: the floating phone and Menu / the dash phone), mute = true | nil (no phone
+-- sounds), still = true | nil (no moving effects), clock12 = true | nil (12-hour clock) }
 M.TEXT_SIZES = { small = true, large = true }
+M.BRIGHT_MIN, M.BRIGHT_STEP = 30, 10
+-- a kept brightness: a whole step from 30 to 100 %; 100 (and anything unreadable) is nil
+function M.brightOf(v)
+  v = tonumber(v)
+  if not v or v ~= v then return nil end
+  v = math.floor((v + M.BRIGHT_STEP / 2) / M.BRIGHT_STEP) * M.BRIGHT_STEP
+  if v >= 100 then return nil end
+  return math.max(M.BRIGHT_MIN, v)
+end
 M.UI_FILE = '/settings/cargoEarth/ui.json'
 M.uiStore = {
   read = function() return jsonReadFile and jsonReadFile(M.UI_FILE) or nil end,
@@ -6451,11 +6473,52 @@ function M.uiPrefs()
     S.ui = { dark = ok and type(t) == 'table' and t.dark == true or nil, quiet = ok and type(t) == 'table' and t.quiet == true or nil,
       text = ok and type(t) == 'table' and M.TEXT_SIZES[t.text] and t.text or nil,
       map = M.mapPrefsOf(ok and type(t) == 'table' and t.map) }
+    if ok and type(t) == 'table' then
+      S.ui.bright, S.ui.dashBright = M.brightOf(t.bright), M.brightOf(t.dashBright)
+      S.ui.mute, S.ui.still, S.ui.clock12 = t.mute == true or nil, t.still == true or nil, t.clock12 == true or nil
+    end
   end
   if not S.ui.map then S.ui.map = M.mapPrefsOf(nil) end
   return S.ui
 end
-function M.writeUi(u) pcall(M.uiStore.write, { v = 1, dark = u.dark or false, quiet = u.quiet or false, text = u.text or 'normal', map = u.map }) end
+function M.writeUi(u)
+  pcall(M.uiStore.write, { v = 1, dark = u.dark or false, quiet = u.quiet or false, text = u.text or 'normal', map = u.map,
+    bright = u.bright or 100, dashBright = u.dashBright or 100, mute = u.mute or false, still = u.still or false,
+    clock12 = u.clock12 or false })
+end
+-- What both phones and the Menu need of these settings (phoneState and settingsState carry it)
+function M.lookPrefs()
+  local u = M.uiPrefs()
+  return { dark = u.dark or false, text = u.text or 'normal', bright = u.bright or 100, dashBright = u.dashBright or 100,
+    still = u.still or false, mute = u.mute or false, quiet = u.quiet or false, clock12 = u.clock12 or false }
+end
+-- The phone's clock: 24-hour (14:05) or, with Settings › Clock on 12-hour, 2:05 PM
+function M.clockText(t)
+  if not M.uiPrefs().clock12 then return os.date('%H:%M', t) end
+  local h = tonumber(os.date('%H', t)) or 0
+  return string.format('%d:%s %s', (h + 11) % 12 + 1, os.date('%M', t), h < 12 and 'AM' or 'PM')
+end
+-- Brightness of the floating phone and Menu (which = 'bright') or of the dash phone ('dashBright'):
+-- a = 'up' | 'down' (one step) or a percent; returns the new percent
+function M.setBright(which, a)
+  local u = M.uiPrefs()
+  if which ~= 'bright' and which ~= 'dashBright' then return 100 end
+  local now = u[which] or 100
+  local v = a == 'up' and now + M.BRIGHT_STEP or a == 'down' and now - M.BRIGHT_STEP or tonumber(a) or now
+  u[which] = M.brightOf(math.max(M.BRIGHT_MIN, v))
+  M.writeUi(u)
+  return u[which] or 100
+end
+-- The on / off ease-of-use switches kept beside the look: mute (phone sounds off), still (no moving effects),
+-- clock12 (12-hour clock), quiet (no speeding chime)
+M.UI_SWITCHES = { mute = true, still = true, clock12 = true, quiet = true }
+function M.setUiSwitch(key, on)
+  local u = M.uiPrefs()
+  if not M.UI_SWITCHES[key] then return false end
+  u[key] = on == true or nil
+  M.writeUi(u)
+  return u[key] or false
+end
 function M.mapPrefs() return M.uiPrefs().map end
 -- One of the map's switches; returns all of them
 function M.setMapPref(key, on)

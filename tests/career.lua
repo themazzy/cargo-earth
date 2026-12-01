@@ -2393,6 +2393,38 @@ test('a speed camera fines the driver and costs a star on the order on board', f
   core.settingsDo('text', 'normal')
   assert(core.setQuiet(true) == true and written.quiet == true and core.phoneState().quiet == true, 'the speeding chime off')
   assert(core.setQuiet(false) == false and written.quiet == false and core.phoneState().quiet == nil)
+  -- brightness (floating phone and Menu, dash phone apart): 10 % steps from 30 to 100, kept beside the look
+  assert(core.phoneState().look.bright == 100 and core.settingsState().look.dashBright == 100, 'full brightness at first')
+  assert(core.settingsDo('bright', 'down').look.bright == 90 and written.bright == 90 and written.dashBright == 100)
+  for _ = 1, 10 do core.settingsDo('bright', 'down') end
+  assert(core.phoneState().look.bright == 30 and written.bright == 30, 'never darker than 30 %')
+  assert(core.settingsDo('dashBright', 'down').look.dashBright == 90 and core.phoneState().look.bright == 30, 'each phone its own')
+  for _ = 1, 10 do core.settingsDo('bright', 'up') end
+  assert(core.phoneState().look.bright == 100 and written.bright == 100, 'never brighter than 100 %')
+  assert(core.settingsDo('dashBright', 'nonsense').look.dashBright == 90 and core.settingsDo('dashBright', 55).look.dashBright == 60)
+  assert(core.brightOf(12) == 30 and core.brightOf(140) == nil and core.brightOf('x') == nil and core.brightOf(0 / 0) == nil)
+  core.settingsDo('dashBright', 'up'); core.settingsDo('dashBright', 'up'); core.settingsDo('dashBright', 'up'); core.settingsDo('dashBright', 'up')
+  assert(core.phoneState().look.dashBright == 100)
+  -- ease of use: phone sounds, the speeding chime, moving effects and the 12-hour clock, only true / false
+  assert(core.settingsDo('mute', true).look.mute == true and written.mute == true and written.dark == false)
+  assert(core.settingsDo('quiet', true).look.quiet == true and core.phoneState().quiet == true, 'the same chime switch as the map')
+  assert(core.settingsDo('still', true).look.still == true and core.phoneState().look.still == true)
+  assert(core.settingsDo('clock12', 'yes').look.clock12 == false, 'only true turns it on')
+  assert(core.settingsDo('clock12', true).look.clock12 == true and written.clock12 == true)
+  local noon = os.time({year = 2026, month = 12, day = 1, hour = 14, min = 5})
+  local midnight = os.time({year = 2026, month = 12, day = 1, hour = 0, min = 7})
+  assert(core.clockText(noon) == '2:05 PM' and core.clockText(midnight) == '12:07 AM', core.clockText(noon))
+  assert(core.phoneState().clock:find('[AP]M$'), 'the phone shows the 12-hour clock')
+  for _, k in ipairs({'mute', 'quiet', 'still', 'clock12'}) do assert(core.settingsDo(k, false).look[k] == false) end
+  assert(core.clockText(noon) == '14:05' and core.clockText(midnight) == '00:07')
+  -- read back from the file: kept values come back, broken ones are the defaults
+  core.uiStore.read = function() return { bright = 45, dashBright = 'dim', mute = true, still = 'yes', clock12 = true } end
+  core.state().ui = nil
+  local look = core.lookPrefs()
+  assert(look.bright == 50 and look.dashBright == 100 and look.mute == true and look.still == false and look.clock12 == true)
+  core.state().ui = nil
+  core.uiStore.read = function() return nil end
+  assert(core.lookPrefs().bright == 100 and core.lookPrefs().mute == false)
   -- the map's own switches: kept in the same file, only known names, only true / false
   assert(core.phoneState().mapPrefs.streets == true and core.phoneState().mapPrefs.other == false, 'defaults')
   assert(core.phoneState().mapPrefs.latin == false, 'local names by default')

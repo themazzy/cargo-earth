@@ -57,25 +57,34 @@ var cargoEarthBadge = (function () {
 // Settings › Text size: the phone's and the Menu's content is zoomed; their boxes keep their size
 var TEXT_ZOOM = {small: 0.9, normal: 1, large: 1.15}
 var cargoEarthLook = (function () {
-  var look = {known: false, min: false, dark: false, text: 'normal'}
+  var look = {known: false, min: false, dark: false, text: 'normal', ease: null}
   try {
     var kept = JSON.parse(localStorage.getItem('cargoEarth.look') || 'null')
     if (kept && typeof kept === 'object') {
       look.known = true; look.min = !!kept.min; look.dark = !!kept.dark
       look.text = TEXT_ZOOM[kept.text] ? kept.text : 'normal'
+      look.ease = easeOf(kept.ease)
     }
   } catch (e) { /* private storage */ }
   return look
 })()
-function keepLook(min, dark, text) {
+// Settings › Brightness and Ease of use, as the game sends them (phoneState.look, settingsState.look): brightness of the
+// floating phone and Menu and of the dash phone (30-100 %), no moving effects, 12-hour clock
+function easeOf(l) {
+  function pct(v) { v = Number(v); return v >= 30 && v < 100 ? Math.round(v) : 100 }
+  l = l && typeof l === 'object' ? l : {}
+  return {bright: pct(l.bright), dashBright: pct(l.dashBright), still: l.still === true, clock12: l.clock12 === true}
+}
+function keepLook(min, dark, text, ease) {
   var look = cargoEarthLook
   if (min !== undefined && min !== null) look.min = !!min
   if (dark !== undefined && dark !== null) look.dark = !!dark
   if (text && TEXT_ZOOM[text]) look.text = text
-  var key = look.min + '/' + look.dark + '/' + look.text
+  if (ease) look.ease = easeOf(ease)
+  var key = look.min + '/' + look.dark + '/' + look.text + '/' + JSON.stringify(look.ease)
   if (look.known && look.saved === key) return
   look.known = true; look.saved = key
-  try { localStorage.setItem('cargoEarth.look', JSON.stringify({min: look.min, dark: look.dark, text: look.text})) } catch (e) { /* private storage */ }
+  try { localStorage.setItem('cargoEarth.look', JSON.stringify({min: look.min, dark: look.dark, text: look.text, ease: look.ease})) } catch (e) { /* private storage */ }
 }
 function pagePlayer() {
   if (cargoEarthRadioPlayer || typeof Audio === 'undefined' || typeof bngApi === 'undefined') return cargoEarthRadioPlayer
@@ -976,9 +985,15 @@ angular.module('beamng.apps')
     '.cep *{box-sizing:border-box}' +
     // text size: what is IN the phone's screen and the Menu's two columns is zoomed, never a box sized in %, so the
     // screen and the window keep their size on every browser version (Codex: a zoomed 100 % box can grow)
-    '.cep.t-small>.cep-screen>*,.cem.t-small .cem-side,.cem.t-small .cem-main>*{zoom:.9}' +
-    '.cep.t-large>.cep-screen>*,.cem.t-large .cem-side,.cem.t-large .cem-main>*{zoom:1.15}' +
-    '.cep-screen{position:relative;width:100%;height:100%;border-radius:26px;overflow:hidden;background:var(--paper);' +
+    '.cep.t-small>.cep-screen>:not(.cep-dim),.cem.t-small .cem-side,.cem.t-small .cem-main>*{zoom:.9}' +
+    '.cep.t-large>.cep-screen>:not(.cep-dim),.cem.t-large .cem-side,.cem.t-large .cem-main>*{zoom:1.15}' +
+    // Settings › Brightness: a black layer over the screen (and over the Menu window) that lets every tap through.
+    // Not a CSS filter: a filtered box would hold the fixed popups inside it.
+    '.cep-dim,.cem-dim{position:absolute;left:0;top:0;right:0;bottom:0;background:#000;pointer-events:none;z-index:2147483000}' +
+    // Settings › Moving effects off: no pulses, equaliser or slides
+    '.cep.still *,.cep.still *:before,.cep.still *:after,.cem.still *,.cem.still *:before,.cem.still *:after{animation:none!important;transition:none!important}' +
+    // isolation: the screen's own stacking context, so its dim layer never paints over the Menu window (Codex)
+    '.cep-screen{position:relative;isolation:isolate;width:100%;height:100%;border-radius:26px;overflow:hidden;background:var(--paper);' +
     'display:flex;flex-direction:column}' +
     '.cep-bar{display:flex;justify-content:space-between;align-items:center;min-height:34px;padding:2px 12px 2px 18px;font-size:12px;font-weight:600;border-bottom:1px solid var(--line)}' +
     '.cep-bar-l,.cep-bar-r{display:flex;align-items:center;gap:5px;white-space:nowrap}' +
@@ -1251,7 +1266,7 @@ angular.module('beamng.apps')
     '.cem-pad button{border:0;border-radius:10px;padding:9px 4px;font:inherit;font-weight:700;background:#2b2825;color:#fff;cursor:pointer}' +
     '.cem-pad button:hover{background:#3a3631}.cem-pad button.ok{background:#e8452c}' +
     '.cem-pad-foot{display:flex;gap:6px;margin-top:8px}.cem-pad-foot button{flex:1}.cem-pad-error{margin-top:8px;color:#ff8a73;font-size:12px}' +
-    '.cem-panel{width:92vw;max-width:980px;height:86vh;max-height:700px;display:flex;border-radius:20px;overflow:hidden;' +
+    '.cem-panel{position:relative;width:92vw;max-width:980px;height:86vh;max-height:700px;display:flex;border-radius:20px;overflow:hidden;' +
     'background:var(--paper);box-shadow:0 24px 60px rgba(0,0,0,.5),inset 0 0 0 1px #2b2926}' +
     '.cem-side{width:200px;flex-shrink:0;display:flex;flex-direction:column;gap:2px;padding:18px 12px;background:#141312;color:#f3eee8;overflow-y:auto}' +
     '.cem-brand{font-weight:800;font-size:19px;padding:0 8px}.cem-brand b{color:var(--tomato)}' +
@@ -1565,8 +1580,9 @@ angular.module('beamng.apps')
         '<div class="cem-pad-foot"><button ng-click="sdo(\'dash\', \'reset\')">Start over</button>' +
           '<button class="ok" ng-click="closeMovePad()">Done</button></div>' +
         '<div class="cem-pad-error" ng-if="st.dash.error">{{ st.dash.error }}</div></div>' +
-      '<div class="cem" ng-class="[{dark: dark}, \'t-\' + (textSize || \'normal\')]" ng-show="panel" role="dialog" aria-label="Cargo Earth menu">' +
+      '<div class="cem" ng-class="[{dark: dark, still: ease.still}, \'t-\' + (textSize || \'normal\')]" ng-show="panel" role="dialog" aria-label="Cargo Earth menu">' +
       '<div class="cem-panel" ng-if="panel">' +
+      '<div class="cem-dim" ng-if="brightNow() < 100" ng-style="{opacity: (100 - brightNow()) / 100}"></div>' +
       '<nav class="cem-side" aria-label="Menu sections">' +
         '<div class="cem-brand">Cargo<b>Earth</b></div>' +
         '<div class="cem-money" ng-if="!paused()">{{ fmt.money(s.money) }}<small ng-if="s.debt > 0" style="cursor:pointer" title="Where it came from" ng-click="openPanel(\'career\', \'money\')">debt {{ fmt.money(s.debt) }}</small></div>' +
@@ -2137,6 +2153,26 @@ angular.module('beamng.apps')
           '<div class="cep-row" role="radiogroup" aria-label="Text size">' +
           '<button class="cep-sm" ng-repeat="t in [\'small\', \'normal\', \'large\']" role="radio" aria-checked="{{ (st.text || \'normal\') === t }}" ' +
             'ng-class="{ghost: (st.text || \'normal\') !== t}" ng-click="sdo(\'text\', t)">{{ {small: "Small", normal: "Normal", large: "Large"}[t] }}</button></div></div>' +
+        '<div class="cep-li" ng-if="st.look" style="cursor:default"><div><div class="cep-name">Brightness</div><small>Phone and Menu</small></div><div class="cep-step2">' +
+          '<button class="cep-sm ghost" aria-label="Darker" ng-disabled="st.look.bright <= 30" ng-click="sdo(\'bright\', \'down\')">−</button><b>{{ st.look.bright }} %</b>' +
+          '<button class="cep-sm ghost" aria-label="Brighter" ng-disabled="st.look.bright >= 100" ng-click="sdo(\'bright\', \'up\')">+</button></div></div>' +
+        '<div class="cep-li" ng-if="st.look && st.dash.on" style="cursor:default"><div><div class="cep-name">Dash phone brightness</div><small>The phone on the dashboard</small></div><div class="cep-step2">' +
+          '<button class="cep-sm ghost" aria-label="Darker" ng-disabled="st.look.dashBright <= 30" ng-click="sdo(\'dashBright\', \'down\')">−</button><b>{{ st.look.dashBright }} %</b>' +
+          '<button class="cep-sm ghost" aria-label="Brighter" ng-disabled="st.look.dashBright >= 100" ng-click="sdo(\'dashBright\', \'up\')">+</button></div></div>' +
+        '<div class="cep-label" ng-if="st.look">Ease of use</div>' +
+        '<div class="cep-li" ng-if="st.look" ng-click="sdo(\'mute\', !st.look.mute)">' +
+          '<div><div class="cep-name">Phone sounds</div><small>New offers, pickups, deliveries and cancels</small></div>' +
+          '<b>{{ st.look.mute ? "Off" : "On" }}</b></div>' +
+        '<div class="cep-li" ng-if="st.look" ng-click="sdo(\'quiet\', !st.look.quiet)">' +
+          '<div><div class="cep-name">Speeding chime</div><small>A short chime when you go over the limit</small></div>' +
+          '<b>{{ st.look.quiet ? "Off" : "On" }}</b></div>' +
+        '<div class="cep-li" ng-if="st.look" ng-click="sdo(\'still\', !st.look.still)">' +
+          '<div><div class="cep-name">Moving effects</div><small>Pulsing rings, the radio\u2019s bars and slides</small></div>' +
+          '<b>{{ st.look.still ? "Off" : "On" }}</b></div>' +
+        '<div class="cep-li" ng-if="st.look" style="cursor:default;flex-wrap:wrap"><div><div class="cep-name">Clock</div><small>Phone clock and arrival times</small></div>' +
+          '<div class="cep-row" role="radiogroup" aria-label="Clock">' +
+          '<button class="cep-sm" role="radio" aria-checked="{{ !st.look.clock12 }}" ng-class="{ghost: st.look.clock12}" ng-click="sdo(\'clock12\', false)">24-hour</button>' +
+          '<button class="cep-sm" role="radio" aria-checked="{{ !!st.look.clock12 }}" ng-class="{ghost: !st.look.clock12}" ng-click="sdo(\'clock12\', true)">12-hour</button></div></div>' +
         '<div class="cep-label" ng-if="st.dash">VR</div>' +
         '<div class="cep-li" ng-if="st.dash" ng-click="sdo(\'dash\', st.dash.on ? \'off\' : \'on\')">' +
           '<div><div class="cep-name">Phone on the dashboard</div><small>{{ !st.dash.on ? "Puts this phone on the dash of any car. In VR, point a controller at it and pull the trigger." : ' +
@@ -2197,8 +2233,9 @@ angular.module('beamng.apps')
       '<div class="cep-pill" ng-if="ready && min && !menuOnly" ng-click="fold(false)"><span>Cargo<b>Earth</b><span ng-if="radio.status === \'playing\'" style="font-weight:500"> ♪ {{ radio.station.name | limitTo: 18 }}</span></span>' +
         '<span><span class="cep-limit" ng-if="s.limit" ng-class="{over: s.limit.over}">{{ s.limit.sign }}</span>' +
         '{{ s.online ? "● online" : "" }} {{ fmt.money(s.money) }} ▴</span></div>' +
-      '<div class="cep" ng-class="[{dark: dark}, \'t-\' + (textSize || \'normal\')]" ng-if="ready && !min && !menuOnly">' +
+      '<div class="cep" ng-class="[{dark: dark, still: ease.still}, \'t-\' + (textSize || \'normal\')]" ng-if="ready && !min && !menuOnly">' +
       '<div class="cep-screen">' +
+      '<div class="cep-dim" ng-if="brightNow() < 100" ng-style="{opacity: (100 - brightNow()) / 100}"></div>' +
       // one slim status row for everything around the content: clock and the job's settings on the left,
       // the speed limit, the balance and online on the right (the tabs at the bottom say whether this is Work or Radio)
       '<div class="cep-bar"><span class="cep-bar-l">{{ s.clock }}' +
@@ -2892,11 +2929,12 @@ angular.module('beamng.apps')
           if (r && r.currency) CUR = r.currency
           if (r && r.dark !== undefined) scope.dark = !!r.dark
           if (r && TEXT_ZOOM[r.text]) scope.textSize = r.text
+          if (r && r.look) scope.ease = easeOf(r.look)
           // The game rebuilds the UI apps when the camera changes (cockpit and back) or the pause menu opens: the
           // phone comes back folded if it was folded (the game keeps it, like the tab).
           if (r && !foldKnown) { foldKnown = true; if (!scope.dash && !scope.menuOnly) scope.min = !!r.fold }
           scope.ready = true // any answer, even none (the game without the mod) shows the phone
-          if (r) keepLook(scope.dash || scope.menuOnly ? null : scope.min, r.dark, r.text)
+          if (r) keepLook(scope.dash || scope.menuOnly ? null : scope.min, r.dark, r.text, r.look)
           // the other phone chose Work or Radio (a choice made here a moment ago wins while the game hears of it)
           if (r && (r.tab === 'orders' || r.tab === 'radio' || r.tab === 'map') && r.tab !== scope.tab && !scope.menuOnly &&
             Date.now() - tabAt > 1500) showTab(r.tab, true)
@@ -3007,6 +3045,9 @@ angular.module('beamng.apps')
       scope.min = !scope.dash && !scope.menuOnly && cargoEarthLook.min
       scope.dark = cargoEarthLook.dark
       scope.textSize = cargoEarthLook.text
+      scope.ease = cargoEarthLook.ease || easeOf(null)
+      // the brightness of this screen: the dash phone has its own (Settings › Dash phone brightness)
+      scope.brightNow = function () { return scope.dash ? scope.ease.dashBright : scope.ease.bright }
       scope.ready = cargoEarthLook.known || scope.dash || scope.menuOnly
       scope.career = null
       scope.places = null
@@ -3600,6 +3641,7 @@ angular.module('beamng.apps')
           settingsResult(r)
           if (r && r.dark !== undefined) { scope.dark = !!r.dark; keepLook(null, r.dark) }
           if (r && TEXT_ZOOM[r.text]) { scope.textSize = r.text; keepLook(null, null, r.text) }
+          if (r && r.look) { scope.ease = easeOf(r.look); keepLook(null, null, null, r.look) }
         })
       }
       // The radio. One radio for both phones, kept by the game (cargoEarth_core.radioDo): what plays, the volume, the
@@ -3806,6 +3848,7 @@ angular.module('beamng.apps')
         if (!(s > 0)) return ''
         var d = new Date((now === undefined ? Date.now() : now) + s * 1000)
         var hh = d.getHours(), mm = d.getMinutes()
+        if (scope.ease && scope.ease.clock12) return ((hh + 11) % 12 + 1) + ':' + (mm < 10 ? '0' : '') + mm + (hh < 12 ? ' AM' : ' PM')
         return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm
       }
       scope.mapArriveText = arriveText    // (tests)
