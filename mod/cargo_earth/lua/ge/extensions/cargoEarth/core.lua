@@ -5602,11 +5602,12 @@ function M.roadsideTyreNow()
   if not M.stopped() then return false, 'Stop the car.' end
   local rep = M.carReport()
   local cost = info.roadside.cost
-  local _, owed, free = M.payRoadside(g.car, cost, 'Roadside help: new tyre')
-  M.passTime(repairs.ROADSIDE_MIN, 'Roadside help')
+  -- paid and timed only once the tyre is changed (Codex)
   if not M.mendInPlace(repairs.tyreParts(rep and rep.parts), g.repair or 0) then
     return false, 'Tyre change failed.'
   end
+  local _, owed, free = M.payRoadside(g.car, cost, 'Roadside help: new tyre')
+  M.passTime(repairs.ROADSIDE_MIN, 'Roadside help')
   saveCareer()
   local msg = string.format('New tyre %s%s.', free and '(free)' or string.format('(-%d CZK)', cost),
     owed > 0 and string.format(' (%d CZK to debt)', owed) or '')
@@ -5632,11 +5633,11 @@ function M.fitSpareNow()
   local b = car.breakdown
   if type(b) == 'table' and b.id == 'tyres' then car.breakdown, car.tyreFixDue = nil, nil end
   car.spareUsed = true
-  M.passTime(repairs.SPARE_MIN, 'Fitting spare')
   if not M.mendInPlace(repairs.tyreParts(rep and rep.parts), g.repair or 0) then
     car.spareUsed, car.breakdown = nil, b
     return false, 'Could not fit the spare.'
   end
+  M.passTime(repairs.SPARE_MIN, 'Fitting spare')
   saveCareer()
   return true, 'Spare fitted.'
 end

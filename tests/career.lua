@@ -6902,6 +6902,14 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   advance(core, 10)
   st = core.garageState()
   assert(st.fix.roadside and st.fix.roadside.kind == 'tyre' and st.fix.roadside.free, 'free roadside tyre')
+  -- a tyre change the game refuses: nothing paid, the free call kept, no time passed (Codex)
+  local okRepair = core.G.repair
+  core.G.repair = function() error('refused') end
+  local m0, t00 = s.career.money, s.career.activeSeconds
+  core.garageDo('roadside')
+  assert(s.career.money == m0 and not g.car.freeRoadsideAt and s.career.activeSeconds - t00 < 60, 'a failed tyre change costs nothing')
+  core.G.repair = okRepair
+  advance(core, 10)
   local money = s.career.money
   t0 = s.career.activeSeconds
   core.garageDo('roadside')
