@@ -6863,12 +6863,15 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   core.garageDo('drivable')
   assert(s.career.money == money and g.repair == 1000 and repairsDone == 2, 'failed snapshot: nothing paid or mended')
   snapOk = true
+  s.insTow = { car = g.car, bill = 1000, cover = 0, untilT = s.clock + 30 }
   money = s.career.money
   local before = s.career.activeSeconds
   core.garageDo('drivable')
   core.G.vehicleState = nil
   assert(s.career.money == money - 500 and g.repair == 500 and repairsDone == 3, 'paid 500, the body bill stays owed: ' .. tostring(g.repair))
   assert(s.career.activeSeconds - before == st.fix.drivable.min * 60, 'the repair takes its time')
+  advance(core, 1)
+  assert(not s.insTow and g.repair == 500, 'the tow guard does not undo a paid patch-up')
   -- a second click before the car is read back is not paid again (Codex)
   money = s.career.money
   local again = core.garageDo('drivable')

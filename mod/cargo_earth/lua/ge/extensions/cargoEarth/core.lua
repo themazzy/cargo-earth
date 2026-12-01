@@ -5320,6 +5320,7 @@ function M.mendInPlace(skip, left, freshLua)
   garage.expectFix(g)
   if not pcall(M.G.repair) then g.fixUntil = nil S.mendBusy = nil return false end
   g.damageBaseline, g.restoringDamage = nil, nil
+  S.insTow = nil   -- a paid fix ends the tow's bill guard, as a full repair does (Codex)
   M.mendDone(car)
   g.repair = math.max(0, math.floor((tonumber(left) or 0) / 5 + 0.5) * 5)
   g.carriedRepair, g.lastDamage = g.repair, 0
