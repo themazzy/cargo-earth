@@ -6836,6 +6836,7 @@ test('tow chooser: nearest workshops, home and HQ always, paid or the insured fr
   local tow = st0.fix and st0.fix.tow
   assert(tow and tow.need == 'big' and #tow.list == 4, 'three shops and home: ' .. tostring(tow and #tow.list))
   assert(tow.list[1].name == 'Near shop' and tow.list[3].name == 'Far shop' and tow.list[4].id == 'home', 'nearest first, home always')
+  assert(tow.list[1].town == 'T', 'where it is: the town (or the part of a big city)')
   assert(tow.list[4].km > 100 and tow.list[1].cost > 200, 'home is far, a tow costs fee + km')
   c.money = 100000
   local money = c.money
@@ -6912,6 +6913,12 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   advance(core, 2)
   st = core.garageState()
   assert(st.fix.drivable and st.fix.drivable.cost == 500 and st.fix.drivable.left == 500, 'half the bill makes it drivable: ' .. tostring(st.fix.drivable and st.fix.drivable.cost) .. ' ' .. tostring(st.fix.drivable and st.fix.drivable.left) .. ' ' .. tostring(g.repair))
+  -- the phone's crash card after a hit that broke something the car needs: Tow / Fix / Later (Jan)
+  s.phone.crash = { car = g.car }
+  local cc = core.phoneState().crash
+  assert(cc and cc.first == 'Radiator leak', 'crash card: ' .. tostring(cc and cc.first))
+  core.phoneAction('crashLater')
+  assert(not core.phoneState().crash, 'Later hides it')
   -- small jobs (a radiator, a bumper's drive share) need at least a fuel station (part B)
   local away = core.garageDo('drivable')
   assert(away.msg == 'Go to a fuel station or workshop.' and repairsDone == 2, 'no patch-up on the open road: ' .. tostring(away.msg))

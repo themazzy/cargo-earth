@@ -2133,7 +2133,7 @@ angular.module('beamng.apps')
             '<button class="cep-sm" ng-if="g.fix.tow && g.fix.tow.list.length" ng-click="gtow.open = !gtow.open">Tow{{ g.fix.tow.free ? " · free call" : "" }} {{ gtow.open ? "▴" : "▾" }}</button>' +
             '<div class="cep-tow" ng-if="gtow.open && g.fix.tow" aria-label="Tow to">' +
               '<button class="cep-sm" ng-repeat="t in g.fix.tow.list track by t.id" ng-click="gtow.open = false; gdo(\'towTo\', t.id)">' +
-                '{{ t.name }} · {{ t.km }} km · {{ t.cost ? fmt.money(t.cost) : "free" }}<small>{{ fmt.mins(t.min) }}</small></button></div>' +
+                '{{ t.name }}<span ng-if="t.town">, {{ t.town }}</span> · {{ t.km }} km · {{ t.cost ? fmt.money(t.cost) : "free" }}<small>{{ fmt.mins(t.min) }}</small></button></div>' +
           '</div>' +
           '</div>' +
         '<div ng-if="g && g.started && g.preview && !g.parts" class="cep-actionbar" aria-label="Vehicle preview actions">' +
@@ -2811,6 +2811,7 @@ angular.module('beamng.apps')
           '<button class="cep-sm" ng-if="s.wreck.home" ng-click="act(\'towHome\')">Tow home</button>' +
           '<button class="cep-sm" ng-if="s.wreck.hq" ng-click="act(\'towHq\')">Tow to HQ</button>' +
           '<button class="cep-sm" ng-click="act(\'wreckRepair\')">Repair here<small>{{ fmt.money(s.wreck.own) }}</small></button>' +
+          '<button class="cep-sm" ng-click="openPanel(\'garage\', \'tow\')">Tow…</button>' +
           '<button class="cep-sm ghost" ng-click="act(\'wreckClose\')">Later</button></div></div>' +
       // a breakdown keeps the engine off until roadside help is paid (cargoEarth/core: the 'roadside' phone action)
       '<div class="cep-pump cep-wreck" role="alertdialog" aria-label="Car broken down" ng-if="s.breakdown && !s.wreck">' +
@@ -2820,7 +2821,16 @@ angular.module('beamng.apps')
         '<div class="cep-pump-row">' +
           '<button class="cep-sm" ng-if="s.breakdown.canSpare" ng-click="act(\'spare\')">Fit spare tyre<small>{{ s.breakdown.spareMin }} min</small></button>' +
           '<button class="cep-sm" ng-click="act(\'roadside\')">Roadside help<small>{{ s.breakdown.free ? "free" : fmt.money(s.breakdown.cost) }}{{ s.breakdown.roadsideMin ? " · " + s.breakdown.roadsideMin + " min" : "" }}</small></button>' +
+          '<button class="cep-sm" ng-click="openPanel(\'garage\', \'tow\')">Tow</button>' +
           '<button class="cep-sm ghost" ng-click="act(\'breakdownLater\')">Later</button></div></div>' +
+      // after a crash that broke what the car needs to drive (cargoEarth/repairs): tow it, or carry on
+      '<div class="cep-pump cep-wreck" role="alertdialog" aria-label="Crash damage" ng-if="s.crash && !s.wreck && !s.breakdown">' +
+        '<div class="cep-pump-head"><span>Crash damage</span></div>' +
+        '<div class="cep-pump-msg">{{ s.crash.first }}{{ s.crash.more ? " +" + s.crash.more : "" }}</div>' +
+        '<div class="cep-pump-row">' +
+          '<button class="cep-sm" ng-click="openPanel(\'garage\', \'tow\')">Tow</button>' +
+          '<button class="cep-sm" ng-click="openPanel(\'garage\')">Fix</button>' +
+          '<button class="cep-sm ghost" ng-click="act(\'crashLater\')">Later</button></div></div>' +
       '<div class="cep-notices" aria-label="Job notifications">' +
       '<div class="cep-msg" role="alert" ng-if="s.insNote">{{ s.insNote }}</div>' +
       '<div class="cep-msg" role="alert" ng-if="s.saveError">{{ s.saveError }}</div>' +
@@ -3349,6 +3359,7 @@ angular.module('beamng.apps')
       }
       // a saved career waiting on the resume screen: only Settings (the dash phone, help) has anything to show yet
       scope.paused = function () { return !!(scope.s && scope.s.screen === 'resume') }
+      scope.gtow = { open: false }   // Garage › My car: the tow list
       scope.openPanel = function (p, view, local) {
         if (PANELS.indexOf(p) === -1) return
         if (scope.paused()) { p = 'settings'; view = undefined }
@@ -3364,6 +3375,8 @@ angular.module('beamng.apps')
         }
         // another section → Garage starts on its first page; reopening the Menu keeps the page it was on (the car list…)
         if (p === 'garage' && scope.panel && scope.panel !== 'garage') scope.gview = 'home'
+        // the phone's Tow buttons: My car with the tow list open
+        if (p === 'garage' && view === 'tow') { scope.gview = 'home'; scope.gtow.open = true }
         if (p === 'career' && view) scope.careerView = view
         if (p === 'settings') { scope.jobsSettingsOpen = view === 'jobs'; scope.modePicker.jobs = false }
         if (!scope.dash) {
@@ -3467,7 +3480,6 @@ angular.module('beamng.apps')
           scope.setTab('orders')
         } else scope.openCompany()
       }
-      scope.gtow = { open: false }
       scope.gdo = function (name, a, b) {
         var args = [name]
         if (a !== undefined) args.push(a)

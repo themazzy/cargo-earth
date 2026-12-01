@@ -3343,8 +3343,20 @@ function M.phoneState()
   -- play time passing for a fix (cargoEarth/repairs): a moment on the phone too
   local ts = S.phone.timeSkip
   if ts and S.clock < ts.untilT then out.timeSkip = { title = ts.title, text = ts.text } else S.phone.timeSkip = nil end
-  -- a breakdown keeps the engine off: the phone says so on every screen, with the button that fixes it
+  -- after a crash that broke something the car needs to drive: a card with Tow (Jan)
   local bg = S.career.garage
+  local crash = S.phone.crash
+  if crash and not out.wreck then
+    local okR, rinfo = false, nil
+    if crash.car == bg.car and bg.started and garage.inOwnCar(M.G, bg) and not S.career.employment then okR, rinfo = pcall(M.repairInfo) end
+    local first, n = nil, 0
+    for _, row in ipairs(okR and rinfo and rinfo.rows or {}) do
+      if row.cause == 'crash' and row.drive then n = n + 1 first = first or row.name end
+    end
+    if n > 0 then out.crash = { first = first, more = n - 1 }
+    elseif okR and rinfo and rinfo.read then S.phone.crash = nil end
+  end
+  -- a breakdown keeps the engine off: the phone says so on every screen, with the button that fixes it
   local broke = bg.started and bg.car and not bg.car.loaner and bg.car.breakdown
   if type(broke) == 'table' and S.phone.breakdownHidden ~= broke and garage.inOwnCar(M.G, bg) then
     out.breakdown = { text = broke.text, cost = tonumber(broke.cost) or 0, msg = S.phone.breakdownMsg,
@@ -3507,6 +3519,7 @@ function M.phoneAction(a, orderId)
     return M.phoneState()
   end
   -- roadside help for a breakdown, from the phone's breakdown card
+  if a == 'crashLater' then S.phone.crash = nil return M.phoneState() end
   if a == 'breakdownLater' then
     local g = S.career.garage
     S.phone.breakdownHidden = g.car and g.car.breakdown or nil   -- until the next breakdown or load (Garage still has it)
@@ -4422,6 +4435,7 @@ local function garageTick(dt)
   if what == 'hit' then
     S.dirtyAt = S.dirtyAt or (S.clock + 5)
     M.carCheckWanted(2)   -- what the hit broke (cargoEarth/repairs)
+    if not shift then S.phone.crash = { car = g.car } end   -- the phone's crash card: Tow / Later
     M.insuranceHit(g, amount)
   elseif what == 'debt' then
     if shift and not shift.ownerOperator then
@@ -5420,6 +5434,19 @@ function M.repairHere(need)
   return repairs.whereText(need)
 end
 
+-- The town, or the part of a big city (Chodov, Karlín), at a point: the nearest customer address's place within
+-- 1.5 km (food data, bundled or streamed), else the place's own town.
+function M.townNear(lat, lon, fallback)
+  local best, bestKm
+  for _, a in ipairs(S.fidx and food.addressesNear(S.fidx, lat, lon, 1.5) or {}) do
+    if type(a[6]) == 'string' and a[6] ~= '' then
+      local d = jobs.km(lat, lon, a[1], a[2])
+      if d <= 1.5 and (not bestKm or d < bestKm) then best, bestKm = a[6], d end
+    end
+  end
+  return best or (type(fallback) == 'string' and fallback ~= '' and fallback) or nil
+end
+
 -- The places a tow can take the car: the nearest that can do the repair it needs, then home and the headquarters
 -- (always listed, Jan). Cached for a few seconds (the Garage asks often).
 function M.towOptions()
@@ -5436,11 +5463,13 @@ function M.towOptions()
   if cache and cache.key == key and cache.car == car and S.clock - cache.at < 5 then return cache.list end
   local free = repairs.freeRoadside(car, insurance.insured(car), c.activeSeconds or 0)
   local list, here = {}, M.repairPlace()
-  local function add(id, kind, name, lat, lon)
+  local function add(id, kind, name, lat, lon, town)
     local straight = jobs.km(p.lat, p.lon, lat, lon)
     if straight < 0.2 then return end
     local t = repairs.tow(straight, free)
     t.id, t.kind, t.name, t.g = id, kind, name, { lat, lon }
+    t.town = M.townNear(lat, lon, town)
+    if t.town == name then t.town = nil end
     list[#list + 1] = t
   end
   local near = {}
@@ -5454,11 +5483,11 @@ function M.towOptions()
   table.sort(near, function(a, b) return a.km < b.km or (a.km == b.km and a.s.id < b.s.id) end)
   for i = 1, math.min(repairs.TOW_PICKS, #near) do
     local n = near[i]
-    add(n.s.id, n.kind, n.s.n, n.s.g[1], n.s.g[2])
+    add(n.s.id, n.kind, n.s.n, n.s.g[1], n.s.g[2], n.s.town)
   end
-  if c.home and type(c.home.g) == 'table' then add('home', 'home', 'Home', c.home.g[1], c.home.g[2]) end
+  if c.home and type(c.home.g) == 'table' then add('home', 'home', 'Home', c.home.g[1], c.home.g[2], c.home.town) end
   local hq = c.firm and c.firm.hq
-  if hq and type(hq.g) == 'table' then add('hq', 'hq', hq.n or 'HQ', hq.g[1], hq.g[2]) end
+  if hq and type(hq.g) == 'table' then add('hq', 'hq', hq.n or 'HQ', hq.g[1], hq.g[2], hq.town) end
   local out = { need = need, here = here and repairs.canHere(need, here) or nil, free = free or nil, list = list }
   S.towCache = { key = key, car = car, at = S.clock, list = out }
   return out
@@ -5499,7 +5528,7 @@ function M.towTo(id)
   car.insWreck, S.phone.wreck, S.towCache = nil, nil, nil
   M.passTime(pick.min, 'Towing')
   saveCareer()
-  return true, string.format('Towed to %s %s%s.', pick.name, pick.cost > 0 and string.format('(-%d CZK)', pick.cost) or '(free)',
+  return true, string.format('Towed to %s%s %s%s.', pick.name, pick.town and (', ' .. pick.town) or '', pick.cost > 0 and string.format('(-%d CZK)', pick.cost) or '(free)',
     owed > 0 and string.format(' (%d CZK to debt)', owed) or '')
 end
 
