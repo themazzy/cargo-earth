@@ -6892,6 +6892,18 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   -- a used spare is replaced at a fuel station
   st = core.garageState()
   assert(st.fix.spareUsed, 'spare still to be replaced')
+  -- an oil top-up for a crash leak: one at a time until the car answers (Codex)
+  reports.now = { wheels = { { name = 'FL' }, { name = 'FR' } }, engine = { 'oilpanLeak' }, devices = {}, replace = {},
+    parts = { 'pigeon_body', 'tire_F' } }
+  core.G.topUpOil = function() return true end
+  core.carCheckWanted(0)
+  advance(core, 4)
+  money = s.career.money
+  assert(core.garageDo('topUp').msg:find('Oil topped up'), 'topped up')
+  core.garageDo('topUp')
+  assert(s.career.money == money - 40, 'charged once: ' .. tostring(money - s.career.money))
+  core.onCargoEarthOilTopUp(vehicle.id, false)
+  assert(s.career.money == money, 'a failed top-up is refunded')
   jsonDecode = oldDecode
   core.G.vehicleState = nil
 end)

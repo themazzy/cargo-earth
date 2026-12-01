@@ -5501,12 +5501,14 @@ function M.topUpOil()
   local info = M.repairInfo()
   if not info or not info.canTopUp then return false, 'No oil leak.' end
   if M.mending() then return false, 'Repair in progress.' end
+  -- one top-up at a time: the car answers each one, and a failed one is refunded (Codex)
+  if S.topUp and S.clock - (S.topUp.at or 0) < 10 then return false, 'Topping up…' end
   if not M.stopped() then return false, 'Stop the car.' end
   local cost = repairs.TOPUP_COST
   if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK)', cost) end
   if not (M.G.topUpOil and M.G.topUpOil()) then return false, 'Top-up failed.' end
   economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), 'Oil top-up')
-  S.topUp = { cost = cost, car = S.career.garage.car }
+  S.topUp = { cost = cost, car = S.career.garage.car, at = S.clock }
   M.passTime(repairs.TOPUP_MIN, 'Topping up oil')
   M.carCheckWanted(2)
   return true, 'Oil topped up. Still leaking.'
