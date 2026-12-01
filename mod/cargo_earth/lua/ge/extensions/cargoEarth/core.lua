@@ -1830,8 +1830,16 @@ local function finishDelivery(force)
   local track = rating.track(j)
   -- a passenger in a rush rates only the speed
   local felt = j.taxi and require('cargoEarth/taxi').mode(j).speedOnly and 100 or condition
-  local stars = rating.add(c, track, rating.stars(judged, j.minutes, felt, j.starPenalty))
-  local note = rating.note(track, stars, late > 0, felt < 100, c.delivered)
+  -- passengers mind a dented car: a star off for body work left unrepaired (crash damage since you bought it; the
+  -- car's age and wear do not count). Deliveries never care (Jan).
+  local dent = 0
+  if (j.taxi or j.bus) and not j.companyShift then
+    -- the body's share of the bill only: a mended engine or a new tyre is no dent (Codex)
+    local okI, info = pcall(M.repairInfo)
+    dent = require('cargoEarth/repairs').dentStars(okI and info and info.bodyBill or 0)
+  end
+  local stars = rating.add(c, track, rating.stars(judged, j.minutes, felt, (j.starPenalty or 0) + dent))
+  local note = dent > 0 and stars < 5 and 'The car was dented.' or rating.note(track, stars, late > 0, felt < 100, c.delivered)
   local newRecords = records.record(c, j, { pay = pay, tip = tip, minutes = minutes, stars = stars, date = today,
     earnedToday = c.today.earned })
   local droppedKg = cargo.weight(j)
@@ -3337,12 +3345,34 @@ function M.phoneState()
   end
   if ph.insNote and S.clock < ph.insNote.untilT then out.insNote = ph.insNote.text else ph.insNote = nil end
   out.wreck = M.wreckInfo()
-  -- a breakdown keeps the engine off: the phone says so on every screen, with the button that fixes it
+  -- play time passing for a fix (cargoEarth/repairs): a moment on the phone too
+  local ts = S.phone.timeSkip
+  if ts and S.clock < ts.untilT then out.timeSkip = { title = ts.title, text = ts.text } else S.phone.timeSkip = nil end
+  -- after a crash that broke something the car needs to drive: a card with Tow (Jan)
   local bg = S.career.garage
+  local crash = S.phone.crash
+  if crash and not out.wreck then
+    local okR, rinfo = false, nil
+    if crash.car == bg.car and bg.started and garage.inOwnCar(M.G, bg) and not S.career.employment then okR, rinfo = pcall(M.repairInfo) end
+    local first, n = nil, 0
+    for _, row in ipairs(okR and rinfo and rinfo.rows or {}) do
+      if row.cause == 'crash' and row.drive then n = n + 1 first = first or row.name end
+    end
+    if n > 0 then out.crash = { first = first, more = n - 1 }
+    elseif okR and rinfo and rinfo.read then S.phone.crash = nil end
+  end
+  -- a breakdown keeps the engine off: the phone says so on every screen, with the button that fixes it
   local broke = bg.started and bg.car and not bg.car.loaner and bg.car.breakdown
   if type(broke) == 'table' and S.phone.breakdownHidden ~= broke and garage.inOwnCar(M.G, bg) then
     out.breakdown = { text = broke.text, cost = tonumber(broke.cost) or 0, msg = S.phone.breakdownMsg,
       stops = upkeep.stops(broke) or nil }
+    -- an insured car's free roadside call, and the spare when it is a flat tyre (cargoEarth/repairs)
+    local okR, rinfo = pcall(M.repairInfo)
+    if okR and rinfo then
+      if rinfo.roadside then out.breakdown.cost, out.breakdown.free = rinfo.roadside.cost, rinfo.roadside.free end
+      out.breakdown.canSpare, out.breakdown.spareMin = rinfo.canSpare or nil, rinfo.spareMin
+      out.breakdown.roadsideMin = rinfo.roadsideMin
+    end
   else
     S.phone.breakdownMsg = nil
   end
@@ -3494,14 +3524,15 @@ function M.phoneAction(a, orderId)
     return M.phoneState()
   end
   -- roadside help for a breakdown, from the phone's breakdown card
+  if a == 'crashLater' then S.phone.crash = nil return M.phoneState() end
   if a == 'breakdownLater' then
     local g = S.career.garage
     S.phone.breakdownHidden = g.car and g.car.breakdown or nil   -- until the next breakdown or load (Garage still has it)
     return M.phoneState()
   end
-  if a == 'roadside' then
+  if a == 'roadside' or a == 'spare' then
     if not S.pendingCareer then
-      M.garageDo('roadside')
+      M.garageDo(a)
       local g = S.career.garage
       S.phone.breakdownMsg = g.car and g.car.breakdown and S.garageMsg or nil
     end
@@ -4317,17 +4348,22 @@ local function garageTick(dt)
     S.tyreFix, g.car.tyreFixDue = nil, nil
     if g.car.physicalDamage then
       local car = g.car
-      g.restoringDamage = {car = car, bill = g.repair or 0, tyreFix = tyreFix}
+      -- a drivable repair or a fitted spare (cargoEarth/repairs): those parts stay as new
+      -- (the exclusions stay on the car until a new snapshot replaces the saved one: cargoEarth/damage.capture)
+      local skip, freshLua = car.restoreSkip, car.restoreFreshLua
+      car.restorePending = nil
+      g.restoringDamage = {car = car, bill = g.repair or 0, tyreFix = tyreFix and not skip, skip = skip}
       local pending = g.restoringDamage
       if not require('cargoEarth/damage').restore(M.G, g, function(ok)
         if g.restoringDamage == pending then
           pending.ready, pending.ok = S.clock + 1, ok
         end
-      end) then pending.ready, pending.ok = S.clock + 1, false end
+      end, skip, freshLua) then pending.ready, pending.ok = S.clock + 1, false end
     end
   end
   fuelTick(own)
   if not own then return end
+  M.carCheckTick()
   if g.restoringDamage then
     local pending = g.restoringDamage
     if pending.car ~= g.car then g.restoringDamage = nil
@@ -4352,6 +4388,9 @@ local function garageTick(dt)
         g.damageBaseline = {damage = M.G.damage() or 0, bill = pending.bill}
         g.lastDamage = g.damageBaseline.damage
         g.carriedRepair = g.lastDamage == 0 and pending.bill or nil
+        -- the saved shape still has the mended parts' damage: a new snapshot replaces it
+        if pending.skip then require('cargoEarth/damage').capture(M.G, g, function() end) end
+        M.carCheckWanted(1)
       else
         say('Saved vehicle damage could not be restored. Its repair bill has been kept.', 8)
       end
@@ -4401,6 +4440,8 @@ local function garageTick(dt)
   if shift and not shift.ownerOperator then g.debt = 0 end
   if what == 'hit' then
     S.dirtyAt = S.dirtyAt or (S.clock + 5)
+    M.carCheckWanted(2)   -- what the hit broke (cargoEarth/repairs)
+    if not shift then S.phone.crash = { car = g.car } end   -- the phone's crash card: Tow / Later
     M.insuranceHit(g, amount)
   elseif what == 'debt' then
     if shift and not shift.ownerOperator then
@@ -4601,7 +4642,7 @@ local function fuelCar()
   if fuelWatch.off then return nil, 'This vehicle’s tank cannot be filled from the phone.' end
   if fuelPending then return nil, 'Refuelling…' end
   local p = earth.pose()
-  if not p or p.camera or (p.speed or 0) > M.STOP_SPEED then return nil, 'Stop the car first.' end
+  if not p or p.camera or (p.speed or 0) > M.STOP_SPEED then return nil, 'Stop the car.' end
   return g.car, nil, p
 end
 
@@ -4838,7 +4879,36 @@ function M.garageRepair(insure)
   -- the firm's workshop does the work for less at the headquarters: the discount counts before the money check
   local g = S.career.garage
   local full, factor = g.repair or 0, M.repairFactor(earth.pose())
+  -- the time it takes (cargoEarth/repairs), and a crash with no damage number (a puncture, a broken brake) is
+  -- charged by its flagged problems
+  local info = M.repairInfo and M.repairInfo() or nil
+  if info and info.full and not M.stopped() then return garageSay(false, 'Stop the car.') end
+  -- a partial fix still putting the car's damage back: a full repair now would be undone by it (Codex)
+  local b = S.mendBusy
+  if (b and b.car == g.car and not b.done) or g.restoringDamage or (g.car and g.car.restorePending) then
+    return garageSay(false, 'Repair in progress.')
+  end
+  -- big repairs at a workshop, home or HQ; small ones at a fuel station too (Jan)
+  if info and info.full and info.full.away then return garageSay(false, info.full.away) end
+  -- flagged problems (a crash puncture) cost their own price even beside a small dent (Codex)
+  local bill = g.repair
+  if full > 0 and info and info.full and info.full.raw > full then g.repair, full = info.full.raw, info.full.raw end
+  if full <= 0 and info and info.full and info.full.cost > 0 then
+    -- charged on the car's report: not again before the last repair has been read back (Codex)
+    if M.mending() then return garageSay(false, 'Repair in progress.') end
+    local undo = M.chargeUndo(g, S.career)
+    local ok, why, own = garage.chargeRepair(g, S.career, info.full.cost, 0, false, S.career.activeSeconds or 0, 'Repair')
+    if not ok then return garageSay(false, why) end
+    if not M.mendInPlace(nil, 0) then
+      undo()
+      return garageSay(false, 'Repair failed.')
+    end
+    M.passTime(info.full.min, 'Repairing')
+    return garageSay(true, string.format('Repaired (-%d CZK)', own))
+  end
   local ok, msg, cost, payout = garage.repairCar(M.G, g, S.career, factor, insure ~= false, S.career.activeSeconds or 0)
+  if not ok then g.repair = bill end
+  if ok and info and info.full then M.passTime(info.full.min, 'Repairing') M.mendDone(g.car) end
   if ok and factor < 1 then
     msg = string.format('Repaired in your workshop (-%d CZK, %d CZK saved%s)', cost, full - cost,
       (payout or 0) > 0 and string.format(', insurance paid %d CZK', payout) or '')
@@ -5171,26 +5241,498 @@ function M.onCargoEarthTyresFlat(id, flat)
   else g.fixUntil = nil end
 end
 
--- Roadside help after a breakdown: the failed item is serviced, the engine can be started again.
+------------------------------------------------------------------------------------------ repairs (cargoEarth/repairs)
+-- Issue #241 (Jan, 2026-12-01): one list of what is wrong (wear and crashes), fixes on the road (a spare tyre, an oil
+-- top-up after a crash, roadside help), the crash bill split into "Make it drivable" and "Full repair", and every fix
+-- takes play time.
+
+-- The car side's report (vehicleState.report) is asked for after a hit, after a fix and while the Garage is open.
+function M.carCheckWanted(delay)
+  local at = S.clock + (delay or 0)
+  if not S.checkAt or at < S.checkAt then S.checkAt = at end
+end
+function M.carCheckTick()
+  if S.mendBusy then M.mending() end
+  if S.checkAt and S.clock >= S.checkAt then
+    S.checkAt = nil
+    if M.G.carCheck then pcall(M.G.carCheck) end
+  end
+end
+function M.onCargoEarthCarCheck(id, json)
+  local own = M.G.ownedVehicle and M.G.ownedVehicle()
+  if not own or own.id ~= id or type(json) ~= 'string' then return end
+  local ok, data = pcall(jsonDecode, json)
+  if ok and type(data) == 'table' then S.carCheck = { car = S.career.garage.car, data = data, at = S.clock } end
+end
+-- The report for the car you drive (nil while it is not read yet); a stale one is asked for again.
+function M.carReport()
+  local g = S.career.garage
+  local chk = S.carCheck
+  if not chk or chk.car ~= g.car then chk = nil end
+  if not chk or S.clock - (chk.at or -math.huge) > 4 then M.carCheckWanted(0) end
+  return chk and chk.data or nil
+end
+-- The parts shop's names and prices of the damaged parts (weights of the crash bill split).
+function M.partValues(rep)
+  S.partInfo = S.partInfo or {}
+  local v = M.G.vehicle and M.G.vehicle()
+  local out = {}
+  for _, name in ipairs(type(rep) == 'table' and rep.replace or {}) do
+    if S.partInfo[name] == nil and v and v.ioCtx and M.G.part then
+      local ok, p = pcall(M.G.part, v.ioCtx, name)
+      local i = ok and type(p) == 'table' and type(p.information) == 'table' and p.information or {}
+      S.partInfo[name] = { name = type(i.name) == 'string' and i.name or name, value = tonumber(i.value) }
+    end
+    out[name] = S.partInfo[name]
+  end
+  return out
+end
+
+-- Play time passes (a fix, a repair, waiting for help): order timers run on, the screen fades with what happens.
+function M.passTime(minutes, what)
+  local repairs = require('cargoEarth/repairs')
+  local c = S.career
+  local t = repairs.timeText(what, minutes)
+  c.activeSeconds = (c.activeSeconds or 0) + t.minutes * 60
+  if M.G.fade then pcall(M.G.fade, t.title, t.text, 1.6) end
+  S.phone.timeSkip = { title = t.title, text = t.text, untilT = S.clock + 3 }
+  S.dirtyAt = S.dirtyAt or (S.clock + 5)
+  return t
+end
+
+-- Mends the car in place, but for the saved damage of every part not in `skip`: the car's damage is saved first, the
+-- car repaired, and the damage put back on the rest (as on loading a save). left: the bill still owed after.
+-- A repair under way: from the click until the car is mended, its damage put back and read again. Another fix in
+-- that time would be paid twice on the old report (Codex).
+function M.mending()
+  local b, g = S.mendBusy, S.career.garage
+  if not b then return false end
+  if b.car ~= g.car or S.clock - b.at > 60 then S.mendBusy = nil return false end
+  if not b.done or b.car.restorePending or g.restoringDamage then b.clear = nil return true end
+  if not b.clear then b.clear = S.clock M.carCheckWanted(1) end
+  local chk = S.carCheck
+  if chk and chk.car == b.car and chk.at >= b.clear then S.mendBusy = nil return false end
+  return true
+end
+function M.mendDone(car)
+  S.mendBusy = { car = car, at = S.clock, done = true }
+  S.carCheck = nil
+end
+-- A fix that mends only some parts (skip) needs the car's damage as it is now. run() (the whole fix: checks, payment,
+-- time, mendInPlace) waits for that snapshot, so a failed snapshot costs nothing and changes nothing (Codex).
+-- Returns run()'s answer, or true and 'Working…' while the snapshot is taken (run's answer is then shown as a notice).
+function M.afterCapture(run)
+  local g = S.career.garage
+  local car = g.car
+  -- always a fresh snapshot: a crash puncture or engine flag can come with no damage bill at all (Codex)
+  if S.freshCar == car or not car then return run() end
+  if M.mending() then return false, 'Repair in progress.' end
+  local token = {}
+  S.mendBusy = { car = car, at = S.clock, token = token }
+  if not require('cargoEarth/damage').captureFresh(M.G, g, function(ok)
+    if S.mendBusy and S.mendBusy.token == token then S.mendBusy = nil end
+    if g.car ~= car or S.career.garage ~= g then return end
+    if not ok then say('Repair failed.', 5) return end
+    S.freshCar = car
+    local fine, done, msg = pcall(run)
+    S.freshCar = nil
+    if fine and msg then say(msg, 5) elseif not fine then say('Repair failed.', 5) end
+    if fine and done then saveCareer() end
+  end) then
+    S.mendBusy = nil
+    return false, 'Repair failed.'
+  end
+  return true, 'Working…'
+end
+-- freshLua: the car's lua state (engine, drivetrain) is not put back either, so a mended engine stays mended (Codex)
+function M.mendInPlace(skip, left, freshLua)
+  local g = S.career.garage
+  if not M.G.repair or not g.car or not garage.inOwnCar(M.G, g) then return false end
+  local car = g.car
+  garage.expectFix(g)
+  if not pcall(M.G.repair) then g.fixUntil = nil S.mendBusy = nil return false end
+  g.damageBaseline, g.restoringDamage = nil, nil
+  S.insTow = nil   -- a paid fix ends the tow's bill guard, as a full repair does (Codex)
+  M.mendDone(car)
+  g.repair = math.max(0, math.floor((tonumber(left) or 0) / 5 + 0.5) * 5)
+  g.carriedRepair, g.lastDamage = g.repair, 0
+  car.restoreSkip = car.physicalDamage and type(skip) == 'table' and next(skip) and skip or nil
+  car.restoreFreshLua = car.restoreSkip and freshLua and true or nil
+  car.restorePending = car.restoreSkip and true or nil   -- until the saved damage is back on (blocks other fixes)
+  if g.repair <= 0 and not car.restoreSkip then require('cargoEarth/damage').clear(car) end
+  conditionAt = S.clock + 1
+  M.carCheckWanted(3)
+  return true
+end
+
+function M.stopped()
+  local p = earth.pose()
+  return not p or p.camera or (p.speed or 0) <= M.STOP_SPEED
+end
+
+-- What the phone shows: the list, the fixes and their prices and minutes. nil when you are not in your own car.
+function M.repairInfo()
+  local repairs = require('cargoEarth/repairs')
+  local insurance = require('cargoEarth/insurance')
+  local g, c = S.career.garage, S.career
+  local car = g.car
+  if not g.started or not car or car.loaner or not garage.inOwnCar(M.G, g) then return nil end
+  local rep = M.carReport()
+  local r = repairs.problems(car, rep, g.repair or 0, M.partValues(rep), upkeep.cost(car, 'tyres'))
+  local factor = M.repairFactor(earth.pose())
+  local now = c.activeSeconds or 0
+  local insured = insurance.insured(car)
+  local out = { rows = r.rows, read = rep ~= nil, spare = r.spare ~= nil, spareUsed = r.spareUsed, canSpare = r.canSpare,
+    spareMin = repairs.SPARE_MIN, spareCost = r.spareCost, canTopUp = r.canTopUp, topUpCost = repairs.TOPUP_COST,
+    topUpMin = repairs.TOPUP_MIN, roadsideMin = repairs.ROADSIDE_MIN, bodyParts = r.bodyParts,
+    -- body work left: the bill but for its drivable share (with no damaged parts read, all of it)
+    bodyBill = math.floor((g.repair or 0) * (1 - (r.share or 0)) / 5 + 0.5) * 5 }
+  if r.driveRows > 0 and r.drivable > 0 then
+    local cost = math.floor(r.drivable * factor / 5 + 0.5) * 5
+    -- the body's share of the bill stays owed
+    local left = math.floor((g.repair or 0) * (1 - r.share) / 5 + 0.5) * 5
+    out.drivable = { cost = cost, min = r.drivableMin, left = left,
+      insured = insurance.quote(car, g.repair or 0, math.min(cost, math.max(0, (g.repair or 0) - left))) }
+  end
+  if r.full > 0 then
+    local cost = math.floor(r.full * factor / 5 + 0.5) * 5
+    out.full = { cost = cost, raw = r.full, min = r.fullMin, insured = insurance.quote(car, g.repair or 0, math.min(cost, g.repair or 0)) }
+  end
+  -- roadside help: a wear breakdown, or a crash flat tyre with no spare to fit
+  local free = repairs.freeRoadside(car, insured, now)
+  local crashFlats = 0
+  for _, row in ipairs(r.rows) do if row.id:find('^flat:') then crashFlats = crashFlats + 1 end end
+  if type(car.breakdown) == 'table' then
+    out.roadside = { kind = 'breakdown', cost = free and 0 or (tonumber(car.breakdown.cost) or 0) }
+  elseif crashFlats > 0 and not r.canSpare then
+    out.roadside = { kind = 'tyre', cost = free and 0 or M.roadsideTyreCost(car, crashFlats) }
+  end
+  if out.roadside then
+    out.roadside.free = free or nil
+    out.roadside.freeIn = insured and not free and repairs.freeRoadsideIn(car, insured, now) or nil
+  end
+  -- a used spare is replaced at a fuel station, your home workshop or the headquarters
+  if r.spare and r.spareUsed then out.spareWhere = M.serviceSpot() end
+  -- where the repairs can be done (part B): nil when here, else where to go
+  out.need = r.driveRows > 0 and r.drivableNeed or r.fullNeed
+  out.place = M.repairPlace()
+  if out.drivable then out.drivable.need, out.drivable.away = r.drivableNeed, M.repairHere(r.drivableNeed) end
+  if out.full then out.full.need, out.full.away = r.fullNeed, M.repairHere(r.fullNeed) end
+  return out
+end
+-- Where the car stands for a repair (part B): 'hq', 'home', 'shop' (a repair shop from the helper's places), 'station'
+-- (a fuel station), or nil. Also the place's name.
+function M.repairPlace()
+  local repairs = require('cargoEarth/repairs')
+  local c = S.career
+  local p = earth.status() == 'ok' and earth.pose() or nil
+  if not p or p.camera then return nil end
+  if firm.atHq(c, p) then return 'hq', c.firm.hq.n or 'HQ' end
+  if home.near(c, p) then return 'home', 'Home' end
+  local shop = S.autoIdx and fuel.nearest(S.autoIdx, p.lat, p.lon, 'garage', repairs.SHOP_RADIUS_KM)
+  if shop then return 'shop', shop.n end
+  for _, kind in ipairs({ fuel.stationKind('gasoline'), fuel.stationKind('electric') }) do
+    local station, km = fuel.nearest(S.fuelIdx, p.lat, p.lon, kind, 1)
+    if station and km * 1000 <= fuel.STATION_RADIUS then return 'station', station.n end
+  end
+  return nil
+end
+-- nil when this repair ('small' | 'big') can be done here, else why not.
+function M.repairHere(need)
+  local repairs = require('cargoEarth/repairs')
+  if repairs.canHere(need, M.repairPlace()) then return nil end
+  return repairs.whereText(need)
+end
+
+-- The town, or the part of a big city (Chodov, Karlín), at a point: the nearest customer address's place within
+-- 1.5 km (food data, bundled or streamed), else the place's own town.
+function M.townNear(lat, lon, fallback)
+  local best, bestKm
+  for _, a in ipairs(S.fidx and food.addressesNear(S.fidx, lat, lon, 1.5) or {}) do
+    if type(a[6]) == 'string' and a[6] ~= '' then
+      local d = jobs.km(lat, lon, a[1], a[2])
+      if d <= 1.5 and (not bestKm or d < bestKm) then best, bestKm = a[6], d end
+    end
+  end
+  return best or (type(fallback) == 'string' and fallback ~= '' and fallback) or nil
+end
+
+-- The places a tow can take the car: the nearest that can do the repair it needs, then home and the headquarters
+-- (always listed, Jan). Cached for a few seconds (the Garage asks often).
+function M.towOptions()
+  local repairs = require('cargoEarth/repairs')
+  local insurance = require('cargoEarth/insurance')
+  local c, g = S.career, S.career.garage
+  local car = g.car
+  local p = earth.status() == 'ok' and earth.pose() or nil
+  if not car or not p or p.camera then return nil end
+  local info = M.repairInfo()
+  local need = info and info.need or 'big'
+  local key = string.format('%s|%.3f|%.3f|%s', need, p.lat, p.lon, tostring(car.freeRoadsideAt))
+  local cache = S.towCache
+  if cache and cache.key == key and cache.car == car and S.clock - cache.at < 5 then return cache.list end
+  local free = repairs.freeRoadside(car, insurance.insured(car), c.activeSeconds or 0)
+  local list, here = {}, M.repairPlace()
+  local function add(id, kind, name, lat, lon, town)
+    local straight = jobs.km(p.lat, p.lon, lat, lon)
+    if straight < 0.2 then return end
+    local t = repairs.tow(straight, free)
+    t.id, t.kind, t.name, t.g = id, kind, name, { lat, lon }
+    t.town = M.townNear(lat, lon, town)
+    if t.town == name then t.town = nil end
+    list[#list + 1] = t
+  end
+  local near = {}
+  local kinds = need == 'small' and { 'garage', fuel.stationKind('gasoline') } or { 'garage' }
+  for _, kind in ipairs(kinds) do
+    local idx = kind == 'garage' and S.autoIdx or S.fuelIdx
+    for _, row in ipairs(idx and fuel.within(idx, p.lat, p.lon, kind, 0.2, repairs.TOW_MAX_KM) or {}) do
+      near[#near + 1] = { s = row.station, km = row.km, kind = kind == 'garage' and 'shop' or 'station' }
+    end
+  end
+  table.sort(near, function(a, b) return a.km < b.km or (a.km == b.km and a.s.id < b.s.id) end)
+  for i = 1, math.min(repairs.TOW_PICKS, #near) do
+    local n = near[i]
+    add(n.s.id, n.kind, n.s.n, n.s.g[1], n.s.g[2], n.s.town)
+  end
+  if c.home and type(c.home.g) == 'table' then add('home', 'home', 'Home', c.home.g[1], c.home.g[2], c.home.town) end
+  local hq = c.firm and c.firm.hq
+  if hq and type(hq.g) == 'table' then add('hq', 'hq', hq.n or 'HQ', hq.g[1], hq.g[2], hq.town) end
+  local out = { need = need, here = here and repairs.canHere(need, here) or nil, free = free or nil, list = list }
+  S.towCache = { key = key, car = car, at = S.clock, list = out }
+  return out
+end
+
+-- Tow the car to one of towOptions' places: paid (fee + km), or the insured free call (TOW_FREE_KM free, the rest
+-- per km). Time passes while it is towed.
+function M.towTo(id)
+  local repairs = require('cargoEarth/repairs')
+  local c, g = S.career, S.career.garage
+  local car = g.car
+  if c.employment then return false, 'End the company work first.' end
+  if not car or not garage.inOwnCar(M.G, g) then return false, 'Get in your car.' end
+  if trailers.id() then return false, 'Unhitch the trailer first.' end
+  if not M.stopped() then return false, 'Stop the car.' end
+  if M.mending() then return false, 'Repair in progress.' end
+  S.towCache = nil
+  local opts = M.towOptions()
+  local pick
+  for _, o in ipairs(opts and opts.list or {}) do if o.id == id then pick = o end end
+  if not pick then return false, 'Pick a place.' end
+  local paid, owed = 0, 0
+  if pick.cost > 0 then
+    paid = math.max(0, math.min(pick.cost, math.floor(c.money or 0)))
+  end
+  -- the trip may reset the car in the game: the bill stays (M.insuranceTick)
+  S.insTow = { car = car, bill = g.repair or 0, cover = car.insCover or 0, untilT = S.clock + 30 }
+  g.fixUntil = garage.clock() + 30
+  local ok, why = earth.teleport(pick.g[1], pick.g[2], pick.name)
+  if not ok then
+    S.insTow, g.fixUntil = nil, nil
+    return false, 'Tow failed: ' .. tostring(why)
+  end
+  if pick.free then car.freeRoadsideAt = c.activeSeconds or 0 end
+  local label = 'Tow to ' .. tostring(pick.name)
+  if paid > 0 then economy.post(c, -paid, 'upkeep', economy.nextId(c, 'upkeep'), label) end
+  if paid < pick.cost then owed = pick.cost - paid garage.addDebt(g, owed, 'roadside', label) end
+  car.insWreck, S.phone.wreck, S.towCache = nil, nil, nil
+  M.passTime(pick.min, 'Towing')
+  saveCareer()
+  return true, string.format('Towed to %s%s %s%s.', pick.name, pick.town and (', ' .. pick.town) or '', pick.cost > 0 and string.format('(-%d CZK)', pick.cost) or '(free)',
+    owed > 0 and string.format(' (%d CZK to debt)', owed) or '')
+end
+
+function M.roadsideTyreCost(car, n)
+  return math.floor((upkeep.cost(car, 'tyres') * 0.25 * upkeep.ROADSIDE * math.max(1, n or 1) + upkeep.ROADSIDE_FEE) / 5 + 0.5) * 5
+end
+
+-- Pays a roadside call: free for an insured car once an hour of play, else from the wallet (the rest is owed).
+function M.payRoadside(car, cost, label)
+  local repairs = require('cargoEarth/repairs')
+  local insurance = require('cargoEarth/insurance')
+  local c, g = S.career, S.career.garage
+  local now = c.activeSeconds or 0
+  if repairs.freeRoadside(car, insurance.insured(car), now) then
+    car.freeRoadsideAt = now
+    return 0, 0, true
+  end
+  local paid = math.max(0, math.min(cost, math.floor(c.money or 0)))
+  if paid > 0 then economy.post(c, -paid, 'upkeep', economy.nextId(c, 'upkeep'), label) end
+  if paid < cost then garage.addDebt(g, cost - paid, 'roadside', label) end
+  return paid, cost - paid, false
+end
+
+-- Roadside help after a breakdown: the failed item is serviced, the engine can be started again. With no breakdown,
+-- a crash flat tyre gets a new tyre (when no spare can be fitted).
 local function garageRoadside()
   local g = S.career.garage
   local failure = g.car and g.car.breakdown
   if type(failure) ~= 'table' or not upkeep.byId[failure.id] then
     if g.car then g.car.breakdown = nil end
-    return false, 'Your car is running.'
+    return M.roadsideTyre()
   end
+  if not M.stopped() then return false, 'Stop the car.' end
   failure.cost = tonumber(failure.cost) or 0
   upkeep.normalize(failure)
-  local paid, owed = upkeep.roadside(S.career, g, g.car, failure)
+  local label = 'Roadside help: ' .. upkeep.byId[failure.id].name:lower()
+  local _, owed, free = M.payRoadside(g.car, failure.cost, label)
+  upkeep.ensure(g.car)[failure.id] = 0
+  require('cargoEarth/faults').serviced(g.car, failure.id)
   g.car.breakdown = nil
+  M.passTime(require('cargoEarth/repairs').ROADSIDE_MIN, 'Roadside help')
   M.breakdownFixed(failure)
   saveCareer()
-  local what = failure.id == 'tyres' and 'fitted a new tyre' or failure.id == 'brakes' and 'fixed the brake'
-    or failure.seized and 'freed the engine and changed the oil' or 'changed the oil'
-  local msg = string.format('Roadside help %s for %d CZK%s.%s', what, failure.cost,
-    owed > 0 and string.format(' (%d CZK added to your debt)', owed) or '', failure.seized and ' Start the engine and drive on.' or '')
+  local what = failure.id == 'tyres' and 'New tyre' or failure.id == 'brakes' and 'Brake fixed'
+    or failure.seized and 'Engine freed, oil changed' or 'Oil changed'
+  local msg = string.format('%s %s%s.', what,
+    free and '(free)' or string.format('(-%d CZK)', failure.cost),
+    owed > 0 and string.format(' (%d CZK to debt)', owed) or '')
   say(msg)
   return true, msg
+end
+
+-- Roadside help for a crash flat tyre: new tyres on the spot.
+function M.roadsideTyre() return M.afterCapture(M.roadsideTyreNow) end
+function M.roadsideTyreNow()
+  local repairs = require('cargoEarth/repairs')
+  local g = S.career.garage
+  local info = M.repairInfo()
+  if not info or not info.roadside or info.roadside.kind ~= 'tyre' then return false, 'Nothing to fix.' end
+  if M.mending() then return false, 'Repair in progress.' end
+  if not M.stopped() then return false, 'Stop the car.' end
+  local rep = M.carReport()
+  local cost = info.roadside.cost
+  -- paid and timed only once the tyre is changed (Codex)
+  if not M.mendInPlace(repairs.tyreParts(rep and rep.parts), g.repair or 0) then
+    return false, 'Tyre change failed.'
+  end
+  local _, owed, free = M.payRoadside(g.car, cost, 'Roadside help: new tyre')
+  M.passTime(repairs.ROADSIDE_MIN, 'Roadside help')
+  saveCareer()
+  local msg = string.format('New tyre %s%s.', free and '(free)' or string.format('(-%d CZK)', cost),
+    owed > 0 and string.format(' (%d CZK to debt)', owed) or '')
+  say(msg)
+  return true, msg
+end
+
+-- The spare tyre goes on: one flat tyre, worn or crashed, on a car that carries a real spare. A worn tyre's breakdown
+-- ends (the other tyres are still due a service).
+function M.fitSpare() return M.afterCapture(M.fitSpareNow) end
+function M.fitSpareNow()
+  local repairs = require('cargoEarth/repairs')
+  local g = S.career.garage
+  local info = M.repairInfo()
+  if not info then return false, 'Get in your car.' end
+  if not info.spare then return false, 'No spare tyre.' end
+  if info.spareUsed then return false, 'Spare already used.' end
+  if not info.canSpare then return false, 'Spare fixes one flat only.' end
+  if M.mending() then return false, 'Repair in progress.' end
+  if not M.stopped() then return false, 'Stop the car.' end
+  local rep = M.carReport()
+  local car = g.car
+  local b = car.breakdown
+  if type(b) == 'table' and b.id == 'tyres' then car.breakdown, car.tyreFixDue = nil, nil end
+  car.spareUsed = true
+  if not M.mendInPlace(repairs.tyreParts(rep and rep.parts), g.repair or 0) then
+    car.spareUsed, car.breakdown = nil, b
+    return false, 'Could not fit the spare.'
+  end
+  M.passTime(repairs.SPARE_MIN, 'Fitting spare')
+  saveCareer()
+  return true, 'Spare fitted.'
+end
+
+-- A new spare, where a service is possible.
+function M.buySpare()
+  local g, c = S.career.garage, S.career
+  local info = M.repairInfo()
+  if not info or not info.spareUsed then return false, 'Spare not used.' end
+  if not info.spareWhere then return false, 'Buy it at a fuel station, home or HQ.' end
+  local cost = info.spareCost
+  if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK)', cost) end
+  economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), (g.car.name or 'Car') .. ': new spare tyre')
+  g.car.spareUsed = nil
+  saveCareer()
+  return true, string.format('New spare (-%d CZK).', cost)
+end
+
+-- An oil top-up for an engine losing oil through a crash. (Old oil needs an oil change, not more oil: Jan.)
+function M.topUpOil()
+  local repairs = require('cargoEarth/repairs')
+  local c = S.career
+  local info = M.repairInfo()
+  if not info or not info.canTopUp then return false, 'No oil leak.' end
+  if M.mending() then return false, 'Repair in progress.' end
+  -- one top-up at a time: the car answers each one, and a failed one is refunded (Codex)
+  if S.topUp and S.clock - (S.topUp.at or 0) < 10 then return false, 'Topping up…' end
+  if not M.stopped() then return false, 'Stop the car.' end
+  local cost = repairs.TOPUP_COST
+  if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK)', cost) end
+  if not (M.G.topUpOil and M.G.topUpOil()) then return false, 'Top-up failed.' end
+  economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), 'Oil top-up')
+  S.topUp = { cost = cost, car = S.career.garage.car, at = S.clock }
+  M.passTime(repairs.TOPUP_MIN, 'Topping up oil')
+  M.carCheckWanted(2)
+  return true, 'Oil topped up. Still leaking.'
+end
+function M.onCargoEarthOilTopUp(id, filled)
+  local t = S.topUp
+  S.topUp = nil
+  if not t or filled then return end
+  local own = M.G.ownedVehicle and M.G.ownedVehicle()
+  if own and own.id ~= id then return end
+  economy.post(S.career, t.cost, 'upkeep', economy.nextId(S.career, 'upkeep'), 'Oil top-up refunded')
+  say('Top-up failed. Refunded.', 6)
+end
+
+-- What a repair charge changes (wallet, spent, the insurance record, the car's cover), to put back if the repair
+-- then fails.
+function M.chargeUndo(g, c)
+  local function copy(t)
+    if type(t) ~= 'table' then return t end
+    local o = {}
+    for k, v in pairs(t) do o[k] = copy(v) end
+    return o
+  end
+  local car = g.car
+  local money, spent, ins, cover = c.money, g.spent, copy(g.insurance), car and car.insCover
+  return function()
+    c.money, g.spent, g.insurance = money, spent, ins
+    if car then car.insCover = cover end
+  end
+end
+
+-- "Make it drivable": the drivable share of the crash bill; the parts the car needs to drive are left as new, the
+-- body keeps its damage (and the rest of the bill).
+function M.repairDrivable()
+  -- checked before the snapshot too, so the answer comes at once
+  local info = M.repairInfo()
+  if info and info.drivable and info.drivable.away then return false, info.drivable.away end
+  return M.afterCapture(M.repairDrivableNow)
+end
+function M.repairDrivableNow()
+  local repairs = require('cargoEarth/repairs')
+  local g, c = S.career.garage, S.career
+  local info = M.repairInfo()
+  if not info or not info.drivable then return false, 'Nothing to fix.' end
+  if info.drivable.away then return false, info.drivable.away end
+  if M.mending() then return false, 'Repair in progress.' end
+  if not M.stopped() then return false, 'Stop the car.' end
+  local rep = M.carReport()
+  local cost, left = info.drivable.cost, info.drivable.left
+  local undo = M.chargeUndo(g, c)
+  local ok, why, own, payout = garage.chargeRepair(g, c, cost, left, true, c.activeSeconds or 0, 'Patch-up')
+  if not ok then return false, why end
+  if not M.mendInPlace(repairs.driveParts(rep and rep.parts), left, true) then
+    undo()   -- the money, the claim and the cover, as if nothing was bought (Codex)
+    return false, 'Repair failed.'
+  end
+  M.passTime(info.drivable.min, 'Patching up')
+  S.phone.wreck = nil
+  saveCareer()
+  return true, string.format('Patched up (-%d CZK%s).%s', own,
+    (payout or 0) > 0 and string.format(', insurance paid %d CZK', payout) or '',
+    left > 0 and string.format(' Body left: %d CZK.', left) or ''), own
 end
 -- Where a service is possible now: at the headquarters or home (the workshop's share off) or at a fuel station.
 local function serviceSpot()
@@ -5218,7 +5760,7 @@ local function garageService(id, item)
   else
     car = g.car
     if not car or car.loaner then return false, 'The loaner is serviced by its company.' end
-    if not garage.inOwnCar(M.G, g) then return false, 'Sit in your car first.' end
+    if not garage.inOwnCar(M.G, g) then return false, 'Get in your car.' end
     where, factor = serviceSpot()
     if not where then return false, 'Drive to a fuel station, your home workshop or your headquarters for a service.' end
   end
@@ -5236,7 +5778,7 @@ function M.garageFixFault(item)
   local g, c = S.career.garage, S.career
   local car = g.car
   if not car or car.loaner then return false, 'There is no car of yours to repair.' end
-  if not garage.inOwnCar(M.G, g) then return false, 'Sit in your car first.' end
+  if not garage.inOwnCar(M.G, g) then return false, 'Get in your car.' end
   local where, factor = serviceSpot()
   if not where then return false, 'Drive to a fuel station, your home workshop or your headquarters for the repair.' end
   local ok, msg = require('cargoEarth/faults').repair(c, car, item, factor, where)
@@ -5440,6 +5982,14 @@ function M.garageState()
   end
   local broken = g.car and g.car.breakdown
   if type(broken) == 'table' then out.breakdown = { text = broken.text, cost = broken.cost } end
+  -- what is wrong and how to fix it (cargoEarth/repairs)
+  local okR, rinfo = pcall(M.repairInfo)
+  out.fix = okR and rinfo or nil
+  if out.fix and (#out.fix.rows > 0 or (g.repair or 0) > 0) then
+    local okT, tow = pcall(M.towOptions)
+    out.fix.tow = okT and tow or nil
+  end
+  if out.breakdown and out.fix and out.fix.roadside then out.breakdown.cost, out.breakdown.free = out.fix.roadside.cost, out.fix.roadside.free end
   out.capacity = firm.capacity(S.career)
   out.car = g.car and g.car.name or nil
   out.loaner = g.car and g.car.loaner or nil
@@ -5454,9 +6004,13 @@ function M.garageState()
   local cap = garage.repairCap(g)
   out.repairCapped = cap ~= nil and out.repair > 0 and out.repair >= cap or nil
   if out.repair > 0 then
-    -- what the repair costs here (workshop discount) and the part the insurance would pay
-    local pays, cost = garage.repairInsured(g, M.repairFactor(earth.pose()))
-    out.repairCost, out.repairInsured = cost, pays > 0 and pays or nil
+    -- what the repair costs here (workshop discount) and the part the insurance would pay; a flagged problem (a
+    -- crash puncture) beside a small dent costs at least its own price, as garageRepair charges it (Codex)
+    local bill = g.repair
+    if out.fix and out.fix.full and out.fix.full.raw > bill then g.repair = out.fix.full.raw end
+    local ok, pays, cost = pcall(garage.repairInsured, g, M.repairFactor(earth.pose()))
+    out.repair, g.repair = g.repair, bill
+    if ok then out.repairCost, out.repairInsured = cost, pays > 0 and pays or nil end
   end
   if not S.career.employment then out.insurance = M.insuranceState() end
   if g.preview then
@@ -5587,10 +6141,12 @@ function M.garageDo(name, a, b)
     repairOwn = function() return M.garageRepair(false) end,
     insure = function(id) return garageSay(M.insuranceDo('insure', id)) end,
     uninsure = function(id) return garageSay(M.insuranceDo('uninsure', id)) end,
-    tow = function(where) return garageSay(M.insuranceDo('tow', nil, where)) end, paydebt = M.garagePayDebt, sellCar = M.garageSellCar,
+    tow = function(where) return garageSay(M.insuranceDo('tow', nil, where)) end,
+    towTo = function(id) return garageSay(M.towTo(id)) end, paydebt = M.garagePayDebt, sellCar = M.garageSellCar,
     buyListing = M.garageBuyListing, preview = M.garagePreview, back = M.garagePreviewEnd, bring = M.garageBringCar,
     switchCar = garageSwitchCar, hireDriver = garageHireDriver, releaseDriver = garageReleaseDriver,
-    roadside = garageRoadside, service = garageService, fixFault = M.garageFixFault, repairParked = garageRepairParked,
+    roadside = garageRoadside, drivable = M.repairDrivable, spare = M.fitSpare, buySpare = M.buySpare,
+    topUp = M.topUpOil, service = garageService, fixFault = M.garageFixFault, repairParked = garageRepairParked,
     refuel = garageRefuel, refuelTo = function(pct) return garageRefuel(nil, pct) end,
     fuelDelivery = garageFuelDelivery, fuelGps = garageFuelGps,
     sell = M.garageSell, openParts = openParts, buyParts = buyParts, cancelParts = cancelParts }

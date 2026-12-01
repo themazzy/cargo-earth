@@ -212,8 +212,26 @@ end
 -- every node and beam the new build still has from the same part. Swapped parts stay new. The powertrain and other
 -- lua state of the old build are not loaded (they belong to its parts), so only the body's damage carries over.
 -- lift: how far the saved shape was raised (M.liftOffGround); the new parts are raised with it, so nothing stretches.
-function M.partialLoad(state, lift)
-  local keys = { nodes = M.numbered(state.cargoEarthKeys.nodes), beams = M.numbered(state.cargoEarthKeys.beams) }
+-- The part a snapshot key comes from ('name|part', 'node1|node2|part', maybe numbered '#n').
+function M.keyPart(key)
+  return type(key) == 'string' and key:gsub('#%d+$', ''):match('|([^|]*)$') or nil
+end
+
+-- skip: { [part name] = true } parts that stay as new (a repair that makes the car drivable, a fitted spare tyre).
+function M.partialLoad(state, lift, skip)
+  local raw = state.cargoEarthKeys
+  if skip then
+    -- the skipped parts' nodes and beams are left out of the saved shape: they stay as the repair left them
+    local nodes, beams = {}, {}
+    for i, node in pairs(state.nodes) do
+      if not skip[M.keyPart(raw.nodes[tonumber(i)]) or false] then nodes[i] = node end
+    end
+    for i, beam in pairs(state.beams) do
+      if not skip[M.keyPart(raw.beams[tonumber(i)]) or false] then beams[i] = beam end
+    end
+    state.nodes, state.beams = nodes, beams
+  end
+  local keys = { nodes = M.numbered(raw.nodes), beams = M.numbered(raw.beams) }
   local nodeCid, beamCid = {}, {}
   for i, k in pairs(M.numbered(nodeKeys())) do nodeCid[k] = i - 1 end
   for i, k in pairs(M.numbered(beamKeys())) do beamCid[k] = i - 1 end
@@ -284,6 +302,98 @@ function M.liftOffGround(state, cidOf)
   return lift
 end
 
+-- What is wrong with the car, as the game sees it (cargoEarth/repairs reads it): the engine's damage flags, each
+-- wheel (flat tyre, broken wheel or brake), broken powertrain devices, parts that need replacing after a crash, every
+-- fitted part's name and whether a spare tyre is carried. Sent to the game engine's onCargoEarthCarCheck hook.
+M.ENGINE_FLAGS = { 'radiatorLeak', 'oilpanLeak', 'oilRadiatorLeak', 'headGasketDamaged', 'pistonRingsDamaged',
+  'rodBearingsDamaged', 'engineLockedUp', 'engineDisabled', 'blockMelted', 'cylinderWallsMelted', 'exhaustBroken',
+  'starvedOfOil', 'oilLevelCritical', 'coolantOverheating', 'engineHydrolocked', 'catastrophicOverrevDamage',
+  'catastrophicOverTorqueDamage', 'engineReducedTorque' }
+local function flag(group, name)
+  local ok, d = pcall(function() return damageTracker and damageTracker.getDamage(group, name) end)
+  return ok and d ~= nil and d ~= false and d ~= 0 or false
+end
+function M.report()
+  local out = { engine = {}, wheels = {}, devices = {}, replace = {}, parts = {} }
+  for _, name in ipairs(M.ENGINE_FLAGS) do
+    if flag('engine', name) then out.engine[#out.engine + 1] = name end
+  end
+  local keys = {}
+  for k in pairs(type(wheels) == 'table' and type(wheels.wheels) == 'table' and wheels.wheels or {}) do keys[#keys + 1] = k end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)   -- the order cargoEarth breakdowns count in
+  for i, k in ipairs(keys) do
+    local wd = wheels.wheels[k]
+    local name = tostring(wd.name or k)
+    out.wheels[i] = { name = name, flat = wd.isTireDeflated == true or nil, broken = wd.isBroken == true or nil,
+      brake = flag('wheels', 'brake' .. name) or nil }
+  end
+  local ok, devices = pcall(function() return powertrain and powertrain.getDevices and powertrain.getDevices() end)
+  for name in pairs(ok and type(devices) == 'table' and devices or {}) do
+    if flag('powertrain', name) then out.devices[#out.devices + 1] = tostring(name) end
+  end
+  local active = v and v.data and v.data.activeParts or {}
+  local seen = {}
+  for _, partName in pairs(active) do
+    if type(partName) == 'string' and partName ~= '' and not seen[partName] then
+      seen[partName] = true
+      out.parts[#out.parts + 1] = partName
+    end
+  end
+  table.sort(out.parts)
+  local okC, conds = pcall(function() return partCondition and partCondition.getConditions and partCondition.getConditions() end)
+  for partId, c in pairs(okC and type(conds) == 'table' and conds or {}) do
+    local vis = type(c) == 'table' and type(c.visualState) == 'table' and c.visualState.jbeam
+    if type(vis) == 'table' and vis.needsReplacement and active[partId] then out.replace[#out.replace + 1] = active[partId] end
+  end
+  table.sort(out.replace)
+  return out
+end
+function M.check()
+  local ok, data = pcall(M.report)
+  local json = ok and jsonEncode and jsonEncode(data) or 'null'
+  obj:queueGameEngineLua(string.format('extensions.hook("onCargoEarthCarCheck", %d, %q)', obj:getID(), json))
+end
+
+-- A top-up for an engine losing oil through a crash (a cracked oil pan): the sump is filled again. The leak goes on,
+-- so it only buys the kilometres to a workshop. The game keeps the oil level inside its engine thermals module, with
+-- no function to set it, so the level is found among that module's own upvalues. Returns whether it was filled.
+function M.findUpvalue(fn, name)
+  if type(fn) ~= 'function' or not debug or not debug.getupvalue then return nil end
+  for i = 1, 200 do
+    local n, value = debug.getupvalue(fn, i)
+    if n == nil then return nil end
+    if n == name then return value end
+  end
+end
+function M.topUpOil()
+  local filled = false
+  local ok, list = pcall(function() return powertrain.getDevicesByType('combustionEngine') end)
+  for _, eng in pairs(ok and type(list) == 'table' and list or {}) do
+    local th = type(eng) == 'table' and eng.thermals
+    local reservoirs = type(th) == 'table' and (M.findUpvalue(th.setPartConditionRadiator, 'fluidReservoirs')
+      or M.findUpvalue(th.updateGFX, 'fluidReservoirs'))
+    local oil = type(reservoirs) == 'table' and reservoirs.oil
+    if type(oil) == 'table' and type(oil.initialMass) == 'number' then
+      oil.currentMass = oil.initialMass
+      filled = true
+    end
+  end
+  obj:queueGameEngineLua(string.format('extensions.hook("onCargoEarthOilTopUp", %d, %s)', obj:getID(), tostring(filled)))
+  return filled
+end
+
+-- The saved lua state and hydros of an unchanged build, as beamstate.load puts them back.
+function M.importLua(state)
+  if type(state.luaState) == 'string' and type(importPersistentData) == 'function' then
+    pcall(importPersistentData, state.luaState)
+  end
+  if type(state.hydros) == 'table' and type(hydros) == 'table' and type(hydros.hydros) == 'table' then
+    for k, h in pairs(state.hydros) do
+      if hydros.hydros[k] then hydros.hydros[k].state = h end
+    end
+  end
+end
+
 function M.run(action, path, token)
   local ok = pcall(function()
     if action == 'capture' then
@@ -302,6 +412,13 @@ function M.run(action, path, token)
       local same = state.nodeCount == tableSizeC(v.data.nodes) and state.beamCount == tableSizeC(v.data.beams)
         and (not keys or (sameKeys(keys.nodes, nodeKeys()) and sameKeys(keys.beams, beamKeys())))
       assert(same or (keys and type(keys.nodes) == 'table' and type(keys.beams) == 'table'), 'Vehicle parts changed')
+      -- parts left as new (cargoEarth/repairs): only the rest of the saved shape goes back on
+      local skip = type(state.cargoEarthSkip) == 'table' and next(state.cargoEarthSkip) and keys
+        and type(keys.nodes) == 'table' and type(keys.beams) == 'table' and state.cargoEarthSkip or nil
+      -- same build: the rest of the car's own lua state (as beamstate.load restores it) still comes back (Codex),
+      -- except after a drivable repair: that state holds the engine and drivetrain damage just mended
+      local keepLua = skip and same and not state.cargoEarthFreshLua
+      if skip then same = false end
       local rotation = quatFromDir(obj:getDirectionVector(), obj:getDirectionVectorUp())
       for _, node in pairs(state.nodes) do node[1] = (rotation * vec3(node[1])):toTable() end
       local cidOf
@@ -325,7 +442,8 @@ function M.run(action, path, token)
         if was and CLOSED[was] then shut[name] = true end
         keep[name] = was == 'broken' or s == 'broken'
       end
-      if same then beamstate.load(path) else M.partialLoad(state, lift) end
+      if keepLua then M.importLua(state) end
+      if same then beamstate.load(path) else M.partialLoad(state, lift, skip) end
       relatch = { left = M.RELATCH_S, since = 0, shut = shut, tries = {}, reset = {} }
       for _, c in ipairs(latches()) do
         if not keep[c.name] and c.reset and release(c) then relatch.reset[c.name] = true relatch.releasing = M.RELEASE_S end
