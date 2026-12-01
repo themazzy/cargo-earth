@@ -225,6 +225,11 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
   assert.equal(scope.mapArriveText(31 * 60 + 20, new Date(2026, 10, 25, 22, 0).getTime()), '22:31')
   assert.equal(scope.mapArriveText(3 * 3600, new Date(2026, 10, 25, 22, 5).getTime()), '01:05')
   assert.equal(scope.mapArriveText(0), '')
+  // Settings › Clock on 12-hour: arrival times follow it
+  scope.ease = {bright: 100, dashBright: 100, still: false, clock12: true}
+  assert.equal(scope.mapArriveText(31 * 60 + 20, new Date(2026, 10, 25, 22, 0).getTime()), '10:31 PM')
+  assert.equal(scope.mapArriveText(3 * 3600, new Date(2026, 10, 25, 22, 5).getTime()), '1:05 AM')
+  scope.ease = {bright: 100, dashBright: 100, still: false, clock12: false}
   // one-tap routes: offered while no job steers the GPS; Home greyed out without a home
   assert.equal(scope.lm.go, null, 'no routes of its own while a job has the GPS')
   answer = {...answer, go: {hq: true}}
@@ -683,7 +688,25 @@ console.log('Phone: navigation, active-work shortcuts, template, Unicode, folded
   assert(directive.template.includes('ng-if="ready && !min && !menuOnly"'), 'the open phone waits until the look is known')
   pending.length = 0
   hold = false
-  console.log('Phone: fold kept across rebuilds, dark mode, first frame as it looked')
+  // brightness and moving effects: from the game, kept for the first frame; the dash phone has its own brightness
+  assert(directive.template.includes('<div class="cep-dim" ng-if="brightNow() < 100"'), 'a dim layer over the phone screen')
+  assert(directive.template.includes('<div class="cem-dim" ng-if="brightNow() < 100"'), 'a dim layer over the Menu')
+  assert(directive.template.includes('still: ease.still'), 'moving effects can be stopped')
+  assert(/\.cep-dim,\.cem-dim\{[^}]*pointer-events:none/.test(fs.readFileSync('mod/cargo_earth/ui/modules/apps/CargoEarthPhone/app.js', 'utf8')), 'taps go through the dim layer')
+  answer = {screen: 'waiting', look: {bright: 60, dashBright: 40, still: true, clock12: true}}
+  const lit = {$evalAsync: fn => fn(), $watch: () => {}, $on: () => {}}
+  directive.link(lit)
+  for (const t of timers.slice(-4)) t.fn()
+  assert.equal(lit.brightNow(), 60, 'the floating phone uses its brightness')
+  assert.equal(lit.ease.still, true)
+  assert.deepEqual(JSON.parse(localStorage.data['cargoEarth.look']).ease, {bright: 60, dashBright: 40, still: true, clock12: true}, 'kept for the first frame')
+  const first = {$evalAsync: fn => fn(), $watch: () => {}, $on: () => {}}
+  hold = true
+  directive.link(first)
+  assert.equal(first.brightNow(), 60, 'a rebuilt phone is dim from its first frame')
+  pending.length = 0
+  hold = false
+  console.log('Phone: fold kept across rebuilds, dark mode, brightness, first frame as it looked')
 }
 // The holder page's own styles must not reuse a class of the phone app's (a fixed .cep-dot squeezed the stop names)
 {
