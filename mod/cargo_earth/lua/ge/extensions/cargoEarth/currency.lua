@@ -73,10 +73,10 @@ end
 function M.welcome(change, money)
   local name = M.name(change.country)
   if not change.from then
-    return string.format('Money is shown in %s here (%s).', change.to, name)
+    return string.format('Money in %s (%s).', change.to, name)
   end
   if change.from == change.to then return 'Welcome to ' .. name .. '.' end
-  return string.format('Welcome to %s. Your money was exchanged for free: %s is now %s.', name,
+  return string.format('Welcome to %s. %s → %s.', name,
     M.format(money, change.from), M.format(money, change.to))
 end
 

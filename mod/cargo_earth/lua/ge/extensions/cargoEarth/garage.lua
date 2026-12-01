@@ -285,7 +285,7 @@ local function rawPrice(value) return (tonumber(value) or 0) * M.PRICE_PER_VALUE
 
 function M.partsQuote(G, inventory, before, vehicle, salvage, paid, onSalvage, ownShare)
   if type(before) ~= 'table' or not vehicle or type(vehicle.slotPartMap) ~= 'table' then
-    return nil, 'Waiting for the vehicle parts to load.'
+    return nil, 'Loading parts…'
   end
   local delta, spares, items, total, invest = {}, {}, {}, 0, 0
   for part, count in pairs(inventory or {}) do spares[part] = count end
@@ -298,12 +298,12 @@ function M.partsQuote(G, inventory, before, vehicle, salvage, paid, onSalvage, o
   for _, part in pairs(before) do
     if part == M.FREE_PART then -- the dash phone comes and goes with Settings: never bought
     elseif type(part) == 'string' and part ~= '' then delta[part] = (delta[part] or 0) - 1
-    elseif part ~= '' and part ~= false then return nil, 'The saved parts list is unavailable. Discard the preview and try again.' end
+    elseif part ~= '' and part ~= false then return nil, 'Parts list missing. Discard and retry.' end
   end
   for _, part in pairs(vehicle.slotPartMap) do
     if part == M.FREE_PART then
     elseif type(part) == 'string' and part ~= '' then delta[part] = (delta[part] or 0) + 1
-    elseif part ~= '' and part ~= false then return nil, 'Waiting for BeamNG to resolve the selected parts.' end
+    elseif part ~= '' and part ~= false then return nil, 'Loading parts…' end
   end
   for part, count in pairs(delta) do
     if count ~= 0 then
@@ -427,7 +427,7 @@ function M.trackDamage(g, damage)
       insurance.claim(g, g.car, freed / before, paid, nil, 'Car fixed in the game menu')
       if g.car and (g.repair or 0) <= 0 then g.car.insWreck = nil end   -- fully fixed: no longer a write-off
       if freed - paid > 0 then
-        M.addDebt(g, freed - paid, 'repair', 'Car fixed without paying (game menu repair, reset or respawn)'
+        M.addDebt(g, freed - paid, 'repair', 'Unpaid repair (reset or respawn)'
           .. (paid > 0 and string.format(', insurance paid %d', paid) or ''))
       end
       return 'debt', freed - paid, paid
@@ -548,7 +548,7 @@ function M.debtSync(g)
     end
   end
   if sum < d then
-    table.insert(kept, 1, { kind = 'earlier', what = 'Debt from before charges were listed', left = d - sum })
+    table.insert(kept, 1, { kind = 'earlier', what = 'Older debt', left = d - sum })
   else
     local over = sum - d
     while over > 0 and #kept > 0 do
@@ -711,12 +711,12 @@ end
 -- A new vehicle bought for the firm: straight into a bay at the headquarters (nothing is spawned).
 function M.buyForFirm(g, career, offer, limit)
   if (g.debt or 0) > 0 then return false, 'Pay your debt first.' end
-  if M.ownedCount(g) >= limit then return false, 'Every bay is taken. Build more bays or sell a vehicle.' end
+  if M.ownedCount(g) >= limit then return false, 'All bays taken.' end
   if (career.money or 0) < offer.price then return false, string.format('Not enough money (%d CZK needed).', offer.price) end
   career.money = career.money - offer.price
   park(g, { model = offer.model, key = offer.key, name = offer.name, km = 0, condition = 1, firm = true,
     paid = offer.price })
-  return true, string.format('%s bought for %d CZK. It is parked at the headquarters.', offer.name, offer.price), offer.price
+  return true, string.format('%s bought (%d CZK). Parked at HQ.', offer.name, offer.price), offer.price
 end
 
 -- The game's price for a new config (its value), or nil.
@@ -743,7 +743,7 @@ end
 
 function M.repairParked(g, career, id, factor, now)
   local car = M.parkedCar(g, id)
-  if not car then return false, 'That vehicle is not parked here.' end
+  if not car then return false, 'Not parked here.' end
   local cost = round5(M.parkedRepairCost(car) * (factor or 1))
   if cost <= 0 then return false, car.name .. ' needs no repair.' end
   local payout = M.parkedInsured(car, factor)
@@ -797,15 +797,15 @@ function M.parkedCar(g, id)
 end
 
 function M.switchCar(G, g, id)
-  if g.preview then return false, 'Leave the dealer preview first.' end
-  if g.pendingUsed then return false, 'Wait for your car to finish loading its parts.' end
+  if g.preview then return false, 'Leave the preview first.' end
+  if g.pendingUsed then return false, 'Car still loading.' end
   local car, index = M.parkedCar(g, id)
-  if not car then return false, 'That car is no longer parked.' end
-  if car.driver then return false, 'Release the driver before using this car.' end
+  if not car then return false, 'Car not parked.' end
+  if car.driver then return false, 'Release the driver first.' end
   if G.modelExists and G.modelExists(car.model) == false then
-    return false, car.name .. ' is not installed. Put its vehicle mod back to drive it.'
+    return false, car.name .. ' not installed (missing mod).'
   end
-  if not captureCurrent(G, g) then return false, 'Could not save the current car configuration.' end
+  if not captureCurrent(G, g) then return false, 'Car config not saved.' end
   local ok, err = pcall(G.spawn, car.model, car.key, M.savedConfig(car))
   if not ok then return false, 'Car not spawned: ' .. tostring(err) end
   table.remove(g.parked, index)
@@ -854,10 +854,10 @@ function M.fallbackCar(G, g)
   g.damageBaseline, g.restoringDamage = nil, nil
   g.carriedRepair, pick.parkedRepair = g.repair, nil
   if pick.standIn then
-    return string.format('%s is not installed (removed vehicle mod?). A %s stands in; %s stays in My cars.',
+    return string.format('%s missing (mod removed?). Using a %s; %s stays in My cars.',
       gone, pick.name, gone)
   end
-  return string.format('%s is not installed (removed vehicle mod?). Now driving %s; %s stays in My cars.',
+  return string.format('%s missing (mod removed?). Driving %s; %s stays in My cars.',
     gone, pick.name, gone)
 end
 
@@ -865,17 +865,17 @@ end
 function M.buyCar(G, g, career, offer, opts)
   opts = opts or {}
   if (g.debt or 0) > 0 then return false, 'Pay your debt first' end
-  if g.pendingUsed then return false, 'Wait for your car to finish loading its parts' end
-  if g.car and g.car.loaner and not opts.keepCar then return false, 'Keep the loaner when buying another vehicle.' end
+  if g.pendingUsed then return false, 'Car still loading' end
+  if g.car and g.car.loaner and not opts.keepCar then return false, 'Keep the loaner.' end
   if g.car and not opts.keepCar and not opts.noSpawn and not M.inOwnCar(G, g) then
-    return false, 'Get into your car before trading it in.'
+    return false, 'Get in your car first.'
   end
   if opts.keepCar then
     -- Without a home the same limit applies, or parked cars (and their drivers) could grow without end.
     local limit = require('cargoEarth/firm').capacity(career)
-    if M.ownedCount(g) >= limit then return false, 'Your garage is full. Trade in a car or sell one first.' end
+    if M.ownedCount(g) >= limit then return false, 'Garage full.' end
   end
-  if opts.keepCar and not captureCurrent(G, g) then return false, 'Could not save the current car configuration.' end
+  if opts.keepCar and not captureCurrent(G, g) then return false, 'Car config not saved.' end
   local tradeIn = not opts.keepCar and (opts.tradeIn or
     ((g.car and M.inOwnCar(G, g)) and M.tradeInQuote(G, g) or 0)) or 0
   local cost = offer.price - tradeIn
@@ -899,8 +899,8 @@ end
 -- Sell your car to a dealer (you must be in it). You are left without a car until you buy one.
 function M.sellCar(G, g, career)
   if not g.car then return false, 'You have no car' end
-  if g.car.loaner then return false, 'The loaner stays in your garage.' end
-  if g.pendingUsed then return false, 'Wait for your car to finish loading its parts' end
+  if g.car.loaner then return false, 'Loaner stays.' end
+  if g.pendingUsed then return false, 'Car still loading' end
   if not M.inOwnCar(G, g) then return false, 'Sit in your car to sell it' end
   local price = M.tradeInQuote(G, g)
   career.money = (career.money or 0) + price
@@ -1114,16 +1114,16 @@ M.findListing = findListing
 -- Buys listing `id`; your car is traded in. While looking at that car, you keep the one you're in (no respawn).
 -- Returns ok, message, listing. A car bought without a look gets its missing parts once it has spawned (core).
 function M.buyListing(G, g, career, id, keepCar)
-  if g.pendingUsed then return false, 'Wait for your car to finish loading its parts' end
+  if g.pendingUsed then return false, 'Car still loading' end
   local l, i = findListing(g, id)
-  if not l then return false, 'That car has been sold to someone else' end
+  if not l then return false, 'Sold to someone else' end
   local here = g.preview and g.preview.id == id
   if g.preview and not here then return false, 'Go back to your car first' end
-  if here and not g.preview.ready then return false, g.preview.error or 'Wait for the preview to load' end
+  if here and not g.preview.ready then return false, g.preview.error or 'Preview loading' end
   if here then
     local v = G.vehicle()
     if not v or v.model ~= l.model or (G.isOwned and not G.isOwned(v)) then
-      return false, 'Sit in the car you are looking at first'
+      return false, 'Get in the car first'
     end
   end
   if here then keepCar = g.preview.keepCar end
@@ -1329,16 +1329,16 @@ function M.prepareUsed(G, g, car, setup, rnd)
   if box and (setup.attempts or 0) >= 2 then setup.box, box = false, nil end
   if #remaining == 0 and not box and finishApplied(v, finish) then return true end
   setup.attempts = (setup.attempts or 0) + 1
-  if setup.attempts > 3 then return false, 'BeamNG could not apply the wear to this car.' end
+  if setup.attempts > 3 then return false, 'Wear not applied.' end
   local config = G.captureConfig(v)
   if not config then return false end
   for _, part in ipairs(remaining) do
     if not canRemove(G, v, part.path, setup.starter) or not M.setInTree(config.partsTree, part.path, '') then
-      return false, 'This car’s parts configuration has changed.'
+      return false, 'Parts changed.'
     end
   end
   if finish.skin and not M.setInTree(config.partsTree, PAINT_PATH, finish.skin) then
-    return false, 'This car’s paint slot is unavailable.'
+    return false, 'No paint slot.'
   end
   if finish.paints then config.paints = finish.paints end
   -- (a box slot that has gone with a removed part is no reason to fail: the starter bag stands in)
@@ -1353,13 +1353,13 @@ end
 -- You sit in the car for sale (your own is put away with its parts); buy it as it is, or go back to your car.
 function M.previewStart(G, g, id, keepCar)
   local l = findListing(g, id)
-  if not l then return false, 'That car has been sold to someone else' end
+  if not l then return false, 'Sold to someone else' end
   if g.preview then return false, 'Go back to your car first' end
-  if g.pendingUsed then return false, 'Wait for your car to finish loading its parts' end
-  if g.car and not M.inOwnCar(G, g) then return false, 'Sit in your car first (Bring my car)' end
+  if g.pendingUsed then return false, 'Car still loading' end
+  if g.car and not M.inOwnCar(G, g) then return false, 'Get in your car first' end
   if (g.repair or 0) > 0 then return false, 'Repair your car first' end
   if g.car and g.car.loaner then keepCar = true end
-  if not captureCurrent(G, g) then return false, 'Could not save the current car configuration.' end
+  if not captureCurrent(G, g) then return false, 'Car config not saved.' end
   if (g.repair or 0) > 0 then return false, 'Repair your car first' end
   local tradeIn = not keepCar and M.tradeInQuote(G, g) or 0
   M.expectFix(g)
@@ -1367,7 +1367,7 @@ function M.previewStart(G, g, id, keepCar)
   if not ok then return false, 'Car not spawned: ' .. tostring(err) end
   g.preview = { id = id, tradeIn = tradeIn, keepCar = keepCar and g.car ~= nil, ready = false,
     missing = l.missing, finish = l.finish, wearVersion = l.wearVersion }
-  return true, 'Have a look at the ' .. l.name .. '. Drive it around, then buy it or go back to your car.'
+  return true, 'Have a look at the ' .. l.name .. '. Test drive it.'
 end
 
 -- Once the car for sale has spawned: its missing parts come off (the same ones each time you look). rnd for tests.

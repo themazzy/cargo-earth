@@ -4,7 +4,7 @@
   "types": [
     "ui.apps.categories.gameplay"
   ],
-  "description": "The Cargo Earth Menu window (Garage, Home, Companies, Progress, Finances, Delivery map, Firm, Settings). Opened from the phone or the phone on the dash. Keep it in the layout when you remove the floating phone.",
+  "description": "Cargo Earth Menu: Garage, Home, Firm, Finances, Settings. Keep it in the layout.",
   "css": {
     "top": "0px",
     "left": "0px",

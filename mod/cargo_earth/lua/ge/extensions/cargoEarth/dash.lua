@@ -193,7 +193,7 @@ local function whereOf(w) return M.WHERE[w] and w or 'middle' end
 function M.findSpot(nodes, eye, where)
   eye = pos(eye)
   where = whereOf(where)
-  if not eye then return nil, 'This car has no driver camera.' end
+  if not eye then return nil, 'No driver camera.' end
   local x0 = where == 'wheel' and eye.x or eye.x * 0.15
   local function around(width, keep)
     local out = {}
@@ -213,7 +213,7 @@ function M.findSpot(nodes, eye, where)
     dash = around(0.2, notOther)
     if #dash < 3 then dash = around(0.3, notOther) end
   end
-  if #dash < 2 then return nil, 'The dashboard of this car could not be found.' end
+  if #dash < 2 then return nil, 'Dashboard not found.' end
   local top = -math.huge
   for _, n in ipairs(dash) do top = math.max(top, n.pos.z) end
   local back = -math.huge
@@ -240,7 +240,7 @@ function M.findSpot(nodes, eye, where)
   for g, c in pairs(count) do
     if not hasWord({ g }, OTHER_WORDS) and better(g, c) then group = g end
   end
-  if not group then return nil, 'The dashboard of this car could not be found.' end
+  if not group then return nil, 'Dashboard not found.' end
   local members = {}
   for _, n in ipairs(nodes) do
     for _, g in ipairs(n.groups) do if g == group then members[#members + 1] = n break end end
@@ -259,7 +259,7 @@ function M.findSpot(nodes, eye, where)
       if not xScore or s > xScore + 1e-9 then xn, xScore = n, s end
     end
   end
-  if not xn then return nil, 'The dashboard of this car could not be found.' end
+  if not xn then return nil, 'Dashboard not found.' end
   local xdir = unit(sub(xn.pos, ref.pos))
   local yn, yScore
   for _, n in ipairs(members) do
@@ -270,7 +270,7 @@ function M.findSpot(nodes, eye, where)
       if not yScore or s > yScore + 1e-9 then yn, yScore = n, s end
     end
   end
-  if not yn or yScore < 0.3 then return nil, 'The dashboard of this car could not be found.' end
+  if not yn or yScore < 0.3 then return nil, 'Dashboard not found.' end
   local function keep(n) return { name = n.name, pos = n.pos } end
   return { v = M.SPOT_VERSION, where = where, eye = eye, centre = centre, group = group, ref = keep(ref), x = keep(xn),
     y = keep(yn) }

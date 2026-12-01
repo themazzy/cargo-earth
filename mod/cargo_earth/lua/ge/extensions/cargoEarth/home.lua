@@ -14,13 +14,13 @@ M.LEVELS = {
 }
 M.ROOMS = {
   { id = 'workshop', name = 'Workshop', cost = 1500, factor = 0.7,
-    text = 'Repairs and servicing at home cost 30 % less' },
+    text = 'Repairs and service −30 %' },
   { id = 'tank', name = 'Fuel tank', cost = 1000, factor = 0.8,
-    text = 'Fill up or charge at home for 20 % less than at a station' },
+    text = 'Fuel and charging −20 %' },
   { id = 'rest', name = 'Rest room', cost = 500,
-    text = 'Park at home for 3 minutes to get Rested: +10 % pay for the next hour' },
+    text = 'Rest 3 min: +10 % pay for 1 h' },
   { id = 'yard', name = 'Trailer yard', cost = 1500, spots = 2,
-    text = 'Room for 2 more trailers at home' },
+    text = '+2 trailer spots' },
 }
 local roomById = {}
 for _, r in ipairs(M.ROOMS) do roomById[r.id] = r end
@@ -56,7 +56,7 @@ end
 -- Moving an existing home keeps its step and rooms.
 function M.claim(c, pose, near)
   if not M.valid(pose) or pose.camera or (pose.speed or 0) > 1.5 then
-    return false, 'Stop and park your car where you want your home garage.'
+    return false, 'Park where your home goes.'
   end
   local name, town = string.format('%.5f, %.5f', pose.lat, pose.lon), nil
   if type(near) == 'table' and type(near.n) == 'string' then
@@ -106,7 +106,7 @@ function M.upgrade(c, debt)
   pay(c, nextLevel.cost, nextLevel.name)
   h.level = h.level + 1
   h.capacity = math.max(h.capacity, nextLevel.cars)
-  return true, string.format('Upgraded to %s: room for %d cars, %d trailers and %d rooms.', nextLevel.name, nextLevel.cars,
+  return true, string.format('Now %s: %d cars, %d trailers, %d rooms.', nextLevel.name, nextLevel.cars,
     nextLevel.trailers, nextLevel.rooms)
 end
 
@@ -115,7 +115,7 @@ function M.build(c, id, debt)
   if not h then return false, 'Set your home garage first.' end
   if not room then return false, 'Unknown room.' end
   if h.rooms[id] then return false, room.name .. ' is already built.' end
-  if roomCount(h) >= M.LEVELS[h.level].rooms then return false, 'No free room. Upgrade your home first.' end
+  if roomCount(h) >= M.LEVELS[h.level].rooms then return false, 'No free room. Upgrade first.' end
   if (debt or 0) > 0 then return false, 'Pay your debt first.' end
   if (c.money or 0) < room.cost then return false, string.format('Not enough money (%d CZK needed).', room.cost) end
   pay(c, room.cost, room.name)

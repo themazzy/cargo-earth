@@ -104,7 +104,7 @@ end
 
 function M.set(byMode, id, values)
   local t, bounds = M.type(id), M.bounds(id)
-  if not t or id == 'bus' or type(values) ~= 'table' then return false, 'Choose a generated job type.' end
+  if not t or id == 'bus' or type(values) ~= 'table' then return false, 'Pick a job type.' end
   local out = {}
   for _, key in ipairs({'nearKm', 'minKm', 'maxKm'}) do
     local n = tonumber(values[key])
@@ -113,7 +113,7 @@ function M.set(byMode, id, values)
     end
     out[key] = n
   end
-  if out.minKm > out.maxKm then return false, 'The shortest distance must not exceed the longest distance.' end
+  if out.minKm > out.maxKm then return false, 'Min must not exceed max.' end
   byMode[t.mode] = byMode[t.mode] or {}
   local source = byMode[t.mode]
   source.jobRanges = source.jobRanges or {}

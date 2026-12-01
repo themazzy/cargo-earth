@@ -132,19 +132,19 @@ function M.restore(driver, kind)
 end
 
 function M.hire(g, career, id, applicantId)
-  if not career.firm then return false, 'Start a firm before hiring drivers (Menu → Firm).' end
-  if not M.unlocked(career) then return false, 'Choose your firm’s headquarters before hiring drivers.' end
+  if not career.firm then return false, 'Start a firm first.' end
+  if not M.unlocked(career) then return false, 'Pick an HQ first.' end
   local car = garage.parkedCar(g, id)
-  if not car then return false, 'Choose a parked vehicle for the driver.' end
-  if car.loaner then return false, 'Drivers need a vehicle you own.' end
-  if car.driver then return false, 'This vehicle already has a driver.' end
-  if garage.parkedRepairCost(car) > 0 then return false, 'Repair this vehicle before assigning a driver.' end
-  if (g.debt or 0) > 0 then return false, 'Pay off your debt before hiring.' end
-  if (career.money or 0) < M.HIRE_FEE then return false, 'Not enough money to hire a driver.' end
+  if not car then return false, 'Pick a parked vehicle.' end
+  if car.loaner then return false, 'Needs your own vehicle.' end
+  if car.driver then return false, 'Already has a driver.' end
+  if garage.parkedRepairCost(car) > 0 then return false, 'Repair it first.' end
+  if (g.debt or 0) > 0 then return false, 'Pay your debt first.' end
+  if (career.money or 0) < M.HIRE_FEE then return false, 'Not enough money.' end
   local list, pick, index = career.firm.applicants or {}, nil, nil
   for i, a in ipairs(list) do if a.id == applicantId then pick, index = a, i end end
   if not pick then pick, index = list[1], 1 end
-  if not pick then return false, 'Nobody is looking for work right now.' end
+  if not pick then return false, 'Nobody looking for work.' end
   local kind = upkeep.tier(car)
   M.restore(pick, 'car')
   if not M.licensed(pick, kind) then
@@ -159,10 +159,10 @@ end
 
 function M.release(g, id)
   local car = garage.parkedCar(g, id)
-  if not car or not car.driver then return false, 'There is no driver assigned to this vehicle.' end
+  if not car or not car.driver then return false, 'No driver here.' end
   local name = car.driver.name or 'The driver'
   car.driver = nil
-  return true, string.format('%s has left. %s is available to drive.', name, car.name)
+  return true, string.format('%s left. %s is free.', name, car.name)
 end
 
 -- A trailer of yours for a hired tractor driver: one parked at the headquarters or at home (the pool is shared with
@@ -253,7 +253,7 @@ function M.advance(g, dt, factor, career, rnd)
           if rnd() < M.INCIDENT * careless then
             local cost = round5(M.INCIDENT_COST[tier] * (0.5 + rnd()))
             car.parkedRepair = (car.parkedRepair or 0) + cost
-            events[#events + 1] = { text = string.format('%s had an accident with %s: %d CZK of repairs at the headquarters.',
+            events[#events + 1] = { text = string.format('%s crashed the %s: %d CZK repairs.',
               driver.name, car.name, cost) }
             driver.waiting = 'repair'
             break
@@ -261,7 +261,7 @@ function M.advance(g, dt, factor, career, rnd)
             local failure = upkeep.breakdown(car)
             car.parkedRepair = (car.parkedRepair or 0) + failure.cost
             upkeep.ensure(car)[failure.id] = 0
-            events[#events + 1] = { text = string.format('%s broke down with %s (%s overdue): %d CZK at the headquarters.',
+            events[#events + 1] = { text = string.format('%s broke down in the %s (%s overdue): %d CZK.',
               driver.name, car.name, upkeep.byId[failure.id].name:lower(), failure.cost) }
             driver.waiting = 'repair'
             break

@@ -85,7 +85,7 @@ function M.swapLoad(core, t, cargoId, n)
   local e = pool.entry(t)
   if not e then return false, 'Unknown trailer.' end
   local opt = n and pool.loadOptions(e, cargoId)[n]
-  if n and not opt then return false, 'This trailer cannot take that load.' end
+  if n and not opt then return false, 'Wrong trailer.' end
   local was = t.load
   t.load = opt and { cargo = cargoId, n = n } or nil
   local model, config = M.configOf(t, e, t.bulk)
@@ -102,28 +102,28 @@ local function takeOut(core, t, bulk)
   local p = pose()
   -- the trailer a job in progress needs (after a reload it stands where it was): it may be taken again
   local forJob = S.job and S.job.haul and S.job.haul.pool == t.id
-  if S.job and not forJob then return false, 'Finish your current job first.' end
-  if c.employment then return false, 'Company work uses the company\'s trailer.' end
+  if S.job and not forJob then return false, 'Finish your job first.' end
+  if c.employment then return false, 'Company work: company trailer.' end
   if p and (p.speed or 0) > core.STOP_SPEED then return false, 'Stop first.' end
   if t.place == 'home' and where(c, p) ~= 'home' then return false, 'Drive home to take it out.' end
-  if t.place == 'hq' and where(c, p) ~= 'hq' then return false, 'Drive to your headquarters to take it out.' end
+  if t.place == 'hq' and where(c, p) ~= 'hq' then return false, 'Go to HQ.' end
   if t.place == 'left' then
     local km = p and t.at and jobs.km(p.lat, p.lon, t.at.g[1], t.at.g[2])
-    if not km or km * 1000 > pool.NEAR_M then return false, 'Drive to where it stands first: ' .. (t.at and t.at.n or 'unknown') .. '.' end
+    if not km or km * 1000 > pool.NEAR_M then return false, 'Go to it first: ' .. (t.at and t.at.n or 'unknown') .. '.' end
   end
   if t.place == 'driver' then return false, 'A hired driver has it.' end
   if t.place == 'out' then return false, 'It is already out.' end
   local rig = rigOf(core)
-  if not garage.inOwnCar(core.G, S.career.garage) then return false, 'Sit in your own vehicle first.' end
+  if not garage.inOwnCar(core.G, S.career.garage) then return false, 'Get in your car first.' end
   if not canPull(rig, e) then return false, 'This trailer ' .. needsText(e):lower() .. '.' end
   for _, other in ipairs(pool.list(c)) do
-    if other.place == 'out' and trailers.poolCoupled(other.id, playerId(core)) then return false, 'Park the trailer you have first.' end
+    if other.place == 'out' and trailers.poolCoupled(other.id, playerId(core)) then return false, 'Park your trailer first.' end
   end
   if forJob then bulk = S.job.haul.bulk end   -- the job's own layout (boxes or bulk boxes), whatever was pressed
   bulk = bulk and e.bulk or nil
   local model, config = M.configOf(t, e, bulk)
   local ok, why = trailers.takePool(t.id, model, config, e.tow, e.len)
-  if not ok then return false, 'Could not get the trailer out: ' .. tostring(why) end
+  if not ok then return false, 'Trailer failed: ' .. tostring(why) end
   t.from, t.place, t.bulk = t.place, 'out', bulk
   if p then t.at = { n = t.at and t.at.n or 'Out with you', g = { p.lat, p.lon } } end
   last[t.id] = nil
@@ -140,10 +140,10 @@ local function park(core, t)
   if t.place ~= 'out' then return false, 'It is not out with you.' end
   local vid = trailers.poolVid(t.id)
   if S.job and ((S.job.haul and S.job.haul.pool == t.id) or (vid and trailers.id() == vid)) then
-    return false, 'Your job is using it. Finish the job first.'
+    return false, 'In use by your job.'
   end
   local at = where(c, pose())
-  if not at then return false, 'Drive home (or to your headquarters) to park it.' end
+  if not at then return false, 'Park it at home or HQ.' end
   local h, hq = pool.spots(c, home)
   local n = 0
   for _, o in ipairs(pool.list(c)) do if o ~= t and o.place == at then n = n + 1 end end
@@ -275,7 +275,7 @@ function M.act(core, name, a, b)
   pool.restore(c)
   local debt = (c.garage and c.garage.debt) or 0
   local ok, msg = false, 'Unknown action'
-  if not (c.garage and c.garage.started) then return false, 'Trailers are part of the career.' end
+  if not (c.garage and c.garage.started) then return false, 'Career only.' end
   if name == 'buyNew' then ok, msg = pool.buyNew(c, a, home, debt)
   elseif name == 'buyUsed' then ok, msg = pool.buyUsed(c, a, home, debt)
   else
@@ -292,7 +292,7 @@ function M.act(core, name, a, b)
       else
         local place = pool.homeFor(c, home)
         local g = M.spotPoint(c, place)
-        if not place or not g then ok, msg = false, 'No free trailer spot to bring it to.'
+        if not place or not g then ok, msg = false, 'No free spot.'
         else
           local cost = pool.fetchCost(jobs.km(t.at.g[1], t.at.g[2], g[1], g[2]))
           if (c.money or 0) < cost then ok, msg = false, string.format('Not enough money (%d CZK needed).', cost)
@@ -305,12 +305,12 @@ function M.act(core, name, a, b)
       end
     elseif name == 'service' then
       local factor, spot = serviceFactor(core, t)
-      if not factor then ok, msg = false, 'Service it parked at home or the headquarters, or on your hitch at a fuel station.'
+      if not factor then ok, msg = false, 'Service at home, HQ or a fuel station.'
       else ok, msg = upkeep.service(c, t, nil, factor, spot) end
     elseif name == 'repair' then
       local factor = (t.place == 'home' or t.place == 'hq') and serviceFactor(core, t)
       if (t.repair or 0) <= 0 then ok, msg = false, 'It needs no repair.'
-      elseif not factor then ok, msg = false, 'Park it at home or at the headquarters to repair it.'
+      elseif not factor then ok, msg = false, 'Repair at home or HQ.'
       else
         local cost = round5(t.repair * factor)
         if (c.money or 0) < cost then ok, msg = false, string.format('Not enough money (%d CZK needed).', cost)
@@ -425,7 +425,7 @@ M.SWAP_WAIT_S = 4
 function M.loadWork(core, job, unload)
   local S = core.state()
   local t = pool.find(S.career, job.haul.pool)
-  if not t then S.freightStatus = 'Your trailer for this load is gone.' return false end
+  if not t then S.freightStatus = 'Trailer gone.' return false end
   local state = S.freightLoad
   if not state or state.job ~= job or not state.load then
     state = { job = job, load = true }
@@ -448,7 +448,7 @@ function M.loadWork(core, job, unload)
   if not trailers.poolCoupled(t.id, playerId(core)) then S.freightStatus = 'Couple your trailer.' return false end
   local ok, why = M.swapLoad(core, t, job.cargo, want)
   state.command, state.sentAt = command, S.clock
-  S.freightStatus = ok and (unload and 'Unloading…' or 'Loading…') or ('The load could not be put on: ' .. why)
+  S.freightStatus = ok and (unload and 'Unloading…' or 'Loading…') or ('Load failed: ' .. why)
   return false
 end
 

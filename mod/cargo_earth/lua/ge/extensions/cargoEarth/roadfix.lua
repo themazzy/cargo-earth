@@ -55,11 +55,11 @@ end
 -- The line for the player.
 function M.say(leg, res, roadKm)
   if not res then return nil end
-  local parts = { string.format('The road is %.0f km, longer than planned.', roadKm) }
+  local parts = { string.format('Road is %.0f km, longer than planned.', roadKm) }
   if res.minutes > 0 then parts[#parts + 1] = string.format('+%d min', res.minutes) end
   if res.pay > 0 then parts[#parts + 1] = string.format('+%d CZK', res.pay) end
   local line = parts[1] .. (#parts > 1 and (' ' .. table.concat(parts, ', ', 2) .. '.') or '')
-  if res.freeCancel then line = line .. ' You can cancel this job for free.' end
+  if res.freeCancel then line = line .. ' Free cancel.' end
   return line
 end
 
