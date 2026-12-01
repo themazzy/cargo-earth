@@ -2121,7 +2121,7 @@ angular.module('beamng.apps')
           '<div class="cep-row" ng-if="g.own"><button class="cep-btn" ng-if="!g.loaner" ng-click="gdo(\'openParts\')">Parts shop</button>' +
             '<button class="cep-btn go" ng-disabled="!(g.repair > 0 || (g.fix && g.fix.full))" ng-click="gdo(\'repair\')">{{ g.repair > 0 ? (g.fix && g.fix.drivable ? "Full repair" : (g.repairInsured ? "Repair with insurance" : "Repair")) + ": " + fmt.money(g.repairInsured ? g.repairCost - g.repairInsured : g.repair) + (g.fix && g.fix.full ? " · " + fmt.mins(g.fix.full.min) : "") : (g.fix && g.fix.full ? "Repair: " + fmt.money(g.fix.full.cost) + " · " + fmt.mins(g.fix.full.min) : "No damage") }}</button></div>' +
           '<button class="cep-sm ghost" ng-if="g.own && g.repairInsured" style="width:100%;margin-top:6px" title="No claim: your insurance rate stays as it is" ng-click="gdo(\'repairOwn\')">Pay it all yourself · {{ fmt.money(g.repairCost) }}</button>' +
-          '<div class="cep-fix-acts" ng-if="g.own && g.fix && g.fix.rows.length" aria-label="Fixes">' +
+          '<div class="cep-fix-acts" ng-if="g.own && g.fix && (g.fix.rows.length || (g.fix.spareUsed && g.fix.spareWhere))" aria-label="Fixes">' +
             '<button class="cep-sm go" ng-if="g.fix.canSpare" ng-click="gdo(\'spare\')">Fit the spare<small>{{ g.fix.spareMin }} min</small></button>' +
             '<button class="cep-sm" ng-if="g.fix.canTopUp" ng-disabled="g.money < g.fix.topUpCost" ng-click="gdo(\'topUp\')">Top up the oil · {{ fmt.money(g.fix.topUpCost) }}<small>{{ g.fix.topUpMin }} min</small></button>' +
             '<button class="cep-sm" ng-if="g.fix.roadside" ng-click="gdo(\'roadside\')">' +

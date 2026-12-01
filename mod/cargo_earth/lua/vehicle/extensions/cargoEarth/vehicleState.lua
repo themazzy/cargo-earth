@@ -382,6 +382,18 @@ function M.topUpOil()
   return filled
 end
 
+-- The saved lua state and hydros of an unchanged build, as beamstate.load puts them back.
+function M.importLua(state)
+  if type(state.luaState) == 'string' and type(importPersistentData) == 'function' then
+    pcall(importPersistentData, state.luaState)
+  end
+  if type(state.hydros) == 'table' and type(hydros) == 'table' and type(hydros.hydros) == 'table' then
+    for k, h in pairs(state.hydros) do
+      if hydros.hydros[k] then hydros.hydros[k].state = h end
+    end
+  end
+end
+
 function M.run(action, path, token)
   local ok = pcall(function()
     if action == 'capture' then
@@ -403,6 +415,8 @@ function M.run(action, path, token)
       -- parts left as new (cargoEarth/repairs): only the rest of the saved shape goes back on
       local skip = type(state.cargoEarthSkip) == 'table' and next(state.cargoEarthSkip) and keys
         and type(keys.nodes) == 'table' and type(keys.beams) == 'table' and state.cargoEarthSkip or nil
+      -- same build: the rest of the car's own lua state (as beamstate.load restores it) still comes back (Codex)
+      local keepLua = skip and same
       if skip then same = false end
       local rotation = quatFromDir(obj:getDirectionVector(), obj:getDirectionVectorUp())
       for _, node in pairs(state.nodes) do node[1] = (rotation * vec3(node[1])):toTable() end
@@ -427,6 +441,7 @@ function M.run(action, path, token)
         if was and CLOSED[was] then shut[name] = true end
         keep[name] = was == 'broken' or s == 'broken'
       end
+      if keepLua then M.importLua(state) end
       if same then beamstate.load(path) else M.partialLoad(state, lift, skip) end
       relatch = { left = M.RELATCH_S, since = 0, shut = shut, tries = {}, reset = {} }
       for _, c in ipairs(latches()) do

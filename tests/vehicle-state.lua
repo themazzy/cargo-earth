@@ -213,6 +213,25 @@ do
   obj.setNodePosition, obj.setNodeMass, obj.setBeamLength, obj.breakBeam, obj.commitLoad = nil, nil, nil, nil, nil
   v.data.nodes, v.data.beams = {1}, {1}
 end
+-- a skip restore on an unchanged build still brings back the rest of the lua state (Codex)
+do
+  local imported
+  local savedImport = importPersistentData
+  importPersistentData = function(s) imported = s end
+  file = {format='v2',vehicleDirectory=v.data.vehicleDirectory,nodeCount=1,beamCount=1,cargoEarthLocalNodes=true,
+    nodes={{{2,3,4}}},beams={{1.1,false,0}},luaState='engine state',cargoEarthKeys={nodes={'n|pigeon_body'},beams={'n|n|pigeon_body'}},
+    cargoEarthSkip={tire_F=true}}
+  v.data.nodes = { {cid=0, name='n', partOrigin='pigeon_body'} }
+  v.data.beams = { {cid=0, id1=1, id2=1, partOrigin='pigeon_body'} }
+  obj.setNodePosition, obj.setNodeMass, obj.setBeamLength, obj.breakBeam, obj.commitLoad = function() end, function() end, function() end, function() end, function() end
+  local loads = calls
+  state.run('restore','snapshot.json',9)
+  assert(imported == 'engine state' and calls == loads and message:find('true'), 'partial restore keeps the lua state')
+  importPersistentData = savedImport
+  obj.setNodePosition, obj.setNodeMass, obj.setBeamLength, obj.breakBeam, obj.commitLoad = nil, nil, nil, nil, nil
+  v.data.nodes, v.data.beams = {1}, {1}
+  for _ = 1, 40 do state.updateGFX(0.1) end
+end
 -- the car side's report: engine flags, wheels in the breakdown order, parts to replace, every part, the spare
 do
   local savedDT, savedW, savedPT, savedPC = damageTracker, wheels, powertrain, partCondition
