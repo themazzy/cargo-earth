@@ -216,6 +216,7 @@ end
 function M.fitPart(car, kind, wear)
   local s, ids = M.ensure(car), M.RENEWS[kind] or {}
   local b = car.breakdown
+  if type(car.faults) == 'table' then car.faults[kind] = nil end   -- a used car's engine or gearbox fault goes with it (Codex)
   for _, id in ipairs(ids) do
     if byId[id] and s[id] ~= nil then
       s[id] = wear and (tonumber(wear[id]) or s[id]) or 0

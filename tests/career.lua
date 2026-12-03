@@ -975,6 +975,7 @@ test('a new engine or gearbox from the parts shop is as new, never cheaper than 
   local w = upkeep.ensure(g.car)
   w.engine, w.oil, w.gearbox, w.clutch = 60000, 3000, 19000, 30000
   g.car.breakdown = { id = 'engine', text = 'x', cost = 10 }
+  g.car.faults = { engine = 0.6, gearbox = 0.9 }
   local floors = upkeep.newPartFloors(g.car)
   assert(floors.engine == 1000 and floors.gearbox == 1335, floors.engine .. ' ' .. floors.gearbox)
   core.garageDo('openParts')
@@ -985,6 +986,7 @@ test('a new engine or gearbox from the parts shop is as new, never cheaper than 
   core.garageDo('buyParts', checkout.revision)
   assert(g.car.parts['/pigeon_engine/'] == 'new_engine' and s.career.money == 10000 - checkout.cost)
   assert(w.engine == 0 and w.oil == 0 and w.gearbox == 19000 and not g.car.breakdown, 'the new engine is as new')
+  assert(not g.car.faults.engine and g.car.faults.gearbox == 0.9, 'its old fault went with the old engine')
   assert(g.spareWear.old_engine[1].engine == 60000, 'the old one keeps its wear')
   -- the old engine fitted again from the spares: free, and as worn as it was
   core.garageDo('openParts')
@@ -7135,9 +7137,14 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     assert(st.fix.tow and st.fix.tow.trailer and st.fix.tow.need == 'big', 'tow takes the trailer, body work is big')
     -- roadside help: paid, time passes, the trailer is mended in place and its dents go back on but for the tyres
     local money, played = c.money, c.activeSeconds or 0
+    local mended = #repaired
+    failTrailer = true   -- its dents cannot be kept yet: no mending, it would lose them (Codex)
     core.phoneAction('trailerRoadside')
     assert(not t.breakdown and c.money < money and (c.activeSeconds or 0) > played, 'roadside fixed it')
-    assert(repaired[#repaired] == 77, 'trailer mended in place')
+    assert(#repaired == mended and t.tyreMendDue, 'mended only once the dents are kept')
+    failTrailer = false
+    advance(core, 6)
+    assert(repaired[#repaired] == 77 and not t.tyreMendDue, 'trailer mended in place')
     advance(core, 6)
     local last = states[#states]
     assert(last.action == 'restore' and last.vid == 77, 'dents back on')

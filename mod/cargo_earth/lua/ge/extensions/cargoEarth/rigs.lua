@@ -23,6 +23,7 @@ local last = {}     -- [pool id] = last damage number read (this session)
 -- left new), quiet (damage read again from then), snapAt (a snapshot is taken then) }.
 local live = {}
 local clock = 0
+local breakdownFixed   -- (below)
 local stowing = {}   -- trailer id -> a stow whose capture failed: { vid, at, retry, gone } (M.stow)
 M.STOW_RETRY_S = 2
 
@@ -322,6 +323,10 @@ function M.tick(core, dt)
           live[t.id] = l
         end
         if l.fresh then M.settle(core, t, vid, l, on) end
+        -- a new tyre still waiting for its dents to be kept first
+        if t.tyreMendDue and not l.fresh and not l.capturing and clock >= (t.tyreMendAt or 0) then
+          breakdownFixed(core, t, { id = 'tyres' })
+        end
         -- crash damage: repairs owed, like a car's (capped at half its value)
         local dmg = trailers.poolDamage(t.id)
         if l.fresh or (l.quiet and clock < l.quiet) then
@@ -449,7 +454,7 @@ end
 
 -- The breakdown is fixed: the brake brakes again; a new tyre (the game mends a flat only with a repair, so the
 -- trailer is mended in place and its dents put back on but for the tyres).
-local function breakdownFixed(core, t, failure)
+function breakdownFixed(core, t, failure)
   local vid = trailers.poolVid(t.id)
   t.tyreFixDue = nil   -- (the car's flag: a trailer's tyre is mended here)
   if not vid then
@@ -463,13 +468,17 @@ local function breakdownFixed(core, t, failure)
     local l = live[t.id] or { vid = vid }
     live[t.id] = l
     local function mend()
+      t.tyreMendDue, t.tyreMendAt = nil, nil
       if not pcall(core.G.repair, vid) then return end
       l.fresh, l.seen, l.on, l.busy, l.skip = true, clock, nil, nil, M.TYRE_WORDS
       -- kept with the trailer until a new snapshot replaces the one with the flat (reset, tow, taken out again)
       t.restoreSkip = M.TYRE_WORDS
     end
-    -- the latest dents first (a snapshot), so the new tyre is all that is mended
-    if not ((t.repair or 0) > 0 and damage.captureTrailer(core.G, vid, t, function() mend() end)) then mend() end
+    -- the latest dents first (a snapshot), so the new tyre is all that is mended; only once they are kept (a failed
+    -- capture is tried again from the tick, Codex)
+    if (t.repair or 0) <= 0 then mend() return end
+    t.tyreMendDue, t.tyreMendAt = true, clock + M.STOW_RETRY_S
+    damage.captureTrailerFresh(core.G, vid, t, function(ok) if ok then mend() end end)
   end
 end
 
