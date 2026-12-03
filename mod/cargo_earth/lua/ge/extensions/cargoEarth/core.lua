@@ -745,6 +745,8 @@ local function pauseCareer(captured, flushed)
   if S.pendingCareer or not S.career.savedAt then return false end
   local c, g = S.career, S.career.garage
   if S.pauseSaving or S.replacementSaving then return false end
+  -- leaving the career while looking at a used car: the car is let go (it was held still, Codex)
+  if S.previewFrozen and M.G.setFreeze then pcall(M.G.setFreeze, false) S.previewFrozen = nil end
   if not captured and g.car and M.G.vehicleState and not conditionAt and not g.pendingUsed
       and not g.restoringDamage and not g.preview and not S.parts and garage.inOwnCar(M.G, g) then
     local car = g.car
@@ -4372,7 +4374,7 @@ local function garageTick(dt)
   -- a car for sale is looked at, not driven (Jan): held still, again after a reset or a parts respawn
   if g.preview and S.clock >= (S.previewFreezeAt or 0) then
     S.previewFreezeAt = S.clock + 3
-    if M.G.setFreeze then pcall(M.G.setFreeze, true) end
+    if M.G.setFreeze then pcall(M.G.setFreeze, true) S.previewFrozen = true end
   end
   -- parts changed in the parts window: the car for sale is put back as it was once the window is closed
   if g.preview and g.preview.changed and not (M.G.partsEditorOpen and M.G.partsEditorOpen()) and not M.G.spawning then
@@ -8134,6 +8136,11 @@ function M.onUpdate(dtReal, dtSim)
     if S.career.home and home.restTick(S.career, parkedHome, activeDt) then
       say(string.format('Rested: +%d %% pay for the next hour.', math.floor(home.RESTED_BONUS * 100 + 0.5)), 6)
       saveCareer()
+    end
+    -- held still for Look at it, and the look is over some other way (a career switch, a reload): let it go
+    if S.previewFrozen and not S.career.garage.preview then
+      S.previewFrozen = nil
+      if M.G.setFreeze then pcall(M.G.setFreeze, false) end
     end
     -- a used car staged above you gets its physics off in time, whatever the camera is doing (cargoEarth/usedshow)
     if S.career.garage.started then pcall(require('cargoEarth/usedshow').tick, S.clock) end
