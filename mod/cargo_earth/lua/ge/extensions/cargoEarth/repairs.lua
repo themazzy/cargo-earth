@@ -189,17 +189,36 @@ function M.problems(car, rep, bill, values, tyreCost)
   local engine, seenName = type(rep) == 'table' and rep.engine or {}, {}
   local oilLow = false
   for _, f in ipairs(engine) do if M.EFFECT[f] == 'oil' then oilLow = true end end
+  -- worn-out damage (cargoEarth/upkeep.engineDamage, a wear-broken gearbox) shows up in the game's own flags too: it is
+  -- wear, fixed by the overhaul or a coolant service, never a crash row to pay for (Codex)
+  local ed = type(car) == 'table' and type(car.engineDamage) == 'table' and car.engineDamage or {}
+  local wornFlag = { pistonRingsDamaged = ed.rings, rodBearingsDamaged = ed.knock, headGasketDamaged = ed.gasket,
+    radiatorLeak = ed.leak }
   for _, f in ipairs(engine) do
     local e = M.ENGINE[f]
-    if e and not seenName[e.name] then
+    if e and wornFlag[f] and not seenName[e.name] then
+      seenName[e.name] = true
+      rows[#rows + 1] = { id = 'worn:' .. f, cause = 'wear', name = e.name,
+        text = f == 'radiatorLeak' and 'Coolant service' or 'Engine overhaul', big = f ~= 'radiatorLeak' or nil }
+    end
+  end
+  for _, f in ipairs(engine) do
+    local e = M.ENGINE[f]
+    if e and not wornFlag[f] and not seenName[e.name] then
       seenName[e.name] = true
       rows[#rows + 1] = { id = 'engine:' .. f, cause = 'crash', drive = true, name = e.name,
         text = e.text .. ((e.topUp and oilLow) and ' · oil critical' or ''), topUp = e.topUp or nil, cost = e.cost, small = e.small or nil }
     end
   end
+  local gearboxWorn = type(b) == 'table' and b.id == 'gearbox' and b.broken
   for _, d in ipairs(type(rep) == 'table' and rep.devices or {}) do
+    local n = tostring(d):lower()
+    if gearboxWorn and (n:find('gearbox') or n:find('transmission') or n:find('clutch') or n:find('torqueconverter')) then
+      -- the worn-out gearbox broke: its breakdown row says so, the workshop rebuilds it
+    else
     rows[#rows + 1] = { id = 'device:' .. d, cause = 'crash', drive = true, name = 'Broken ' .. tostring(d):gsub('(%l)(%u)', '%1 %2'):lower(),
       text = 'Drivetrain', cost = M.DEVICE_COST }
+    end
   end
   local weights = { drive = 0, body = 0 }
   for _, part in ipairs(type(rep) == 'table' and rep.replace or {}) do

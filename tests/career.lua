@@ -3110,6 +3110,16 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   advance(core, 70)
   pose.speed = 0
   assert(g.car.breakdown.broken and lastNative.gearboxBroken and g.car.breakdown.text == upkeep.GEARBOX_BROKEN, 'broken')
+  -- the game's own flags for that wear are not crash damage to pay for (Codex)
+  g.car.engineDamage = { rings = true, gasket = true }
+  local wrep = { wheels = {}, engine = { 'pistonRingsDamaged', 'headGasketDamaged', 'exhaustBroken' },
+    devices = { 'gearbox', 'rearDiff' }, replace = {}, parts = {} }
+  local seen = {}
+  for _, row in ipairs(require('cargoEarth/repairs').problems(g.car, wrep, 0, nil, 100).rows) do seen[row.id] = row.cause end
+  assert(seen['worn:pistonRingsDamaged'] == 'wear' and seen['worn:headGasketDamaged'] == 'wear', 'worn engine flags are wear')
+  assert(not seen['engine:pistonRingsDamaged'] and seen['engine:exhaustBroken'] == 'crash', 'a real crash flag stays')
+  assert(not seen['device:gearbox'] and seen['device:rearDiff'] == 'crash', 'the wear-broken gearbox is no crash row')
+  g.car.engineDamage = nil
   upkeep.service(s.career, g.car, { 'gearbox' })
   assert(not g.car.breakdown, 'rebuilt')
   -- worn tyres: each wheel its own chance, so more than one goes, up to all four; each one costs a service more
