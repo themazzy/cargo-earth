@@ -474,8 +474,9 @@ function breakdownFixed(core, t, failure)
     local l = live[t.id] or { vid = vid }
     live[t.id] = l
     local function mend()
+      -- the game refused: still due, tried again from the tick (Codex)
+      if not pcall(core.G.repair, vid) then t.tyreMendDue, t.tyreMendAt = true, clock + M.STOW_RETRY_S return end
       t.tyreMendDue, t.tyreMendAt = nil, nil
-      if not pcall(core.G.repair, vid) then return end
       l.fresh, l.seen, l.on, l.busy, l.skip = true, clock, nil, nil, M.TYRE_WORDS
       -- kept with the trailer until a new snapshot replaces the one with the flat (reset, tow, taken out again)
       t.restoreSkip = M.TYRE_WORDS

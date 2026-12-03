@@ -7187,7 +7187,14 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     core.phoneAction('trailerRoadside')
     assert(not t.breakdown and c.money < money and (c.activeSeconds or 0) > played, 'roadside fixed it')
     assert(#repaired == mended and t.tyreMendDue, 'mended only once the dents are kept')
-    failTrailer, failRestore = false, true
+    failTrailer = false
+    -- the game refuses the repair once: the new tyre stays due and is tried again (Codex)
+    local okRepair = core.G.repair
+    core.G.repair = function() error('refused') end
+    advance(core, 6)
+    assert(#repaired == mended and t.tyreMendDue, 'a refused tyre repair stays due')
+    core.G.repair = okRepair
+    failRestore = true
     advance(core, 6)
     assert(repaired[#repaired] == 77 and not t.tyreMendDue, 'trailer mended in place')
     -- its dents cannot go back on yet: the undented shape is never kept (Codex)
