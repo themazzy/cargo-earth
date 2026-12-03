@@ -541,7 +541,7 @@ def file_box(url, size, cache_dir):
     r = Remote(url, size, cache_dir)
     con = duckdb.connect()
     con.register_filesystem(make_fs({url.split("://", 1)[1]: r}))
-    q = f"""SELECT path_in_schema, min(stats_min), max(stats_max) FROM parquet_metadata('cargoearth://{url.split("://", 1)[1]}')
+    q = f"""SELECT path_in_schema, min(TRY_CAST(stats_min AS DOUBLE)), max(TRY_CAST(stats_max AS DOUBLE)) FROM parquet_metadata('cargoearth://{url.split("://", 1)[1]}')
             WHERE path_in_schema LIKE 'bbox%' GROUP BY 1"""
     try:
         st = {p.split(", ")[-1]: (float(a), float(b)) for p, a, b in con.execute(q).fetchall()}

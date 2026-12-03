@@ -774,6 +774,8 @@ local function park(g, car)
   g.parked[#g.parked + 1] = car
 end
 
+M.park = park
+
 -- A new vehicle bought for the firm: straight into a bay at the headquarters (nothing is spawned).
 function M.buyForFirm(g, career, offer, limit)
   if (g.debt or 0) > 0 then return false, 'Pay your debt first.' end

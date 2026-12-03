@@ -84,3 +84,25 @@ local g3 = garage.new()
 g3.started = true
 assert(not dealers.buy(G2, g3, poor, offer, {}), 'not enough money')
 print('Dealers: brands to makes, stock per dealer, new prices, dealer rows and a mint purchase checked')
+-- other scripts, and which dealers are listed
+assert(same(dealers.makes('東京トヨタ自動車渋谷店', ''), { 'Ibishu', 'Hirochi' }))
+assert(same(dealers.makes('Ауди Центр Алтуфьево', ''), { 'ETK' }), 'Cyrillic capitals')
+assert(same(dealers.makes('Мерседес', ''), { 'ETK' }))
+assert(same(dealers.makes('捷豹路虎4S店', ''), { 'ETK', 'Civetta' }))
+assert(same(dealers.makes('NEXA', ''), { 'Ibishu', 'Hirochi' }))
+local rows = { { station = { n = 'Auto Kelly', dealer = 'car' }, km = 1 },
+  { station = { n = 'BMW Renocar', dealer = 'car' }, km = 2 }, { station = { n = 'Truck Centre', dealer = 'truck' }, km = 3 } }
+local listed = dealers.listable(rows)
+assert(#listed == 2 and listed[1].station.n == 'BMW Renocar', 'branded car dealers and truck dealers only')
+assert(#dealers.listable({ rows[1] }) == 1, 'no branded dealer in range: every dealer')
+-- delivery: parked in My cars, fee by distance
+assert(dealers.deliveryFee(0) == 200 and dealers.deliveryFee(10) == 460)
+local gd = garage.new()
+gd.started = true
+local rich = { money = 100000 }
+local okD, msgD = dealers.deliver(gd, rich, offer, 'hq', 10, 3)
+assert(okD, msgD)
+assert(rich.money == 100000 - offer.price - 460 and #gd.parked == 1 and gd.parked[1].new and gd.parked[1].firm
+  and gd.parked[1].km == 0, msgD)
+assert(not dealers.deliver(gd, rich, offer, 'home', 10, 1), 'no free spot')
+print('Dealers: other scripts, branded listing and delivery checked')

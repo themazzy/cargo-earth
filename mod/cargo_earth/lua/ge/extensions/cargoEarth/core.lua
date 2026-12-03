@@ -6358,7 +6358,7 @@ function M.dealersState(id)
     helper = S.autoIdx ~= nil and S.autoIdx.count > 0 }
   if not p then out.noPos = true return out end
   local pick
-  for i, row in ipairs(S.autoIdx and fuel.dealers(S.autoIdx, p.lat, p.lon, dealers.LIST_KM) or {}) do
+  for i, row in ipairs(dealers.listable(S.autoIdx and fuel.dealers(S.autoIdx, p.lat, p.lon, dealers.LIST_KM) or {})) do
     if i > dealers.LIST_MAX then break end
     out.list[#out.list + 1] = dealers.row(row.station, row.km)
     if row.station.id == id or (not id and i == 1) then pick = row end
@@ -6371,6 +6371,16 @@ function M.dealersState(id)
     local d = dealers.row(pick.station, pick.km)
     d.cars = dealers.stock(M.G, pick.station)
     for _, c in ipairs(d.cars) do c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil end
+    -- delivery to home or the HQ: the fee from this dealer
+    local s = pick.station
+    for _, to in ipairs({ 'home', 'hq' }) do
+      local at = M.dealerDropAt(to)
+      if at then
+        d.deliver = d.deliver or {}
+        d.deliver[#d.deliver + 1] = { to = to, name = to == 'hq' and 'HQ' or 'Home',
+          fee = dealers.deliveryFee(fuel.km(s.g[1], s.g[2], at[1], at[2])) }
+      end
+    end
     out.dealer = d
   end
   local inCar = g.car and not g.car.loaner and garage.inOwnCar(M.G, g)
@@ -6416,6 +6426,24 @@ function M.dealerBuyTry(id, model, key, keepCar, captured)
   end
   return ok, msg
 end
+-- Where a delivered car waits: home's or the HQ's point, nil when there is none.
+function M.dealerDropAt(to)
+  local c = S.career
+  local at = to == 'hq' and c.firm and c.firm.hq and c.firm.hq.g or to == 'home' and c.home and c.home.g
+  return type(at) == 'table' and at[1] and at or nil
+end
+function M.dealerDeliver(id, model, key, to)
+  local dealers = require('cargoEarth/dealers')
+  local g = S.career.garage
+  if not g.started then return false, 'Start a career first.' end
+  local s = S.autoIdx and fuel.byId(S.autoIdx, id)
+  if not s or not s.dealer then return false, 'Dealer not found.' end
+  local at = M.dealerDropAt(to)
+  if not at then return false, to == 'hq' and 'No HQ yet.' or 'No home yet.' end
+  local offer = dealers.find(M.G, s, model, key)
+  if not offer then return false, 'Not sold here.' end
+  return dealers.deliver(g, S.career, offer, to, fuel.km(s.g[1], s.g[2], at[1], at[2]), firm.capacity(S.career))
+end
 function M.dealersDo(name, id, model, key, keepCar)
   local ok, msg = false, 'Unknown action'
   if S.career.employment then
@@ -6423,6 +6451,9 @@ function M.dealersDo(name, id, model, key, keepCar)
   elseif name == 'buy' then
     local okCall, bought, why = pcall(M.dealerBuy, id, model, key, keepCar == true)
     if okCall then ok, msg = bought, why else ok, msg = garageSay(false, tostring(bought)) end
+  elseif name == 'deliver' then
+    local okCall, done, why = pcall(M.dealerDeliver, id, model, key, keepCar)   -- (keepCar: 'home' | 'hq' here)
+    if okCall then ok, msg = garageSay(done, why) else ok, msg = garageSay(false, tostring(done)) end
   elseif name == 'route' then
     local s = S.autoIdx and fuel.byId(S.autoIdx, id)
     if S.job then
@@ -6447,9 +6478,19 @@ function M.dealerRingTick(pose)
   S.dealerRing = S.dealerRing or { at = -1 }
   local dealerRing = S.dealerRing
   if S.clock >= dealerRing.at then
+    -- the listed dealers (as the New cars page has them) every 5 s, the nearest one every second
+    if S.clock >= (dealerRing.listAt or -1) then
+      local dealers = require('cargoEarth/dealers')
+      dealerRing.listAt = S.clock + 5
+      dealerRing.list = dealers.listable(fuel.dealers(S.autoIdx, pose.lat, pose.lon, dealers.LIST_KM))
+    end
     dealerRing.at = S.clock + 1
-    local near = fuel.dealers(S.autoIdx, pose.lat, pose.lon, 0.4)[1]
-    dealerRing.s = near and near.station or nil
+    local best, bestKm
+    for _, row in ipairs(dealerRing.list or {}) do
+      local d = fuel.km(pose.lat, pose.lon, row.station.g[1], row.station.g[2])
+      if d <= 0.4 and (not bestKm or d < bestKm) then best, bestKm = row.station, d end
+    end
+    dealerRing.s = best
   end
   local s = dealerRing.s
   if s then

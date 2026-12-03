@@ -2087,7 +2087,7 @@ angular.module('beamng.apps')
             '<div class="cep-pills"><span>{{ nc.d.dealer.makes }}</span><span ng-if="nc.d.dealer.town">{{ nc.d.dealer.town }}</span>' +
               '<span ng-if="nc.d.dealer.here" style="background:var(--ok)">On the lot</span></div>' +
             '<button class="cep-sm" style="margin-top:6px" ng-if="!nc.d.dealer.here" ng-click="ndo(\'route\', nc.d.dealer.id)">Route</button>' +
-            '<div class="cep-sub" ng-if="!nc.d.dealer.here">Buy on the lot.</div></div>' +
+            '<div class="cep-sub" ng-if="!nc.d.dealer.here">{{ nc.d.dealer.deliver ? "Buy on the lot, or have it delivered." : "Buy on the lot." }}</div></div>' +
           '<label class="cep-sub" ng-if="nc.d.tradeIn > 0"><input type="checkbox" ng-model="purchase.keep"> Keep my current car</label>' +
           '<div class="cep-sub" ng-if="nc.d.tradeIn > 0 && !purchase.keep">Trade-in: {{ fmt.money(nc.d.tradeIn) }}</div>' +
           '<div class="cep-sub" ng-if="nc.d.debt > 0" style="color:var(--tomato)">Pay your debt first ({{ fmt.money(nc.d.debt) }}).</div>' +
@@ -2103,7 +2103,9 @@ angular.module('beamng.apps')
             '<div class="cep-pills"><span>0 km</span><span>No wear</span></div></div>' +
             '<div class="cep-market-actions" style="align-items:stretch">' +
             '<button class="cep-sm" ng-class="{ghost: !nc.d.dealer.here || newPrice(c) > nc.d.money}" ng-disabled="!nc.d.dealer.here || nc.busy" ng-click="buyNew(c)">' +
-              'Buy {{ fmt.money(newPrice(c)) }}</button></div>' +
+              'Buy {{ fmt.money(newPrice(c)) }}</button>' +
+            '<button class="cep-sm ghost" ng-repeat="t in nc.d.dealer.deliver track by t.to" ng-disabled="nc.busy" ' +
+              'title="Delivery {{ fmt.money(t.fee) }}" ng-click="deliverNew(c, t.to)">{{ t.name }} {{ fmt.money(c.price + t.fee) }}</button></div>' +
             '<div class="cep-cardetail" ng-if="nc.detail === c.key">' +
               '<div class="cep-thumb big" role="img" aria-label="{{ c.name }}"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></div>' +
               '<div class="cep-specs"><div ng-repeat="r in carSpecs(c) track by r[0]"><span>{{ r[0] }}</span><b>{{ r[1] }}</b></div></div>' +
@@ -3753,6 +3755,14 @@ angular.module('beamng.apps')
         })
       }
       scope.buyNew = function (c) { scope.ndo('buy', scope.nc.d.dealer.id, c) }
+      scope.deliverNew = function (c, to) {
+        scope.nc.busy = true
+        lua('dealersDo', ['deliver', scope.nc.d.dealer.id, c.model, c.key, to], function (r) {
+          scope.nc.busy = false
+          takeNew(r)
+          if (r && r.msg) scope.g = angular.extend({}, scope.g, { msg: r.msg })
+        })
+      }
       scope.newPrice = function (c) { return c.price - (scope.purchase.keep ? 0 : (scope.nc.d.tradeIn || 0)) }
       scope.newKinds = function () {
         var have = {}, out = []

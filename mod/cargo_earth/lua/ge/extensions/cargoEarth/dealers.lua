@@ -29,7 +29,7 @@ M.ORIGINS = {
   { ASIA, { 'toyota', 'lexus', 'honda', 'acura', 'nissan', 'infiniti', 'mazda', 'mitsubishi', 'subaru', 'suzuki',
     'isuzu', 'daihatsu', 'hyundai', 'kia', 'genesis', 'ssangyong', 'kgm', 'byd', 'mg', 'geely', 'chery', 'haval',
     'great wall', 'nio', 'xpeng', 'omoda', 'jaecoo', 'lynk', 'leapmotor', 'dongfeng', 'baic', 'proton', 'perodua',
-    'tata', 'mahindra' } },
+    'tata', 'mahindra', 'maruti', 'nexa', 'morris garages', 'toyopet', 'lada', 'moskvich', 'uaz' } },
   { GERMAN, { 'volkswagen', 'vw', 'škoda', 'skoda', 'audi', 'bmw', 'mini', 'mercedes', 'mercedes-benz', 'porsche',
     'opel', 'vauxhall', 'seat', 'cupra', 'smart', 'volvo', 'polestar', 'saab' } },
   { FRENCH, { 'renault', 'peugeot', 'citroën', 'citroen', 'dacia', 'ds', 'alpine' } },
@@ -38,6 +38,34 @@ M.ORIGINS = {
     'lincoln', 'tesla' } },
   { LUXURY, { 'jaguar', 'land rover', 'range rover', 'bentley', 'rolls-royce', 'aston martin', 'lotus', 'mclaren' } },
 }
+
+-- Brand names in other scripts (Japanese, Russian, Chinese), found anywhere in the name: those scripts have no spaces
+-- between words, so they are plain text (Cyrillic is matched in lower case). Only names that are not part of other
+-- words ('宝' alone is in many names: not used).
+M.LOCAL = {
+  { ASIA, { 'トヨタ', 'トヨペット', 'レクサス', 'ホンダ', '日産', 'ニッサン', 'マツダ', '三菱', 'スバル', 'スズキ', 'ダイハツ',
+    'тойота', 'лексус', 'хонда', 'ниссан', 'мазда', 'мицубиси', 'субару', 'сузуки', 'хендэ', 'хендай', 'хёндэ', 'хундай',
+    'киа', 'чери', 'хавал', 'джили', 'лада', 'уаз', 'москвич', 'geely', 'exeed', 'changan', 'чанган',
+    '丰田', '本田', '日产', '马自达', '雷克萨斯', '比亚迪', '蔚来', '吉利', '长城', '哈弗', '小鹏', '现代', '起亚' } },
+  { GERMAN, { 'メルセデス', 'ベンツ', 'アウディ', 'フォルクスワーゲン', 'ポルシェ', 'ボルボ', 'ミニ',
+    'мерседес', 'ауди', 'фольксваген', 'бмв', 'шкода', 'порше', 'вольво', 'опель',
+    '奔驰', '宝马', '奥迪', '大众', '保时捷', '沃尔沃', '斯柯达' } },
+  { FRENCH, { 'プジョー', 'ルノー', 'シトロエン', 'рено', 'пежо', 'ситроен', '标致', '雪铁龙', '雷诺' } },
+  { ITALIAN, { 'フィアット', 'フェラーリ', 'ランボルギーニ', 'アルファロメオ', 'マセラティ', 'фиат', 'феррари',
+    '法拉利', '菲亚特', '玛莎拉蒂', '兰博基尼' } },
+  { AMERICAN, { 'フォード', 'シボレー', 'ジープ', 'テスラ', 'キャデラック', 'форд', 'шевроле', 'джип', 'тесла', 'кадиллак',
+    '福特', '雪佛兰', '别克', '凯迪拉克', '特斯拉', '林肯', '吉普' } },
+  { LUXURY, { 'ジャガー', 'ランドローバー', 'ベントレー', 'ягуар', 'ленд ровер', 'бентли', '捷豹', '路虎', '宾利' } },
+}
+
+-- Cyrillic capitals to lower case (UTF-8: А-П -> а-п, Р-Я -> р-я)
+local function lowerCyrillic(text)
+  return (text:gsub('\208([\144-\175])', function(c)
+    local b = c:byte()
+    if b < 160 then return '\208' .. string.char(b + 32) end
+    return '\209' .. string.char(b - 32)
+  end))
+end
 
 M.CAR_KINDS = { car = true, suv = true, van = true }
 M.TRUCK_KINDS = { van = true, rigid = true, semi = true }
@@ -55,18 +83,37 @@ function M.makes(name, brand, kind)
   if kind == 'truck' then return nil end
   local text = (' ' .. tostring(brand or '') .. ' ' .. tostring(name or '') .. ' '):lower()
   for up, low in pairs(UPPER) do text = text:gsub(up, low) end   -- (Lua lowers ASCII only: 'Škoda', 'CITROËN')
+  text = lowerCyrillic(text)
   local set, list = {}, {}
+  local function add(makes)
+    for _, make in ipairs(makes) do
+      if not set[make] then set[make], list[#list + 1] = true, make end
+    end
+  end
   for _, o in ipairs(M.ORIGINS) do
     for _, word in ipairs(o[2]) do
-      if hasWord(text, word) then
-        for _, make in ipairs(o[1]) do
-          if not set[make] then set[make], list[#list + 1] = true, make end
-        end
-        break
-      end
+      if hasWord(text, word) then add(o[1]) break end
+    end
+  end
+  for _, o in ipairs(M.LOCAL) do
+    for _, word in ipairs(o[2]) do
+      if text:find(word, 1, true) then add(o[1]) break end
     end
   end
   return #list > 0 and list or nil
+end
+
+-- Which dealers the phone lists (rows { station, km }, nearest first). A car dealer with no known brand is mostly a
+-- used-car lot, a parts shop or a rental (Overture files them all as car dealers: the 2026-12-03 check of 12 cities
+-- found 50-80 % of "car dealers" without a brand), so only branded car dealers and truck dealers are listed, unless
+-- there is none in range: then every dealer is (a rural area still gets new cars).
+function M.listable(rows)
+  local branded = {}
+  for _, row in ipairs(rows) do
+    local s = row.station
+    if s.dealer == 'truck' or M.makes(s.n, s.brand, s.dealer) then branded[#branded + 1] = row end
+  end
+  return #branded > 0 and branded or rows
 end
 
 -- A dealer's stock: { { model, key, name, kind, price } } cheapest first. place = { n, dealer = 'car'|'truck', brand }.
@@ -162,6 +209,30 @@ function M.buy(G, g, career, offer, opts)
     g.car.service = nil   -- upkeep.ensure makes it: a car with 0 km and condition 1 has every item fresh
   end
   return ok, msg, cost
+end
+
+-- Delivery to home or the HQ (Jan, 2026-12-03): order from anywhere, the car waits in My cars there. The fee follows
+-- the tow's rule: a call-out plus a rate per road km (straight km x ROAD_FACTOR).
+M.DELIVERY_BASE, M.DELIVERY_PER_KM, M.ROAD_FACTOR = 200, 20, 1.3
+function M.deliveryFee(km)
+  return math.floor((M.DELIVERY_BASE + M.DELIVERY_PER_KM * (tonumber(km) or 0) * M.ROAD_FACTOR) / 5 + 0.5) * 5
+end
+
+-- to: 'home' | 'hq'; km: straight km from the dealer; limit: how many cars may be owned. Returns ok, message, cost.
+function M.deliver(g, career, offer, to, km, limit)
+  if (g.debt or 0) > 0 then return false, 'Pay your debt first.' end
+  if g.pendingUsed then return false, 'Wait for your car to finish loading its parts.' end
+  if garage.ownedCount(g) >= limit then
+    return false, to == 'hq' and 'Every bay is taken.' or 'Garage full.'
+  end
+  local fee = M.deliveryFee(km)
+  local cost = offer.price + fee
+  if (career.money or 0) < cost then return false, string.format('Not enough money (%d CZK needed)', cost) end
+  career.money = career.money - cost
+  garage.park(g, { model = offer.model, key = offer.key, name = offer.name, km = 0, condition = 1, paid = offer.price,
+    new = true, firm = to == 'hq' or nil, fuel = { start = 1 } })
+  return true, string.format('%s bought for %d CZK + %d CZK delivery. Waiting at %s.', offer.name, offer.price, fee,
+    to == 'hq' and 'HQ' or 'home'), cost
 end
 
 return M

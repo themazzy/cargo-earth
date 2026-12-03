@@ -16,3 +16,9 @@ Real car and truck dealerships sell new cars: 0 km, no wear, no faults, a full t
   with 100 000 km is about 0.63 x and with 200 000 km about 0.5 x, so new is about 3-4 x those).
 - **Buying:** Garage > New cars lists dealers within 40 km, the picked one's stock and a Route button. Buy only on
   the lot (150 m; a blue ring of 60 m shows the lot when you are within 400 m). Trade-in or keep the old car, as with used cars.
+- **Delivery:** from any dealer's page, a new car can be delivered home or to HQ (where you have one) for
+  200 + 20 x road km (straight x 1.3). It waits in My cars there; it needs a free spot.
+- **Which dealers are listed (2026-12-03 check of 12 places in CZ, DE, USA, RU, IN, CN, JP, DK):** Overture files
+  used-car lots, parts shops and rentals as car dealers too; 50-80 % have no brand. So only branded car dealers and
+  truck dealers are listed, unless there is none within 40 km. Brand names in Japanese, Russian and Chinese count.
+  With that, every place had a dealer within 4.2 km and 3-6 of the 6 make groups within 20 km.
