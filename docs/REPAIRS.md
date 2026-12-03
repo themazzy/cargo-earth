@@ -126,8 +126,9 @@ stays half way, so nothing comes due all at once.
     workshop, whose overhaul mends it);
   - gearbox worn out, driven on: it breaks (the game's own gearbox part at no integrity, so it will not drive; a tow).
 - Worn tyres and brakes: each wheel has its own chance (`upkeep.itemChance`, by how far that item is overdue), so
-  ignored, more go, up to four (`b.wheels`, the next ones round from the first). Each extra wheel adds one service to
-  the roadside bill. Trailers too.
+  ignored, more go, up to every wheel it has (`upkeep.maxWheels`: its own count from the car report, else 4 for a car or
+  van, 6 for a box truck, 10 for a semi, 2/4/6 for small/medium/large trailers). Each extra wheel adds a service to the
+  roadside bill (a truck's wheels share it: 4/wheels of a service each). Trailers too.
   Rings, knock and gasket are set by name through the engine's thermals (a plain integrity number blows them all) and
   make the overhaul due. A coolant service mends the leak; the rest stays until the overhaul or a new engine
   (`car.engineDamage`, carried with a spare engine). Applied again after a reset.

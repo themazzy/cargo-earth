@@ -3146,6 +3146,14 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   local tb = { id = 'tyres', wheel = 5, cost = 10 }
   assert(upkeep.moreWheel(trike, tb) and upkeep.moreWheel(trike, tb) and not upkeep.moreWheel(trike, tb), 'three at most')
   assert(upkeep.maxWheels({ isTrailer = true, vclass = 'trailer_s' }) == 2, 'a small trailer has two')
+  -- trucks: every wheel counts, not just four (Jan); their many wheels share a service's price
+  local semi = { model = 'us_semi', wheelCount = 10 }
+  local sb = { id = 'tyres', wheel = 0, cost = 0 }
+  local n = 1
+  while upkeep.moreWheel(semi, sb) do n = n + 1 end
+  assert(n == 10 and #upkeep.wheelsOf(sb) == 10, 'all ten wheels')
+  assert(math.abs(sb.cost - 9 * upkeep.cost(semi, 'tyres') * 0.4) <= 9 * 5, 'shared price ' .. sb.cost)
+  assert(upkeep.maxWheels({ model = 'us_semi' }) == 10 and upkeep.maxWheels({ isTrailer = true, vclass = 'trailer_l' }) == 6)
   -- a parked car keeps its breakdown: no driver for it until the headquarters repairs it
   local fleet, garage = require('cargoEarth/fleet'), require('cargoEarth/garage')
   local parkedCar = { fleetId = 99, name = 'Broken Pigeon', model = 'pigeon', km = 0,

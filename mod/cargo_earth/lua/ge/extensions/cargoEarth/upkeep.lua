@@ -225,31 +225,32 @@ function M.itemChance(car, id, km)
   return math.min(M.MAX_CHANCE, math.max(0, share - 1) * M.PER_KM * (km or 1))
 end
 
--- Worn tyres and brakes (Jan): each wheel has its own chance, so ignored, more of them go. The wheels a breakdown hit,
--- counted the way the car side counts (cargoEarth/gamecar WHEEL_VLUA wraps them round its wheels).
-M.MAX_WHEELS = 4
+-- Worn tyres and brakes (Jan): each wheel has its own chance, so ignored, more of them go, up to all of
+-- them. The wheels a breakdown hit, counted the way the car side counts (cargoEarth/gamecar WHEEL_VLUA wraps them round its wheels).
 function M.wheelsOf(b)
   if type(b) ~= 'table' then return {} end
   if type(b.wheels) == 'table' and #b.wheels > 0 then return b.wheels end
   return { tonumber(b.wheel) or 0 }
 end
--- One more wheel goes (the next one round from the first, so no wheel twice); each costs another service to put right.
--- True when it did; false once MAX_WHEELS are gone.
--- How many wheels can go: the car's own count once its report was read (car.wheelCount), a small trailer's two.
+-- How many wheels can go (Jan: every wheel a truck or trailer has): the vehicle's own count once its report was read
+-- (car.wheelCount), else a typical count for its class.
+M.WHEELS_BY_TIER = { car = 4, suv = 4, van = 4, rigid = 6, semi = 10, trailer_s = 2, trailer_m = 4, trailer_l = 6 }
 function M.maxWheels(car)
   local n = type(car) == 'table' and tonumber(car.wheelCount)
-  if not n and type(car) == 'table' and car.vclass == 'trailer_s' then n = 2 end
-  return math.min(M.MAX_WHEELS, n or M.MAX_WHEELS)
+  if n and n >= 1 then return math.floor(n) end
+  return M.WHEELS_BY_TIER[M.tier(car)] or 4
 end
+-- One more wheel goes (the next one round from the first, so no wheel twice). True when it did; false once all are gone.
 function M.moreWheel(car, b)
   local list = M.wheelsOf(b)
-  if #list >= M.maxWheels(car) then return false end   -- no wheel twice, however few it has (Codex)
+  if #list >= M.maxWheels(car) then return false end   -- every wheel it has, none twice (Codex)
   local first = tonumber(b.wheel) or 0
   local copy = {}
   for i, w in ipairs(list) do copy[i] = w end
   b.wheels = copy
   b.wheels[#b.wheels + 1] = first + #list
-  b.cost = (tonumber(b.cost) or 0) + round5(M.cost(car, b.id))
+  -- a car's wheel costs a whole service more; a truck's many wheels share it (a service covers them all)
+  b.cost = (tonumber(b.cost) or 0) + round5(M.cost(car, b.id) * math.min(1, 4 / M.maxWheels(car)))
   return true
 end
 
