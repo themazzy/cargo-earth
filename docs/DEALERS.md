@@ -26,3 +26,5 @@ Real car and truck dealerships sell new cars: 0 km, no wear, no faults, a full t
 - **Factory orders (Jan):** a branded dealer also lists every other installed make as a factory order (the cheapest
   config of each model) at `ORDER_MARKUP` 1.10 x its new price, bought on the lot or delivered like the rest, so every
   make is reachable everywhere.
+- **Trailers (Jan):** truck dealers and Overture `trailer_dealer` places (a third dealer kind, `"trailer"`) list the new
+  trailers of Garage > Trailers at the same prices, delivered home or to the HQ yard. Trailer dealers sell no cars.

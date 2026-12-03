@@ -116,4 +116,9 @@ assert(okD, msgD)
 assert(rich.money == 100000 - offer.price - 460 and #gd.parked == 1 and gd.parked[1].new and gd.parked[1].firm
   and gd.parked[1].km == 0, msgD)
 assert(not dealers.deliver(gd, rich, offer, 'home', 10, 1), 'no free spot')
+-- trailer dealers: no cars, listed, trailers on the page
+assert(#dealers.stock(G, { n = 'Schmitz Cargobull', dealer = 'trailer', brand = '' }) == 0)
+assert(dealers.makesText({ n = 'X', dealer = 'trailer' }) == 'Trailers')
+assert(dealers.row({ id = 't', n = 'X', dealer = 'trailer', town = '' }, 1).trailers)
+assert(#dealers.listable({ { station = { n = 'Trailer Centre', dealer = 'trailer' }, km = 1 }, rows[1] }) == 1)
 print('Dealers: other scripts, branded listing and delivery checked')

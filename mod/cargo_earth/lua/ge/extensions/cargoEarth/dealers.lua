@@ -94,7 +94,7 @@ end
 
 -- The BeamNG makes a dealer sells ({ 'ETK', ... }), nil when it sells every make (no brand known, or a truck dealer).
 function M.makes(name, brand, kind)
-  if kind == 'truck' then return nil end
+  if kind == 'truck' or kind == 'trailer' then return nil end
   local text = (' ' .. tostring(brand or '') .. ' ' .. tostring(name or '') .. ' '):lower()
   for up, low in pairs(UPPER) do text = text:gsub(up, low) end   -- (Lua lowers ASCII only: 'Škoda', 'CITROËN')
   text = lowerCyrillic(text)
@@ -125,7 +125,7 @@ function M.listable(rows)
   local branded = {}
   for _, row in ipairs(rows) do
     local s = row.station
-    if s.dealer == 'truck' or M.makes(s.n, s.brand, s.dealer) then branded[#branded + 1] = row end
+    if s.dealer ~= 'car' or M.makes(s.n, s.brand, s.dealer) then branded[#branded + 1] = row end
   end
   return #branded > 0 and branded or rows
 end
@@ -133,6 +133,7 @@ end
 -- A dealer's stock: { { model, key, name, kind, price } } cheapest first. place = { n, dealer = 'car'|'truck', brand }.
 -- When the dealer's makes have nothing installed, it sells every make (a brand's stand-ins could be a removed mod).
 function M.stock(G, place)
+  if place.dealer == 'trailer' then return {} end   -- trailers only (Garage > Trailers' new ones)
   local kinds = place.dealer == 'truck' and M.TRUCK_KINDS or M.CAR_KINDS
   local makes = M.makes(place.n, place.brand, place.dealer)
   local function collect(makeSet)
@@ -213,7 +214,8 @@ end
 -- A dealer for the phone's list.
 function M.row(s, km)
   return { id = s.id, name = s.n, town = s.town ~= '' and s.town or nil, km = math.floor(km * 10 + 0.5) / 10,
-    makes = M.makesText(s), truck = s.dealer == 'truck' or nil, here = km <= M.BUY_RADIUS_KM or nil }
+    makes = M.makesText(s), truck = s.dealer == 'truck' or nil, here = km <= M.BUY_RADIUS_KM or nil,
+    trailers = (s.dealer == 'truck' or s.dealer == 'trailer') or nil }
 end
 
 -- One stock entry by model and key, or nil.
@@ -225,7 +227,8 @@ end
 
 -- What the phone shows of a dealer's makes: 'ETK', 'Ibishu, Hirochi', 'All makes'.
 function M.makesText(place)
-  if place.dealer == 'truck' then return 'Vans and trucks' end
+  if place.dealer == 'truck' then return 'Vans, trucks, trailers' end
+  if place.dealer == 'trailer' then return 'Trailers' end
   local makes = M.makes(place.n, place.brand, place.dealer)
   return makes and table.concat(makes, ', ') or 'All makes'
 end

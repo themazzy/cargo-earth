@@ -2097,6 +2097,15 @@ angular.module('beamng.apps')
             '<button class="cep-chip" ng-class="{on: !nc.kind}" ng-click="nc.kind = null">All</button>' +
             '<button class="cep-chip" ng-repeat="k in newKinds() track by k.id" ng-class="{on: nc.kind === k.id}" ' +
               'ng-click="nc.kind = (nc.kind === k.id ? null : k.id)">{{ k.name }}</button></div>' +
+          // a truck or trailer dealer also sells new trailers (the Trailers tab's list and prices; delivered to your yard)
+          '<div class="cep-label" ng-if="nc.d.dealer.trailers && tp.shop.length">New trailers</div>' +
+          '<div class="cep-sub" ng-if="nc.d.dealer.trailers && tp.shop.length">Delivered home or to the HQ yard.</div>' +
+          '<div class="cep-card" ng-if="nc.d.dealer.trailers" ng-repeat="n in tp.shop track by n.id">' +
+            '<div class="cep-keyval"><strong style="white-space:normal">{{ n.name }}</strong><strong style="white-space:nowrap">{{ fmt.money(n.price) }}</strong></div>' +
+            '<div class="cep-pills"><span>{{ n.pulls === "semi" ? "Tractor" : n.pulls === "pintle" ? "Box truck, pintle hook" : "Tow hitch" }}</span><span ng-if="n.boxes">{{ n.boxes }} cargo boxes</span>' +
+              '<span ng-if="n.payload">{{ fmt.kg(n.payload) }}</span></div>' +
+            '<div class="cep-sub" ng-if="n.carries">{{ n.carries }}</div>' +
+            '<button class="cep-sm go" style="margin-top:6px" ng-disabled="!n.can" ng-click="tdo(\'buyNew\', n.id)">Buy new</button></div>' +
           '<div class="cep-market-card" ng-repeat="c in newCars() track by (c.model + \'/\' + c.key)"><div style="flex:1;min-width:0">' +
             '<div class="cep-cartop"><button class="cep-thumb" ng-click="nc.detail = (nc.detail === c.key ? null : c.key)" ' +
               'aria-label="Show details" title="Show details"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></button><div>' +
@@ -3742,7 +3751,11 @@ angular.module('beamng.apps')
         if (newBusy || destroyed) return
         newBusy = true
         newPollAt = Date.now()
-        lua('dealersState', [scope.nc.id], function (r) { newBusy = false; takeNew(r) })
+        lua('dealersState', [scope.nc.id], function (r) {
+          newBusy = false
+          takeNew(r)
+          if (r && r.dealer && r.dealer.trailers && !scope.tp) scope.loadTrailers()
+        })
       }
       scope.openNew = function () { scope.gview = 'new'; scope.loadNew() }
       scope.pickDealer = function (id) { scope.nc.id = id; scope.nc.kind = null; scope.nc.order = false; scope.loadNew() }
