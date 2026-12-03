@@ -290,6 +290,11 @@ function M.tick(core, dt)
             -- kept unrounded, so many small scrapes add up as one big knock would
             t.damageOwed = (tonumber(t.damageOwed) or t.repair or 0) + (dmg - before) * garage.REPAIR_PER_DAMAGE
             t.repair = math.min(round5(pool.value(t) * garage.REPAIR_CAP), round5(t.damageOwed))
+            -- kept at once (a reset right after the crash would erase it, Codex), and again once it has settled
+            if not l.capturing then
+              l.capturing = true
+              if not damage.captureTrailer(core.G, vid, t, function() l.capturing = nil end) then l.capturing = nil end
+            end
             l.snapAt = clock + M.SNAP_AFTER_S
           end
         end
@@ -397,7 +402,8 @@ end
 -- A reset (R, recover, Unstuck) puts the trailer back as new in the game: its dents and breakdown go back on.
 function M.onReset(core, vid)
   for _, l in pairs(live) do
-    if l.vid == vid then l.fresh, l.seen, l.on, l.busy = true, clock, nil, nil end
+    -- the settled capture would keep the reset shape: the one taken at the crash stands
+    if l.vid == vid then l.fresh, l.seen, l.on, l.busy, l.snapAt = true, clock, nil, nil, nil end
   end
 end
 

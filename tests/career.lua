@@ -7146,6 +7146,15 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     assert(states[before + 1] and states[before + 1].action == 'capture', 'saved before it was towed')
     advance(core, 12)
     assert(t.place == 'out' and out == t.id, 'and is on the hitch again')
+    -- new dents are kept at once, so a reset right after the crash cannot erase them (Codex)
+    advance(core, 12)
+    before = #states
+    dmg = dmg + 2000
+    advance(core, 1)
+    assert(states[before + 1] and states[before + 1].action == 'capture', 'kept at the crash')
+    core.onVehicleResetted(77)
+    advance(core, 12)
+    for i = before + 2, #states do assert(states[i].action ~= 'capture', 'the reset shape is not kept') end
     -- a capture that comes back after a repair is old: dropped (Codex)
     local snapshots2 = require('cargoEarth/damage')
     local hold = core.G.vehicleState
