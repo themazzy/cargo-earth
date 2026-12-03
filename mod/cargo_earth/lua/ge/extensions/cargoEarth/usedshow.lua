@@ -46,7 +46,7 @@ end
 -- refZ: a height near there. True once it stands there; false while it waits for a safe spot (call again).
 function M.place(l, x, y, refZ, doorX, doorY, now)
   if shown and shown.id == l.id and M.alive() then return true end
-  M.remove()
+  if shown then M.remove() end   -- (another listing's car; seen, the steady check, is kept between tries)
   local trailers = require('cargoEarth/trailers')
   local marker = require('cargoEarth/marker')
   local ok, cx, cy, cz = pcall(marker.roadEdge, x, y, refZ, doorX or x, doorY or y, 80)
