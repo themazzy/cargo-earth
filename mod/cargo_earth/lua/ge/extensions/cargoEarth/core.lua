@@ -6311,7 +6311,13 @@ function M.dealersState(id)
   return out
 end
 -- Buys a new car at dealer `id` (you must be on its lot). keepCar parks the current car in My cars.
+-- (also the callback when the outgoing car's damage is saved first: it says, records and saves the purchase itself)
 function M.dealerBuy(id, model, key, keepCar, captured)
+  local ok, msg = M.dealerBuyTry(id, model, key, keepCar, captured)
+  if msg == nil then return ok, msg end   -- (waiting for the outgoing car's damage: said by captureOutgoing)
+  return garageSay(ok, msg)               -- the money history line, the save and the message
+end
+function M.dealerBuyTry(id, model, key, keepCar, captured)
   if S.job then return false, 'Finish the order first' end
   local dealers = require('cargoEarth/dealers')
   local g = S.career.garage
@@ -6347,8 +6353,7 @@ function M.dealersDo(name, id, model, key, keepCar)
     ok, msg = false, 'End company work first.'
   elseif name == 'buy' then
     local okCall, bought, why = pcall(M.dealerBuy, id, model, key, keepCar == true)
-    if okCall then ok, msg = bought, why else ok, msg = false, tostring(bought) end
-    garageSay(ok, msg)   -- the money history line, the save and the message
+    if okCall then ok, msg = bought, why else ok, msg = garageSay(false, tostring(bought)) end
   elseif name == 'route' then
     local s = S.autoIdx and fuel.byId(S.autoIdx, id)
     if S.job then
