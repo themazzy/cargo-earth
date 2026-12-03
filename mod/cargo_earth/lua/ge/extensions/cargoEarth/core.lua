@@ -3386,7 +3386,7 @@ function M.phoneState()
   local broke = bg.started and bg.car and not bg.car.loaner and bg.car.breakdown
   if type(broke) == 'table' and S.phone.breakdownHidden ~= broke and garage.inOwnCar(M.G, bg) then
     out.breakdown = { text = broke.text, cost = tonumber(broke.cost) or 0, msg = S.phone.breakdownMsg,
-      stops = upkeep.stops(broke) or nil }
+      stops = upkeep.stops(broke) or nil, big = upkeep.big(broke) or nil }
     -- an insured car's free roadside call, and the spare when it is a flat tyre (cargoEarth/repairs)
     local okR, rinfo = pcall(M.repairInfo)
     if okR and rinfo then
@@ -5207,14 +5207,18 @@ function M.breakdownRoll(g)
   local km = S.wearKm
   S.wearKm = 0
   if not b then
-    if chance > 0 and M.random() < chance then
-      local failure = upkeep.breakdown(car, M.random)
+    local failure = chance > 0 and M.random() < chance and upkeep.breakdown(car, M.random) or nil
+    if failure then
       car.breakdown, S.breakdownSaid = failure, failure   -- kept with the car: saved, and it stays broken when parked
       phoneSound('cancelled')
-      say(failure.text .. string.format(' Roadside help: %d CZK (on the phone).', failure.cost), 10)
-      if failure.id == 'oil' then M.reapplyFaults() else M.applyBreakdown() end
+      say(failure.text, 10)
+      if failure.id == 'tyres' or failure.id == 'brakes' then M.applyBreakdown() else M.reapplyFaults() end
       saveCareer()
     end
+    -- worn clutch, gearbox and engine weaken as the km add up: the car gets them when they change
+    local sig = M.wearSig(car)
+    if S.wearSig ~= nil and sig ~= S.wearSig then M.reapplyFaults() end
+    S.wearSig = sig
   elseif b.id == 'oil' and not b.seized then
     if chance > 0 and M.random() < chance then
       b.seized, b.text, S.stallAt, S.breakdownSaid = true, upkeep.SEIZED, 0, b
@@ -5226,6 +5230,16 @@ function M.breakdownRoll(g)
       say('The hot engine stalled. Start it again, and get the oil changed.', 6)
     end
   end
+end
+
+-- The wear the car has now, in steps of 0.05 (a new step: applied to the car).
+function M.wearSig(car)
+  local parts = {}
+  for _, id in ipairs({ 'clutch', 'gearbox', 'engine' }) do
+    local lvl = (upkeep.nativeWear(car) or {})[id] or 1
+    parts[#parts + 1] = string.format('%.2f', math.floor(lvl * 20 + 0.5) / 20)
+  end
+  return table.concat(parts, '|')
 end
 
 -- Puts the breakdown's effect on the car you drive: a flat tyre or a failed brake (a hot engine comes with the
@@ -5445,7 +5459,10 @@ function M.repairInfo()
   local free = repairs.freeRoadside(car, insured, now)
   local crashFlats = 0
   for _, row in ipairs(r.rows) do if row.id:find('^flat:') then crashFlats = crashFlats + 1 end end
-  if type(car.breakdown) == 'table' then
+  if type(car.breakdown) == 'table' and upkeep.big(car.breakdown) then
+    -- a worn clutch, gearbox or engine: a repair shop's job (Garage › Service there)
+    out.wearBig = { id = car.breakdown.id, away = M.repairHere('big') }
+  elseif type(car.breakdown) == 'table' then
     out.roadside = { kind = 'breakdown', cost = free and 0 or (tonumber(car.breakdown.cost) or 0) }
   elseif crashFlats > 0 and not r.canSpare then
     out.roadside = { kind = 'tyre', cost = free and 0 or M.roadsideTyreCost(car, crashFlats) }
@@ -5638,6 +5655,7 @@ local function garageRoadside()
     if g.car then g.car.breakdown = nil end
     return M.roadsideTyre()
   end
+  if upkeep.big(failure) then return false, require('cargoEarth/repairs').whereText('big') end
   if not M.stopped() then return false, 'Stop the car.' end
   failure.cost = tonumber(failure.cost) or 0
   upkeep.normalize(failure)
@@ -5650,6 +5668,7 @@ local function garageRoadside()
   M.breakdownFixed(failure)
   saveCareer()
   local what = failure.id == 'tyres' and 'New tyre' or failure.id == 'brakes' and 'Brake fixed'
+    or failure.id == 'coolant' and 'Coolant changed'
     or failure.seized and 'Engine freed, oil changed' or 'Oil changed'
   local msg = string.format('%s %s%s.', what,
     free and '(free)' or string.format('(-%d CZK)', failure.cost),
@@ -5808,6 +5827,9 @@ local function serviceSpot()
   local homeFactor = p and not p.camera and (p.speed or 0) <= M.STOP_SPEED and home.factorHere(S.career, 'workshop', p)
   if homeFactor then return 'your home workshop', homeFactor end
   if not p or p.camera or (p.speed or 0) > M.STOP_SPEED then return nil end
+  -- a repair shop does every service, the big ones too
+  local shop = S.autoIdx and fuel.nearest(S.autoIdx, p.lat, p.lon, 'garage', require('cargoEarth/repairs').SHOP_RADIUS_KM)
+  if shop then return shop.n or 'the repair shop', 1 end
   for _, kind in ipairs({ fuel.stationKind('gasoline'), fuel.stationKind('electric') }) do
     local station, km = fuel.nearest(S.fuelIdx, p.lat, p.lon, kind, 1)
     if station and km * 1000 <= fuel.STATION_RADIUS then return station.n or 'the fuel station', 1 end
@@ -5832,7 +5854,27 @@ local function garageService(id, item)
     if not where then return false, 'Drive to a fuel station, your home workshop or your headquarters for a service.' end
   end
   local broken = car.breakdown
-  local ok, msg = upkeep.service(c, car, item and item ~= '' and { item } or nil, factor, where)
+  local ids = item and item ~= '' and { item } or nil
+  -- the clutch, gearbox and engine at a repair shop, home or the headquarters only (Jan's part B places)
+  if car == g.car and not require('cargoEarth/repairs').canHere('big', M.repairPlace()) then
+    if ids and upkeep.byId[item] and upkeep.byId[item].big then return garageSay(false, require('cargoEarth/repairs').whereText('big')) end
+    if not ids then
+      ids = {}
+      for _, row in ipairs(upkeep.state(car).items) do
+        if row.soon and not upkeep.byId[row.id].big then ids[#ids + 1] = row.id end
+      end
+      if #ids == 0 then return garageSay(false, require('cargoEarth/repairs').whereText('big')) end
+    end
+  end
+  -- a big job takes play time (repair time by size, Jan)
+  local minutes = 0
+  for _, row in ipairs(upkeep.state(car).items) do
+    local listed = false
+    for _, id in ipairs(ids or {}) do if id == row.id then listed = true end end
+    if (listed or (not ids and row.soon)) and upkeep.BIG_MIN[row.id] then minutes = minutes + upkeep.BIG_MIN[row.id] end
+  end
+  local ok, msg = upkeep.service(c, car, ids, factor, where)
+  if ok and car == g.car and minutes > 0 then M.passTime(minutes, 'Repair') end
   if ok and car == g.car then
     M.reapplyFaults()   -- serviced brakes stop as new again (a brake breakdown not serviced now goes on again)
     if broken and not car.breakdown then M.breakdownFixed(broken) end
@@ -6044,6 +6086,16 @@ function M.garageState()
     local where, factor = serviceSpot()
     out.upkeep = upkeep.state(g.car, factor)
     out.upkeep.where = where
+    -- the clutch, gearbox and engine wait for a repair shop, home or HQ: the button services the rest
+    local repairs = require('cargoEarth/repairs')
+    if not repairs.canHere('big', M.repairPlace()) then
+      local cost, n, big = 0, 0, false
+      for _, it in ipairs(out.upkeep.items) do
+        if it.soon and upkeep.byId[it.id].big then big = true
+        elseif it.soon then cost, n = cost + it.cost, n + 1 end
+      end
+      if big then out.upkeep.bigAway, out.upkeep.dueCost, out.upkeep.due = repairs.whereText('big'), cost, n end
+    end
     local list = require('cargoEarth/faults').state(g.car, factor)
     out.faults = #list > 0 and list or nil
   end

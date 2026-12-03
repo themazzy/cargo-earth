@@ -89,6 +89,30 @@ Your own trailers now break down and get repaired like cars (Jan picked this on 
 - **Tow.** Your own empty trailer comes along: +50 % of the paid tow (the free call never covers the trailer). It's
   stored at the place and put back on the hitch there. A job's or the company's trailer must still be unhitched first.
 
+## More car wear (2026-12-03)
+
+Jan picked more wear: coolant, clutch, gearbox and engine. No random faults (Jan). The average upkeep cost per km
+stays where it was (`upkeep.costPerKm`: 0.304 CZK/km for a car before, about 0.30 now), so every price was cut.
+
+| Item | Every | Price (car) | Breakdown | Where |
+| --- | --- | --- | --- | --- |
+| Oil change | 800 km | 45 (was 60) | hot engine, stalls, seizes | station, shop, home, HQ |
+| Tyres | 2,500 km | 225 (was 300) | one tyre bursts | station, shop, home, HQ |
+| Brakes | 1,600 km | 125 (was 175) | one brake fails | station, shop, home, HQ |
+| Coolant | 3,000 km | 45 | overheating, low power | station, shop, home, HQ |
+| Clutch | 15,000 km | 445 | slips (90 min job) | shop, home, HQ |
+| Gearbox | 30,000 km | 445 | drags (2 h job) | shop, home, HQ |
+| Engine overhaul | 40,000 km | 665 | low power, misfires (3 h job) | shop, home, HQ |
+
+- The clutch, gearbox and engine weaken in the car from 70 % of their interval, down to *worn* when due. This uses
+  the game's own part condition (`upkeep.nativeWear` → `faults.native` → `gamecar.applyCondition`). It's applied again
+  whenever the wear moves a step (0.05). The clutch is now its own device group (`FAULT` clutch), separate from the gearbox.
+- Their breakdown needs a repair shop, home or HQ (Garage › Service there). Roadside help can't fix it. The car
+  still drives, slowly. The phone card offers Tow instead of Roadside help.
+- Repair shops now count as a service spot for every item.
+- Hard launches don't add wear. The game's own clutch heat already punishes them.
+- Electric cars: tyres and brakes only.
+
 ## Untested in game
 
 Check these in game:

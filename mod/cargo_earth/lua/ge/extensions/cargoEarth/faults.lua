@@ -122,7 +122,7 @@ function M.onBuy(car, list)
   end
 end
 
--- What the game applies to the car: { engine = integrity, gearbox = integrity, brakes = share } or nil.
+-- What the game applies to the car: { engine, gearbox, clutch = integrity, brakes = share } or nil.
 function M.native(car)
   if type(car) ~= 'table' then return nil end
   local out
@@ -130,6 +130,11 @@ function M.native(car)
   local b = car.breakdown
   if type(b) == 'table' and b.id == 'oil' and b.v == 2 then
     out = { engine = require('cargoEarth/upkeep').OIL_ENGINE }
+  end
+  -- worn clutch, gearbox and engine with the km (cargoEarth/upkeep wear), and an overheating engine
+  for id, level in pairs(require('cargoEarth/upkeep').nativeWear(car) or {}) do
+    out = out or {}
+    out[id] = math.min(out[id] or 1, level)
   end
   if type(car.faults) ~= 'table' then return out end
   for id, level in pairs(car.faults) do

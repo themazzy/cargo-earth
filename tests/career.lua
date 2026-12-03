@@ -6411,7 +6411,7 @@ test('used cars: some come with worn components that lower the price, need fixin
   local l = { model = 'covet', kind = 'car', faults = { { id = 'engine', level = 0.5 }, { id = 'tyres' } } }
   local _, sum = faults.describe(l)
   assert(sum == faults.cost(l, 'engine') + upkeep.cost(l, 'tyres') and sum > 0)
-  assert(faults.price(10000, l) == 10000 - math.floor(sum * faults.PRICE_SHARE / 5 + 0.5) * 5)
+  assert(faults.price(10000, l) == math.floor((10000 - sum * faults.PRICE_SHARE) / 5 + 0.5) * 5)
   assert(faults.price(500, l) == 200, 'never below 40 %')
   assert(faults.cost({ model = 'us_semi', kind = 'semi' }, 'engine') > faults.cost(l, 'engine'), 'a truck engine costs more')
 
@@ -7199,4 +7199,58 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
   core.G.vehicleState, core.G.breakdownApply, core.G.repair = nil, nil, nil
   for _, n in ipairs(names) do tr[n] = saved[n] end
   assert(ok, err)
+end)
+
+test('more car wear: coolant, clutch, gearbox and engine, at the same cost per km, big jobs at a workshop', function()
+  local upkeep = require('cargoEarth/upkeep')
+  local car = { model = 'pigeon' }
+  -- Jan's rule: the average upkeep cost per km does not go up (0.304 CZK/km with oil, tyres and brakes before)
+  local perKm = upkeep.costPerKm(car)
+  assert(perKm <= 0.304 and perKm >= 0.29, 'cost per km ' .. perKm)
+  -- electric cars and trailers: tyres and brakes only
+  local ev = { model = 'x', fuel = { tanks = { main = { kind = 'electric' } } } }
+  assert(#upkeep.items(ev) == 2 and #upkeep.items({ isTrailer = true }) == 2 and #upkeep.items(car) == 7)
+  -- an old save's car gets the new items, as worn as the car
+  local old = { model = 'pigeon', condition = 0.5, service = { oil = 10, tyres = 20, brakes = 30 } }
+  local s = upkeep.ensure(old)
+  assert(s.oil == 10 and s.clutch == 0.5 * 15000 and s.engine == 0.5 * 40000, 'new items start worn')
+  -- wear in the car: as new until 70 % of the interval, then down to worn; failed after its breakdown
+  local w = { model = 'pigeon', service = { clutch = 0.5 * 15000, gearbox = 0, engine = 0 } }
+  assert(upkeep.nativeWear(w) == nil, 'as new')
+  w.service.clutch = 0.85 * 15000
+  local lvl = upkeep.nativeWear(w).clutch
+  assert(lvl < 1 and lvl > upkeep.WORN.clutch.worn, 'weakening ' .. lvl)
+  w.service.clutch = 1.2 * 15000
+  assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.worn, 'worn')
+  w.breakdown = { id = 'clutch', v = 2 }
+  assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.fail and upkeep.big(w.breakdown), 'failed')
+  w.breakdown = { id = 'coolant', v = 2 }
+  assert(upkeep.nativeWear(w).engine == upkeep.COOLANT_ENGINE, 'overheating')
+  local native = require('cargoEarth/faults').native(w)
+  assert(native.clutch and native.engine == upkeep.COOLANT_ENGINE, 'the game gets the wear')
+  -- in the career: a worn-out clutch cannot be fixed by the roadside or at the pumps, only at a workshop
+  local core, st = fresh()
+  local g = st.career.garage
+  st.career.money, g.debt = 5000, 0
+  upkeep.ensure(g.car)
+  g.car.service.clutch = 16000
+  g.car.breakdown = { id = 'clutch', v = 2, text = 'Clutch worn out. It slips.', cost = 0, wheel = 0 }
+  local out = core.garageDo('roadside')
+  assert(g.car.breakdown and out.msg == 'Go to a workshop, home or HQ.', tostring(out.msg))
+  local realPlace = core.repairPlace
+  core.repairPlace = function() return 'station', 'Pumps' end
+  out = core.garageState()
+  assert(out.upkeep.bigAway and out.fix.wearBig, 'told where to go')
+  out = core.garageDo('service', 'current', 'clutch')
+  assert(g.car.breakdown, 'not at the pumps: ' .. tostring(out.msg))
+  -- a repair shop where the car stands: the clutch is done there, and it takes time
+  core.repairPlace = realPlace
+  local fuel = require('cargoEarth/fuel')
+  st.autoIdx = fuel.index()
+  fuel.addPack(st.autoIdx, { stations = { { 'g1', pose.lat, pose.lon, 'Auto Fix', 'g', 'Town' } } })
+  local played = st.career.activeSeconds or 0
+  out = core.garageDo('service', 'current', 'clutch')
+  st.autoIdx = nil
+  assert(not g.car.breakdown and g.car.service.clutch == 0, 'new clutch: ' .. tostring(out.msg))
+  assert((st.career.activeSeconds or 0) >= played + upkeep.BIG_MIN.clutch * 60, 'a big job takes time')
 end)

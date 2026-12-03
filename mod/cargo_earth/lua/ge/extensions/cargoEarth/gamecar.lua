@@ -681,8 +681,8 @@ local FLOORS = { combustionEngine = 0.4, frictionClutch = 0.5, centrifugalClutch
   dctGearbox = 0.5, manualGearbox = 0.88, automaticGearbox = 0.88, cvtGearbox = 0.88, sequentialGearbox = 0.88,
   rangeBox = 0.88, differential = 0.85, splitShaft = 0.85, shaft = 0.95, supercharger = 0.6,
   torsionReactor = 0, multiShaft = 0, viscousClutch = 0, genericTorqueProvider = 0, electricMotor = 0 }
-local FAULT = { combustionEngine = 'engine', frictionClutch = 'gearbox', centrifugalClutch = 'gearbox',
-  torqueConverter = 'gearbox', dctGearbox = 'gearbox', manualGearbox = 'gearbox', automaticGearbox = 'gearbox',
+local FAULT = { combustionEngine = 'engine', frictionClutch = 'clutch', centrifugalClutch = 'clutch',
+  torqueConverter = 'clutch', dctGearbox = 'gearbox', manualGearbox = 'gearbox', automaticGearbox = 'gearbox',
   cvtGearbox = 'gearbox', sequentialGearbox = 'gearbox' }
 if not partCondition or not partCondition.initConditions then return end
 local parts
@@ -701,7 +701,10 @@ if want and v and v.data and v.data.activeParts and v.data.activePartsData then
           found[owner] = f
           local floor = FLOORS[row[1]] or 1
           if floor > f.floor then f.floor = floor end
-          local lvl = FAULT[row[1]] and want[FAULT[row[1]]]
+          local kind = FAULT[row[1]]
+          local lvl = kind and want[kind]
+          -- a clutch also wears with a worn "clutch and gearbox" (a used car's fault)
+          if kind == 'clutch' and want.gearbox and (not lvl or want.gearbox < lvl) then lvl = want.gearbox end
           if lvl and lvl < f.level then f.level = lvl end
         end
       end
@@ -732,9 +735,9 @@ function M.applyCondition(km, condition, faults)
   local v = playerVeh()
   if not v or not v.queueLuaCommand then return end
   local want = 'nil'
-  if type(faults) == 'table' and (faults.engine or faults.gearbox) then
-    want = string.format('{ engine = %s, gearbox = %s }', faults.engine and luaNum(faults.engine) or 'nil',
-      faults.gearbox and luaNum(faults.gearbox) or 'nil')
+  if type(faults) == 'table' and (faults.engine or faults.gearbox or faults.clutch) then
+    want = string.format('{ engine = %s, gearbox = %s, clutch = %s }', faults.engine and luaNum(faults.engine) or 'nil',
+      faults.gearbox and luaNum(faults.gearbox) or 'nil', faults.clutch and luaNum(faults.clutch) or 'nil')
   end
   local brakes = luaNum(type(faults) == 'table' and faults.brakes or 1)
   v:queueLuaCommand(string.format(FAULT_VLUA, want, math.floor((km or 0) * 1000),

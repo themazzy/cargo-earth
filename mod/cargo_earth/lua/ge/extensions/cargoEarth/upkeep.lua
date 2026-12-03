@@ -8,14 +8,31 @@ local M = {}
 
 -- every: km between services (game distances: a long evening of driving is a few hundred km); cost in CZK for a car
 -- (halved 2026-11-12: a used car often needs all three at once, which cost over two hours of deliveries)
+-- 2026-12-03 (Jan): coolant, clutch, gearbox and engine wear were added (no random faults, Jan), and every price was cut
+-- so the average cost per km stayed the same (M.costPerKm; it was 0.304 CZK/km for a car with oil, tyres and brakes).
+-- big: a repair shop's job (cargoEarth/repairs places), not a fuel station's. engine: only cars with an engine.
 M.ITEMS = {
-  { id = 'oil', name = 'Oil change', every = 800, cost = 60,
+  { id = 'oil', name = 'Oil change', every = 800, cost = 45, engine = true,
     breakdown = 'Old oil. May stall or seize.' },
-  { id = 'tyres', name = 'Tyres', every = 2500, cost = 300,
+  { id = 'tyres', name = 'Tyres', every = 2500, cost = 225,
     breakdown = 'Worn tyre burst.' },
-  { id = 'brakes', name = 'Brakes', every = 1600, cost = 175,
+  { id = 'brakes', name = 'Brakes', every = 1600, cost = 125,
     breakdown = 'Worn brake failed.' },
+  { id = 'coolant', name = 'Coolant', every = 3000, cost = 45, engine = true,
+    breakdown = 'Old coolant. Overheating.' },
+  { id = 'clutch', name = 'Clutch', every = 15000, cost = 445, engine = true, big = true,
+    breakdown = 'Clutch worn out. It slips.' },
+  { id = 'gearbox', name = 'Gearbox', every = 30000, cost = 445, engine = true, big = true,
+    breakdown = 'Gearbox worn out.' },
+  { id = 'engine', name = 'Engine overhaul', every = 40000, cost = 665, engine = true, big = true,
+    breakdown = 'Engine worn out. Low power.' },
 }
+-- What wear does in the car (cargoEarth/faults.native, the game's part condition): from WEAR_FROM of the interval the
+-- part weakens, down to `worn` when due; after its breakdown, `fail`. (Floors in cargoEarth/gamecar FAULT_VLUA.)
+M.WEAR_FROM = 0.7
+M.WORN = { clutch = { worn = 0.75, fail = 0.5 }, gearbox = { worn = 0.94, fail = 0.88 }, engine = { worn = 0.75, fail = 0.5 } }
+M.COOLANT_ENGINE = 0.55   -- an overheating engine (a coolant breakdown)
+M.BIG_MIN = { clutch = 90, gearbox = 120, engine = 180 }   -- play minutes the big jobs take
 M.TIER_COST = { car = 1, suv = 1.15, van = 1.3, rigid = 2.4, semi = 3.2,  -- bigger vehicles cost more to service
   -- your own trailers (cargoEarth/trailerpool): tyres and brakes only, by size
   trailer_s = 0.4, trailer_m = 1.2, trailer_l = 1.8 }
@@ -35,15 +52,25 @@ M.BRAKE_LEFT = 0.1
 M.OIL_ENGINE = 0.45
 M.STALL_PER_KM = 0.08
 M.SEIZED = 'The engine seized: the oil change was long overdue. It will not start until roadside help comes.'
-M.STARTER_WEAR = { oil = 0.6, tyres = 0.5, brakes = 0.4 }   -- a beat-up starter car starts with this much used
+M.STARTER_WEAR = { oil = 0.6, tyres = 0.5, brakes = 0.4, coolant = 0.5, clutch = 0.5, gearbox = 0.4, engine = 0.5 }   -- a beat-up starter car starts with this much used
 
 local byId = {}
 for _, it in ipairs(M.ITEMS) do byId[it.id] = it end
 M.byId = byId
--- A trailer has no engine: no oil change.
+-- A trailer and an electric car have no engine: tyres and brakes only.
 local TRAILER_ITEMS = {}
-for _, it in ipairs(M.ITEMS) do if it.id ~= 'oil' then TRAILER_ITEMS[#TRAILER_ITEMS + 1] = it end end
-local function items(car) return (type(car) == 'table' and car.isTrailer) and TRAILER_ITEMS or M.ITEMS end
+for _, it in ipairs(M.ITEMS) do if not it.engine then TRAILER_ITEMS[#TRAILER_ITEMS + 1] = it end end
+-- An electric car: every tank it has is a battery (cargoEarth/fuel).
+function M.electric(car)
+  local tanks = type(car) == 'table' and type(car.fuel) == 'table' and type(car.fuel.tanks) == 'table' and car.fuel.tanks
+  if not tanks or not next(tanks) then return false end
+  for _, t in pairs(tanks) do if type(t) ~= 'table' or t.kind ~= 'electric' then return false end end
+  return true
+end
+local function items(car)
+  if type(car) == 'table' and (car.isTrailer or M.electric(car)) then return TRAILER_ITEMS end
+  return M.ITEMS
+end
 M.items = items
 
 local function round5(x) return math.floor(x / 5 + 0.5) * 5 end
@@ -71,6 +98,10 @@ function M.ensure(car)
   end
   for _, it in ipairs(items(car)) do
     local v = tonumber(car.service[it.id])
+    -- an item added later (coolant, clutch...) starts as worn as the car
+    if car.service[it.id] == nil then
+      v = math.max(0, math.min(0.9, 1 - (tonumber(car.condition) or 1))) * it.every
+    end
     car.service[it.id] = (v and v == v and v >= 0) and v or 0
   end
   return car.service
@@ -178,6 +209,47 @@ end
 -- Does this breakdown keep the engine off? Only a seized engine.
 function M.stops(b)
   return type(b) == 'table' and b.id == 'oil' and b.seized == true
+end
+
+-- Is it a repair shop's job (a worn clutch, gearbox or engine)? Roadside help cannot fix it.
+function M.big(b)
+  local it = type(b) == 'table' and byId[b.id]
+  return it and it.big == true or false
+end
+
+-- What wear does in the car: { clutch, gearbox, engine } integrities (nil when all as new).
+function M.nativeWear(car)
+  if type(car) ~= 'table' or type(car.service) ~= 'table' then return nil end
+  local out
+  local b = type(car.breakdown) == 'table' and car.breakdown or nil
+  for id, w in pairs(M.WORN) do
+    local it = byId[id]
+    local used = tonumber(car.service[id])
+    local level = 1
+    if b and b.id == id then level = w.fail
+    elseif used and it then
+      local share = used / it.every
+      if share >= 1 then level = w.worn
+      elseif share > M.WEAR_FROM then level = 1 - (1 - w.worn) * (share - M.WEAR_FROM) / (1 - M.WEAR_FROM) end
+    end
+    if level < 1 then
+      out = out or {}
+      out[id] = math.floor(level * 1000 + 0.5) / 1000
+    end
+  end
+  if b and b.id == 'coolant' then
+    out = out or {}
+    out.engine = math.min(out.engine or 1, M.COOLANT_ENGINE)
+  end
+  return out
+end
+
+-- The average upkeep cost per km of a car (every service by its interval): Jan's rule that the new wear must not
+-- raise it (the game's own clutch heat punishes hard launches; no extra wear for them here).
+function M.costPerKm(car)
+  local sum = 0
+  for _, it in ipairs(items(car)) do sum = sum + M.cost(car, it.id) / it.every end
+  return sum
 end
 
 -- Roadside help: the failed item is serviced; what the wallet cannot cover is owed. Returns paid, owed.
