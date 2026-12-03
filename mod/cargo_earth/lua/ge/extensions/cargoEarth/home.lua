@@ -28,6 +28,24 @@ M.roomById = roomById
 M.REST_S = 180          -- parked at home this long (play time) to get Rested
 M.RESTED_S = 3600       -- how long Rested lasts (play time)
 M.RESTED_BONUS = 0.10   -- share of pay added while Rested
+-- Moving the home (Jan, 2026-12-03: otherwise you move it to where you are and refuel or repair there cheaply).
+-- The first home is free; moving it costs about half an hour of deliveries and then waits MOVE_WAIT_S of play time.
+M.MOVE_HOURS = 0.5
+M.MOVE_WAIT_S = 3600
+
+-- The fee for moving the home: MOVE_HOURS of typical courier pay (garage.INCOME_PER_HOUR), rounded to 10.
+function M.moveFee(incomePerHour)
+  local income = tonumber(incomePerHour) or 430
+  if income ~= income or income <= 0 then income = 430 end
+  return math.max(10, math.floor(income * M.MOVE_HOURS / 10 + 0.5) * 10)
+end
+
+-- Play-time seconds left before the home can move again (0 when it can).
+function M.moveWait(c)
+  local h = type(c) == 'table' and type(c.home) == 'table' and c.home
+  local left = h and tonumber(h.moveWait) or 0
+  return left == left and math.max(0, left) or 0
+end
 
 function M.valid(p)
   return type(p) == 'table' and type(p.lat) == 'number' and type(p.lon) == 'number'
@@ -53,10 +71,20 @@ end
 
 -- The home is where the player's car is parked right now. `near` is the closest known address (food.addresses row
 -- with km) or nil; it only names the place: an address within ADDRESS_RADIUS, else its town, else the coordinates.
--- Moving an existing home keeps its step and rooms.
-function M.claim(c, pose, near)
+-- Moving an existing home keeps its step and rooms, costs `fee` (M.moveFee) and starts the wait (M.moveWait).
+function M.claim(c, pose, near, fee)
   if not M.valid(pose) or pose.camera or (pose.speed or 0) > 1.5 then
     return false, 'Stop and park your car where you want your home garage.'
+  end
+  local moving = type(c.home) == 'table'
+  fee = moving and math.max(0, math.floor(tonumber(fee) or 0)) or 0
+  if moving then
+    local wait = M.moveWait(c)
+    if wait > 0 then
+      return false, string.format('You moved home recently. You can move it again in %d min of play.', math.ceil(wait / 60))
+    end
+    if M.near(c, pose) then return false, 'Your home is already here.' end
+    if (c.money or 0) < fee then return false, string.format('Moving home costs %d CZK.', fee) end
   end
   local name, town = string.format('%.5f, %.5f', pose.lat, pose.lon), nil
   if type(near) == 'table' and type(near.n) == 'string' then
@@ -72,6 +100,10 @@ function M.claim(c, pose, near)
     address = { pose.lat, pose.lon }, g = { pose.lat, pose.lon }, capacity = M.CAPACITY,
     level = old and old.level or 1, rooms = old and old.rooms or {}, spent = old and old.spent or 0 }
   M.restore(c)
+  if moving then
+    if fee > 0 then economy.post(c, -fee, 'home', economy.nextId(c, 'home'), 'Home moved') end
+    c.home.moveWait = M.MOVE_WAIT_S
+  end
   return true, (old and 'Home garage moved here: ' or 'Home garage set here: ') .. name .. '.'
 end
 
@@ -131,6 +163,7 @@ end
 -- Rested: counts play time parked at home with a Rest room; true once it has just started.
 function M.restTick(c, parkedHome, dt)
   if (c.restedLeft or 0) > 0 then c.restedLeft = math.max(0, c.restedLeft - dt) end
+  if M.moveWait(c) > 0 then c.home.moveWait = math.max(0, M.moveWait(c) - dt) end
   if not (parkedHome and M.has(c, 'rest')) then c.restingT = nil return false end
   c.restingT = (c.restingT or 0) + dt
   if c.restingT < M.REST_S then return false end
@@ -158,7 +191,7 @@ function M.trailerSpots(c)
 end
 
 -- Everything the home screen shows.
-function M.state(c, p, debt)
+function M.state(c, p, debt, incomePerHour)
   local h = M.restore(c)
   if not h then return nil end
   local cur, nextLevel = M.LEVELS[h.level], M.LEVELS[h.level + 1]
@@ -166,7 +199,9 @@ function M.state(c, p, debt)
     slots = cur.rooms, used = roomCount(h), here = M.near(c, p), rooms = {},
     rested = M.rested(c) and math.ceil((c.restedLeft or 0) / 60) or nil,
     resting = c.restingT and math.max(1, math.ceil((M.REST_S - c.restingT) / 60)) or nil,
-    trailerSpots = M.trailerSpots(c), trailersHere = 0 }
+    trailerSpots = M.trailerSpots(c), trailersHere = 0, moveFee = M.moveFee(incomePerHour),
+    moveWait = M.moveWait(c) > 0 and math.ceil(M.moveWait(c) / 60) or nil }
+  out.canMove = not out.moveWait and not out.here and (c.money or 0) >= out.moveFee
   for _, t in ipairs(type(c.trailers) == 'table' and type(c.trailers.list) == 'table' and c.trailers.list or {}) do
     if type(t) == 'table' and t.place == 'home' then out.trailersHere = out.trailersHere + 1 end
   end

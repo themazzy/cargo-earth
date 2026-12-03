@@ -2871,7 +2871,7 @@ function M.placesState()
     discovery = helper.status() }
   if c.home then
     local pg = c.employment and c.employment.personalGarage or c.garage
-    out.homeInfo = home.state(c, p, pg.debt or 0)
+    out.homeInfo = home.state(c, p, pg.debt or 0, garage.INCOME_PER_HOUR)
     out.money = math.floor(c.money or 0)
     out.atHome, out.used = home.near(c, p), home.count(pg)
     out.capacity = firm.capacity(c)
@@ -3220,9 +3220,13 @@ function M.placesDo(name, value)
     elseif not c.garage.started then why = 'A home garage is part of the career. Start one on the phone first.'
     elseif not garage.inOwnCar(M.G, c.garage) then why = 'Sit in your career car to set your home here.'
     else
-      local old = c.home
-      ok, why = home.claim(c, p, food.addresses(S.fidx, p.lat, p.lon, '')[1])
-      if ok and not saveCareer() then c.home, ok, why = old, false, S.saveError end
+      local old, money = c.home, c.money or 0
+      ok, why = home.claim(c, p, food.addresses(S.fidx, p.lat, p.lon, '')[1], home.moveFee(garage.INCOME_PER_HOUR))
+      if ok and not saveCareer() then
+        local paid = money - (c.money or 0)
+        if paid > 0 then economy.post(c, paid, 'home', economy.nextId(c, 'home'), 'Home move undone') end
+        c.home, ok, why = old, false, S.saveError
+      end
     end
   elseif name == 'upgradeHome' or name == 'buildRoom' then
     local debt = (c.employment and c.employment.personalGarage or c.garage).debt or 0
