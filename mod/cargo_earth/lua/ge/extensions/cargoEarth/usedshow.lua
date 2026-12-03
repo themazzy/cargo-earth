@@ -26,12 +26,15 @@ function M.id() return shown and shown.id or nil end
 function M.vid() return shown and shown.vid or nil end
 function M.model() return shown and shown.model or nil end
 
--- A car left over from before a Lua reload (core saved its id): deleted when that id is still that model.
-function M.removeStray(vid, model)
-  local o = vid and scenetree.findObjectById(vid)
-  if not o or (shown and shown.vid == vid) then return end
-  local okJ, jbeam = pcall(function() return o.getJBeamFilename and o:getJBeamFilename() or o.jbeam end)
-  if okJ and model and jbeam == model then pcall(function() o:delete() end) end
+-- A car left over from before a Lua reload: found by its name (only the seller's car gets it, so nothing else can
+-- be deleted by mistake; a level change deletes the car and the name with it).
+M.NAME = 'cargoEarthUsedSeller'
+function M.removeStray()
+  local o = scenetree.findObject and scenetree.findObject(M.NAME)
+  if not o then return end
+  local okI, id = pcall(function() return o:getID() end)
+  if okI and shown and shown.vid == id then return end
+  pcall(function() o:delete() end)
 end
 function M.placed() return shown ~= nil and not shown.staged end
 -- Where it stands now (read from the car: Earth may have moved the world's origin since it was put down).
@@ -76,9 +79,10 @@ function M.stage(l, now)
   local cfg = l.key and (l.key:find('%.pc$') and l.key or ('vehicles/' .. l.model .. '/' .. l.key .. '.pc')) or nil
   local okS, v = pcall(core_vehicles.spawnNewVehicle, l.model, { config = cfg,
     pos = vec3(pos.x, pos.y, pos.z + M.HIDE_UP_M), rot = quatFromDir(vec3(0, 1, 0), vec3(0, 0, 1)),
-    autoEnterVehicle = false })
+    autoEnterVehicle = false, vehicleName = M.NAME })
   if be and be.enterVehicle then pcall(be.enterVehicle, be, 0, player) end
   if not okS or not v then return false end
+  if v.getName and v:getName() ~= M.NAME then pcall(function() v:setName(M.NAME) end) end
   v:queueLuaCommand(require('cargoEarth/trailers').PARK_CMD)
   shown, seen = { id = l.id, vid = v:getID(), model = l.model, staged = true, hideAt = now + M.HIDE_AFTER_S }, nil
   log('I', 'cargoEarth', 'used car for sale staged: ' .. tostring(l.name))

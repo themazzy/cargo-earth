@@ -6581,12 +6581,12 @@ function M.usedSellerTick(pose)
     S.usedMove = nil
   end
   local m = g.market
-  -- a car left over from before a Lua reload (its id was saved): gone before anything else
-  if m and m.shownVid and m.shownVid ~= usedshow.vid() then
-    usedshow.removeStray(m.shownVid, m.shownModel)
-    m.shownVid, m.shownModel = nil, nil
+  -- a seller's car left over from before a Lua reload (found by its name): gone before anything else
+  if not S.usedStrayChecked then
+    S.usedStrayChecked = true
+    pcall(usedshow.removeStray)
+    if m then m.shownVid, m.shownModel = nil, nil end   -- (saved by an earlier test build)
   end
-  if m and usedshow.vid() ~= m.shownVid then m.shownVid, m.shownModel = usedshow.vid(), usedshow.model() end
   if not (m and pose and pose.lat and not pose.camera) then return end
   local visit = m.visit and usedsale.held(m, { id = m.visit }) and garage.findListing(g, m.visit)
   if visit and visit.at then marker.drawArea(pose, 'usedSeller', visit.at.g, usedsale.RING_M, visit.name, S.clock) end
