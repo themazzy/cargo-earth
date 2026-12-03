@@ -4381,7 +4381,7 @@ local function garageTick(dt)
     if l then
       local okS = pcall(M.G.spawn, l.model, l.key)
       -- (prepared again: missing parts, paint and wear go back on the respawned car)
-      g.preview.ready, g.preview.error = false, nil
+      g.preview.ready, g.preview.error, g.preview.attempts = false, nil, nil
       if okS then previewAt, S.previewFreezeAt = S.clock + 2, S.clock + 1 end
       say('Parts can\'t be changed on a car for sale.')
     end
