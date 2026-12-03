@@ -18,7 +18,15 @@ local seen         -- { key, z, t }: the ground at the spot tried last, for the 
 local function obj() return shown and shown.vid and scenetree.findObjectById(shown.vid) or nil end
 
 function M.id() return shown and shown.id or nil end
-function M.pose() return shown and shown.pos and { pos = shown.pos, dir = shown.dir } or nil end
+-- Where it stands now (read from the car: Earth may have moved the world's origin since it was put down).
+function M.pose()
+  local o = obj()
+  if not o then return nil end
+  local pos, dir = o:getPosition(), vec3(o:getDirectionVector())
+  dir.z = 0
+  dir = dir:length() > 1e-3 and dir:normalized() or shown.dir
+  return { pos = vec3(pos.x, pos.y, pos.z + M.LIFT_M), dir = dir }
+end
 
 function M.remove()
   local o = obj()

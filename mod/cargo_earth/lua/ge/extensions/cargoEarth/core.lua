@@ -6559,7 +6559,10 @@ function M.usedSellerTick(pose)
   if usedshow.alive() then
     local l = garage.findListing(g, usedshow.id())
     local k = l and usedsale.away(l, pose.lat, pose.lon)
-    if not k or k * 1000 > usedsale.HIDE_M or g.preview then usedshow.remove() else return end
+    -- the seller you set the route to comes first: its car replaces another one shown nearby
+    local kv = visit and visit.id ~= usedshow.id() and usedsale.away(visit, pose.lat, pose.lon)
+    local routedHere = kv and kv * 1000 <= usedsale.SHOW_M
+    if not k or k * 1000 > usedsale.HIDE_M or g.preview or routedHere then usedshow.remove() else return end
   end
   if S.job or S.career.employment or g.preview or g.pendingUsed then return end
   local best, bestK, bestKey
