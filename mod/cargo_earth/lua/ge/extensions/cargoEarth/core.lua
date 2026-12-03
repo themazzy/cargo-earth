@@ -6565,8 +6565,9 @@ function M.usedSellerTick(pose)
   if usedshow.alive() and (not best or usedshow.id() ~= best.id or g.preview) then usedshow.remove() end
   if not best or S.job or S.career.employment or g.preview or g.pendingUsed then return end
   if not usedshow.alive() then
-    -- (normally staged when you pressed Route: again only if the game deleted it, a level change)
-    if not usedshow.stage(best, S.clock) then return end
+    -- (normally staged when you pressed Route: again only if the game deleted it or after a test drive, and only
+    -- while you stand still, so the spawn never lags your driving)
+    if (pose.speed or 0) > 1 or not usedshow.stage(best, S.clock) then return end
   end
   local away = usedsale.away(best, pose.lat, pose.lon)
   if usedshow.placed() then
