@@ -2174,12 +2174,13 @@ angular.module('beamng.apps')
               '<span ng-repeat="f in c.faults track by f.id" class="warn" title="{{ f.text }} Fixing it: about {{ fmt.money(f.cost) }}.">{{ f.name }}</span></div>' +
             '<div class="cep-sub" ng-if="c.at">Seller: {{ c.at.n }}<span ng-if="c.at.town">, {{ c.at.town }}</span><span ng-if="c.at.km !== undefined && c.at.km !== null"> · {{ c.at.km }} km</span>' +
               '<b ng-if="c.here && c.at" style="color:var(--ok)"> · Here</b></div>' +
+            '<div class="cep-sub" ng-if="c.deliveryOnly">Delivery only</div>' +
             '<div class="cep-sub cep-market-expiry">{{ c.held ? "Reserved while you look" :  c.reserved ? "Reserved for you" : "Expires in " + carExpiry(c) + " of play" }}</div>' +
             '<div class="cep-time" style="height:4px;margin-top:5px" ng-class="{warn: c.condition < 0.6, late: c.condition < 0.35}"><i ng-style="{width: (c.condition * 100) + \'%\'}"></i></div></div>' +
             // while looking at a car, only that car can be bought (from the card above) and the deal is fixed
             '<div class="cep-market-actions" style="align-items:stretch" ng-if="!g.preview">' +
             '<button class="cep-sm" ng-if="c.at && !c.here" ng-click="gdo(\'usedRoute\', c.id)">Route</button>' +
-            '<button class="cep-sm" ng-class="{ghost: !c.here || carPrice(c) > market.money}" ng-disabled="!c.here" ng-click="buyCar(c.id)">' +
+            '<button class="cep-sm" ng-if="!c.deliveryOnly" ng-class="{ghost: !c.here || carPrice(c) > market.money}" ng-disabled="!c.here" ng-click="buyCar(c.id)">' +
               'Buy {{ fmt.money(carPrice(c)) }}</button>' +
             '<button class="cep-sm ghost" ng-click="look(c.id)">Look at it</button>' +
             '<button class="cep-sm ghost" ng-repeat="t in c.deliver track by t.to" ng-click="gdo(\'usedDeliver\', c.id, t.to)" ' +
@@ -2217,7 +2218,7 @@ angular.module('beamng.apps')
           '</div>' +
         '<div ng-if="g && g.started && g.preview && !g.parts" class="cep-actionbar" aria-label="Vehicle preview actions">' +
           '<button class="cep-btn go" ng-disabled="!g.preview.ready || g.preview.here === false" ng-click="gdo(\'buyListing\', g.preview.id)">Buy {{ g.preview.name }}</button>' +
-          '<div class="cep-sub" ng-if="g.preview.here === false">Buy it at the seller.</div>' +
+          '<div class="cep-sub" ng-if="g.preview.here === false">{{ g.preview.deliveryOnly ? "Delivery only." : "Buy it at the seller." }}</div>' +
           '<div class="cep-row"><button class="cep-sm ghost" ng-if="gview === \'home\'" ng-click="openCars()">Other cars</button>' +
             '<button class="cep-sm ghost" ng-if="gview === \'cars\'" ng-click="goHome()">Details</button>' +
             '<button class="cep-sm ghost" ng-disabled="!g.preview.ready" ng-click="gdo(\'previewParts\')">Parts</button>' +

@@ -38,7 +38,7 @@ assert(usedsale.assign(g.market, lat, lon, fetch) == 0 and calls == 1, 'placed l
 local l = g.market.list[1]
 assert(not usedsale.canBuyHere(l, lat, lon))
 assert(usedsale.canBuyHere(l, l.at.g[1] + 0.0005, l.at.g[2]), 'about 55 m from the seller')
-assert(usedsale.canBuyHere({ id = 0 }, lat, lon), 'no addresses known: bought anywhere')
+assert(not usedsale.canBuyHere({ id = 0 }, lat, lon), 'no addresses known: delivery only')
 
 -- Route keeps it past its expiry, and keeps its seller when you go far away
 g.market.visit, g.market.visitUntil = l.id, g.market.t + usedsale.HOLD_MIN
