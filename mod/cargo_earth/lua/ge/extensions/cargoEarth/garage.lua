@@ -1442,7 +1442,7 @@ function M.previewStart(G, g, id, keepCar)
   if not ok then return false, 'Car not spawned: ' .. tostring(err) end
   g.preview = { id = id, tradeIn = tradeIn, keepCar = keepCar and g.car ~= nil, ready = false,
     missing = l.missing, finish = l.finish, wearVersion = l.wearVersion }
-  return true, 'Have a look at the ' .. l.name .. '. Drive it around, then buy it or go back to your car.'
+  return true, 'Looking at the ' .. l.name .. '.'
 end
 
 -- Once the car for sale has spawned: its missing parts come off (the same ones each time you look). rnd for tests.

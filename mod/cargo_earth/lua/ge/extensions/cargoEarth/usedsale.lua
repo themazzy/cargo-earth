@@ -9,7 +9,7 @@ local faults = require('cargoEarth/faults')
 
 M.SPOT_KM = { 1, 15 }        -- the seller is this far from you when the listing gets a place
 M.FAR_KM = 30                -- a seller this far away (you moved or teleported) gets a new place nearer you
-M.BUY_M = 150                -- buy it within this distance of the seller (a test drive works anywhere)
+M.BUY_M = 150                -- buy it within this distance of the seller (Look at it works anywhere)
 M.SHOW_M = 300               -- the routed seller's car (spawned hidden at Route) goes to the road this close
 M.HIDE_M = 1500              -- and back up out of sight when you are this far again
 M.RING_M = 40

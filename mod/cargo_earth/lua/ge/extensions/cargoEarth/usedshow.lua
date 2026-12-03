@@ -7,7 +7,7 @@
 -- Route to the seller (only a seller you routed to gets a car), physics off, and only moved to the curb when you are
 -- close or slow. Driven away from (HIDE_M, or a teleport), it goes back up out of sight: no new spawn when you come
 -- back. It is only something to look at: buying it turns your car into it there (core). It is taken away when the
--- hold ends, the listing is gone or bought, you route to another seller, or you look at it (a test drive).
+-- hold ends, the listing is gone or bought, you route to another seller, or you look at it (Look at it).
 local M = {}
 
 M.STEADY_S = 1

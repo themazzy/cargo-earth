@@ -4368,6 +4368,21 @@ local function garageTick(dt)
   if g.preview and not g.preview.ready and not g.preview.error and S.clock >= (previewAt or 0) then
     if garage.previewReady(M.G, g) then previewAt = nil saveCareer() else previewAt = S.clock + 1 end
   end
+  -- a car for sale is looked at, not driven (Jan): held still, again after a reset or a parts respawn
+  if g.preview and S.clock >= (S.previewFreezeAt or 0) then
+    S.previewFreezeAt = S.clock + 3
+    if M.G.setFreeze then pcall(M.G.setFreeze, true) end
+  end
+  -- parts changed in the parts window: the car for sale is put back as it was once the window is closed
+  if g.preview and g.preview.changed and not (M.G.partsEditorOpen and M.G.partsEditorOpen()) and not M.G.spawning then
+    local l = garage.findListing(g, g.preview.id)
+    g.preview.changed = nil
+    if l then
+      local okS = pcall(M.G.spawn, l.model, l.key)
+      if okS then previewAt, S.previewFreezeAt = S.clock + 2, S.clock + 1 end
+      say('Parts can\'t be changed on a car for sale.')
+    end
+  end
   if g.pendingUsed then
     if not S.parts and own and S.clock >= (usedAt or 0) then
       local setup = g.pendingUsed
@@ -6259,7 +6274,7 @@ function M.garageState()
         tradeIn = g.preview.tradeIn, keepCar = g.preview.keepCar, ready = g.preview.ready, error = g.preview.error,
         paint = g.preview.ready and l.finish and l.finish.name or nil, missing = names,
         faults = garage.listingFaults(l) }
-      -- a test drive works anywhere (Jan), buying only at the seller
+      -- Look at it works anywhere (Jan), buying only at the seller
       local p = M.dealerPose()
       out.preview.here = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon) == true
     end
@@ -6378,6 +6393,7 @@ function M.garageBuyListing(id, keepCar, captured)
       if pose and not previewing then S.usedMove = { pose = pose, at = S.clock + 0.5 } end
     end
     if g.market and g.market.visit == tonumber(id) then g.market.visit, g.market.visitUntil = nil, nil end
+    if previewing and M.G.setFreeze then pcall(M.G.setFreeze, false) end   -- (held still while you looked at it)
     local bought = S.career.garage.car
     if bought and not bought.fuel then bought.fuel = { start = fuel.usedStart() } end   -- what the last owner left in it
     previewAt = nil
@@ -6601,7 +6617,7 @@ function M.usedSellerTick(pose)
   if usedshow.alive() and (not best or usedshow.id() ~= best.id or g.preview) then usedshow.remove() end
   if not best or S.job or S.career.employment or g.preview or g.pendingUsed then return end
   if not usedshow.alive() then
-    -- (normally staged when you pressed Route: again only if the game deleted it or after a test drive, and only
+    -- (normally staged when you pressed Route: again only if the game deleted it or after Look at it, and only
     -- while you stand still, so the spawn never lags your driving)
     if (pose.speed or 0) > 1 or not usedshow.stage(best, S.clock) then return end
   end
@@ -6654,8 +6670,17 @@ function M.garagePreview(id, keepCar, captured)
   if ok then previewAt = S.clock + 2 end
   return garageSay(ok, msg)
 end
+-- The game's parts window on the car for sale: look only (changes are put back, onPartsTreeConfigChanged).
+function M.garagePreviewParts()
+  local g = S.career.garage
+  if not (g.preview and g.preview.ready) then return garageSay(false, 'Wait for the car to load.') end
+  local ok, opened, why = pcall(M.G.openParts)
+  if ok and opened then return true end
+  return garageSay(false, ok and why or 'Could not open the parts window.')
+end
 function M.garagePreviewEnd()
   local ok, msg = garage.previewEnd(M.G, S.career.garage)
+  if ok and M.G.setFreeze then pcall(M.G.setFreeze, false) end   -- (your car respawns; in case the game kept it)
   if ok and S.career.garage.car then conditionAt = S.clock + 3 end
   return garageSay(ok, msg)
 end
@@ -6682,7 +6707,7 @@ function M.garageDo(name, a, b)
     towTo = function(id) return garageSay(M.towTo(id)) end,
     trailerRoadside = function() return garageSay(M.trailerFix('roadside')) end,
     trailerRepair = function() return garageSay(M.trailerFix('repair')) end, paydebt = M.garagePayDebt, sellCar = M.garageSellCar,
-    buyListing = M.garageBuyListing, usedRoute = M.usedRoute, usedDeliver = M.usedDeliver, preview = M.garagePreview, back = M.garagePreviewEnd, bring = M.garageBringCar,
+    buyListing = M.garageBuyListing, usedRoute = M.usedRoute, usedDeliver = M.usedDeliver, preview = M.garagePreview, previewParts = M.garagePreviewParts, back = M.garagePreviewEnd, bring = M.garageBringCar,
     switchCar = garageSwitchCar, hireDriver = garageHireDriver, releaseDriver = garageReleaseDriver,
     roadside = garageRoadside, drivable = M.repairDrivable, spare = M.fitSpare, buySpare = M.buySpare,
     topUp = M.topUpOil, service = garageService, fixFault = M.garageFixFault, repairParked = garageRepairParked,
@@ -8312,13 +8337,14 @@ end
 function M.onVehicleResetted(id)
   M.busDoorsForget(id)
   -- worn brakes of a used car stay worn: the game's reset puts the brake torque back to new
-  -- (during a test drive, the listing's: the car you sit in is the one for sale)
+  -- (during Look at it, the listing's: the car you sit in is the one for sale)
   local g = S.career and S.career.garage
   local worn
   if g and g.preview then
     local l = garage.findListing(g, g.preview.id)
     local native = l and garage.listingNative(l)
     worn = native and native.brakes
+    S.previewFreezeAt = S.clock + 0.5
   else
     local car = g and g.car
     worn = type(car) == 'table' and type(car.faults) == 'table' and car.faults.brakes
@@ -8348,6 +8374,11 @@ function M.onPartsTreeConfigChanged(_, respawn)
   if S.pendingCareer or G.applyingParts or G.spawning or not G.partsTarget then return end
   local v = G.partsTarget()
   if not v or not G.isOwned(v) or not S.career.garage.started then return end
+  local pv = S.career.garage.preview
+  if pv then   -- a car for sale: look only (Jan); not buyable until it is put back (garageTick)
+    pv.changed, pv.ready = true, false
+    return
+  end
   if not S.parts and not startParts(v, true) then return end
   if v.id ~= S.parts.id then return end
   S.partsRevision = S.partsRevision + 1
