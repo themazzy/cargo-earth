@@ -7155,6 +7155,17 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     local last = states[#states]
     assert(last.action == 'restore' and last.vid == 77, 'dents back on')
     assert(t.repair > 0, 'the bill stays')
+    -- roadside help right after a reset, before the dents are back on: the tyre waits for them (Codex)
+    advance(core, 12)
+    t.breakdown = { id = 'tyres', v = 2, wheel = 0, cost = 100, text = 'Worn tyre burst.' }
+    require('cargoEarth/rigs').onReset(core, 77)
+    local mark, fixes = #states, #repaired
+    core.phoneAction('trailerRoadside')
+    for i = mark + 1, #states do assert(not (states[i].action == 'capture' and states[i].vid == 77), 'no capture of the reset trailer') end
+    assert(not t.breakdown and t.tyreMendDue and #repaired == fixes, 'waits for its dents')
+    advance(core, 16)
+    assert(#repaired > fixes and not t.tyreMendDue, 'then mended')
+    advance(core, 12)
     -- a reset does not mend it, and the new tyre stays new (Codex): the mended trailer is kept as its new shape
     assert(last.data and last.data.cargoEarthSkipWords, 'tyres left out of the restore')
     advance(core, 10)

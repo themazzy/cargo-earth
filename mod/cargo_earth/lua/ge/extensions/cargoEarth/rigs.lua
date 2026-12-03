@@ -482,6 +482,9 @@ function breakdownFixed(core, t, failure)
     -- the latest dents first (a snapshot), so the new tyre is all that is mended; only once they are kept (a failed
     -- capture is tried again from the tick, Codex)
     if (t.repair or 0) <= 0 then mend() return end
+    -- its saved dents are not back on yet (just out, reset, a restore being retried): a capture now would keep it
+    -- undented, so the tyre waits until they are (the tick, Codex)
+    if l.fresh then t.tyreMendDue, t.tyreMendAt = true, clock return end
     t.tyreMendDue, t.tyreMendAt = true, clock + M.STOW_RETRY_S
     l.capturing = true   -- no retry (and no other capture of the mended shape) while this one is on its way (Codex)
     local sent = damage.captureTrailerFresh(core.G, vid, t, function(ok)
