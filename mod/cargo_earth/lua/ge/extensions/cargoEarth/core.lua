@@ -6554,7 +6554,6 @@ function M.usedSellerTick(pose)
   if not (m and pose and pose.lat and not pose.camera) then return end
   local visit = m.visit and usedsale.held(m, { id = m.visit }) and garage.findListing(g, m.visit)
   if visit and visit.at then marker.drawArea(pose, 'usedSeller', visit.at.g, usedsale.RING_M, visit.name, S.clock) end
-  usedshow.tick(S.clock)
   if S.clock < (S.usedShowAt or 0) then return end
   S.usedShowAt = S.clock + 0.5
   local best
@@ -8083,6 +8082,8 @@ function M.onUpdate(dtReal, dtSim)
       say(string.format('Rested: +%d %% pay for the next hour.', math.floor(home.RESTED_BONUS * 100 + 0.5)), 6)
       saveCareer()
     end
+    -- a used car staged above you gets its physics off in time, whatever the camera is doing (cargoEarth/usedshow)
+    if S.career.garage.started then pcall(require('cargoEarth/usedshow').tick, S.clock) end
     -- where home and the headquarters count (parking, the home's rooms): a blue ring when close
     if pose and not pose.camera and marker.drawArea then
       local myHome = S.career.home
