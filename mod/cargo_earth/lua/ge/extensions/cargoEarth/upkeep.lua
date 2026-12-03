@@ -90,6 +90,10 @@ function M.engineDamage(car, step)
   end
   return true
 end
+-- A worn-out engine and gearbox ignored (Jan): like old oil, they end badly. The engine wears its piston rings, then
+-- seizes (a tow to a workshop); the gearbox breaks (the game's own gearbox at no integrity: it will not drive; a tow).
+M.ENGINE_SEIZED = 'The worn-out engine seized. It needs a tow to a workshop.'
+M.GEARBOX_BROKEN = 'The worn-out gearbox broke. It needs a tow to a workshop.'
 M.SEIZED = 'The engine seized: the oil change was long overdue. It will not start until roadside help comes.'
 M.STARTER_WEAR = { oil = 0.6, tyres = 0.5, brakes = 0.4, coolant = 0.5, clutch = 0.5, gearbox = 0.4, engine = 0.5,
   suspension = 0.6, steering = 0.5 }   -- a beat-up starter car starts with this much used
@@ -212,6 +216,37 @@ function M.chance(car, km)
   return math.min(M.MAX_CHANCE, M.overdue(car) * M.PER_KM * (km or 1))
 end
 
+-- The chance this one item goes a step further while it is broken down (another wheel, the next engine failure): by how
+-- far that item itself is overdue.
+function M.itemChance(car, id, km)
+  local it = byId[id]
+  if not it then return 0 end
+  local share = (M.ensure(car)[id] or 0) / M.every(car, it)
+  return math.min(M.MAX_CHANCE, math.max(0, share - 1) * M.PER_KM * (km or 1))
+end
+
+-- Worn tyres and brakes (Jan): each wheel has its own chance, so ignored, more of them go. The wheels a breakdown hit,
+-- counted the way the car side counts (cargoEarth/gamecar WHEEL_VLUA wraps them round its wheels).
+M.MAX_WHEELS = 4
+function M.wheelsOf(b)
+  if type(b) ~= 'table' then return {} end
+  if type(b.wheels) == 'table' and #b.wheels > 0 then return b.wheels end
+  return { tonumber(b.wheel) or 0 }
+end
+-- One more wheel goes (the next one round from the first, so no wheel twice); each costs another service to put right.
+-- True when it did; false once MAX_WHEELS are gone.
+function M.moreWheel(car, b)
+  local list = M.wheelsOf(b)
+  if #list >= M.MAX_WHEELS then return false end
+  local first = tonumber(b.wheel) or 0
+  local copy = {}
+  for i, w in ipairs(list) do copy[i] = w end
+  b.wheels = copy
+  b.wheels[#b.wheels + 1] = first + #list
+  b.cost = (tonumber(b.cost) or 0) + round5(M.cost(car, b.id))
+  return true
+end
+
 -- The item that fails in a breakdown: the most overdue one.
 function M.worst(car)
   local s, best, bestShare = M.ensure(car), nil, 0
@@ -270,9 +305,10 @@ function M.service(c, car, ids, factor, where)
       if not next(car.engineDamage) then car.engineDamage = nil end
     end
   end
-  -- the service puts right a breakdown of that item (not a seized engine: that takes roadside help)
+  -- the service puts right a breakdown of that item (not an oil-seized engine: that takes roadside help; a worn-out
+  -- engine that seized is the workshop's overhaul)
   local b = car.breakdown
-  if type(b) == 'table' and not M.stops(b) then
+  if type(b) == 'table' and (not M.stops(b) or M.big(b)) then
     for _, id in ipairs(list) do
       if id == b.id then car.breakdown, car.tyreFixDue = nil, id == 'tyres' or nil end
     end
@@ -355,7 +391,7 @@ end
 
 -- Does this breakdown keep the engine off? Only a seized engine.
 function M.stops(b)
-  return type(b) == 'table' and b.id == 'oil' and b.seized == true
+  return type(b) == 'table' and (b.id == 'oil' or b.id == 'engine') and b.seized == true
 end
 
 -- Is it a repair shop's job (a worn clutch, gearbox, engine, suspension or steering)? Roadside help cannot fix it.

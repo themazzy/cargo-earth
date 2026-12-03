@@ -297,7 +297,7 @@ function M.tick(core, dt)
             upkeep.wear(t, km)
             S.trailerWearKm = (S.trailerWearKm or 0) + km
             if S.trailerWearKm >= 1 then
-              local chance = upkeep.chance(t, S.trailerWearKm)
+              local chance, wornKm = upkeep.chance(t, S.trailerWearKm), S.trailerWearKm
               S.trailerWearKm = 0
               -- the breakdown happens on the trailer: a flat tyre or a failed brake, until it is fixed
               if not t.breakdown and chance > 0 and core.random() < chance then
@@ -307,6 +307,19 @@ function M.tick(core, dt)
                   M.applyBreakdown(core, t, vid)
                   S.phone.trailerBrokeHidden = nil
                   core.sayText('Trailer: ' .. failure.text, 8)
+                end
+              elseif t.breakdown then
+                -- each wheel left has its own chance: ignored, more of them go (Jan)
+                local b = upkeep.normalize(t.breakdown)
+                local one = b and upkeep.itemChance(t, b.id, wornKm) or 0
+                local went = 0
+                for _ = #upkeep.wheelsOf(b) + 1, upkeep.MAX_WHEELS do
+                  if one > 0 and core.random() < one and upkeep.moreWheel(t, b) then went = went + 1 end
+                end
+                if went > 0 then
+                  M.applyBreakdown(core, t, vid)
+                  S.phone.trailerBrokeHidden = nil
+                  core.sayText(b.id == 'tyres' and 'Trailer: another worn tyre burst.' or 'Trailer: another worn brake failed.', 8)
                 end
               end
             end
@@ -414,7 +427,9 @@ function M.applyBreakdown(core, t, vid)
   vid = vid or trailers.poolVid(t.id)
   if not b or not vid or not core.G.breakdownApply then return false end
   if b.id ~= 'tyres' and b.id ~= 'brakes' then return false end
-  return pcall(core.G.breakdownApply, b.id, b.wheel or 0, upkeep.BRAKE_LEFT, vid)
+  local ok = true
+  for _, w in ipairs(upkeep.wheelsOf(b)) do ok = pcall(core.G.breakdownApply, b.id, w, upkeep.BRAKE_LEFT, vid) and ok end
+  return ok
 end
 
 -- A trailer just spawned, reset or mended: once it is on the hitch (or after a while anyway) its saved dents go back

@@ -700,9 +700,11 @@ if want and v and v.data and v.data.activeParts and v.data.activePartsData then
           local f = found[owner] or { level = 1, floor = 0 }
           found[owner] = f
           local floor = FLOORS[row[1]] or 1
+          if want.broken and FAULT[row[1]] == 'gearbox' then f.broken = true end   -- a broken gearbox: no floor
           if floor > f.floor then f.floor = floor end
           local kind = FAULT[row[1]]
           local lvl = kind and want[kind]
+          if want.broken and kind == 'gearbox' then lvl = 0 end
           -- a clutch also wears with a worn "clutch and gearbox" (a used car's fault)
           if kind == 'clutch' and want.gearbox and (not lvl or want.gearbox < lvl) then lvl = want.gearbox end
           if lvl and lvl < f.level then f.level = lvl end
@@ -711,7 +713,7 @@ if want and v and v.data and v.data.activeParts and v.data.activePartsData then
     end
   end
   for partId, f in pairs(found) do
-    local lvl = math.max(f.level, f.floor)
+    local lvl = f.broken and 0 or math.max(f.level, f.floor)
     if lvl < 1 then
       parts = parts or {}
       parts[partId] = { odometer = odo, integrityValue = lvl, visualValue = vis }
@@ -750,9 +752,10 @@ function M.applyCondition(km, condition, faults)
   local v = playerVeh()
   if not v or not v.queueLuaCommand then return end
   local want = 'nil'
-  if type(faults) == 'table' and (faults.engine or faults.gearbox or faults.clutch) then
-    want = string.format('{ engine = %s, gearbox = %s, clutch = %s }', faults.engine and luaNum(faults.engine) or 'nil',
-      faults.gearbox and luaNum(faults.gearbox) or 'nil', faults.clutch and luaNum(faults.clutch) or 'nil')
+  if type(faults) == 'table' and (faults.engine or faults.gearbox or faults.clutch or faults.gearboxBroken) then
+    want = string.format('{ engine = %s, gearbox = %s, clutch = %s, broken = %s }', faults.engine and luaNum(faults.engine) or 'nil',
+      faults.gearbox and luaNum(faults.gearbox) or 'nil', faults.clutch and luaNum(faults.clutch) or 'nil',
+      faults.gearboxBroken and 'true' or 'nil')
   end
   local brakes = luaNum(type(faults) == 'table' and faults.brakes or 1)
   M.applyChassis(faults)

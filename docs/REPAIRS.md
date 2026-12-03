@@ -122,7 +122,12 @@ stays half way, so nothing comes due all at once.
     rod bearings knock, the one after seizes it;
   - old coolant: overheating and low power, plus a leaking radiator (the game's radiator condition: some coolant gone,
     a slow leak); the next roll blows the head gasket (coolant pours out, it overheats fast);
-  - engine overhaul overdue: the piston rings wear.
+  - engine overhaul overdue: the piston rings wear; the worn-out engine's breakdown, driven on, seizes it (a tow to a
+    workshop, whose overhaul mends it);
+  - gearbox worn out, driven on: it breaks (the game's own gearbox part at no integrity, so it will not drive; a tow).
+- Worn tyres and brakes: each wheel has its own chance (`upkeep.itemChance`, by how far that item is overdue), so
+  ignored, more go, up to four (`b.wheels`, the next ones round from the first). Each extra wheel adds one service to
+  the roadside bill. Trailers too.
   Rings, knock and gasket are set by name through the engine's thermals (a plain integrity number blows them all) and
   make the overhaul due. A coolant service mends the leak; the rest stays until the overhaul or a new engine
   (`car.engineDamage`, carried with a spare engine). Applied again after a reset.

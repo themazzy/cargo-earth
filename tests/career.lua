@@ -3087,6 +3087,44 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   advance(core, 70)
   pose.speed = 0
   assert(g.car.engineDamage and g.car.engineDamage.rings and lastNative.rings, 'it burns oil')
+  upkeep.service(s.career, g.car, { 'engine' })
+  -- a worn-out engine driven on: rings, then it seizes (a tow: no roadside help); the overhaul mends it (Jan)
+  local sv = upkeep.ensure(g.car)
+  sv.engine = upkeep.every(g.car, 'engine') * 12
+  core.random = function(a, b) if a then return b and a or 1 end return 0 end
+  pose.speed = 40
+  advance(core, 70)
+  assert(g.car.breakdown and g.car.breakdown.id == 'engine' and not g.car.breakdown.seized, 'worn out first')
+  assert(g.car.engineDamage.rings, 'with worn rings (the overhaul was overdue)')
+  advance(core, 70)
+  pose.speed = 0
+  assert(g.car.breakdown.seized and upkeep.stops(g.car.breakdown) and upkeep.big(g.car.breakdown), 'then it seizes')
+  assert(core.phoneState().breakdown.big, 'the phone offers a tow, not roadside help')
+  upkeep.service(s.career, g.car, { 'engine' })
+  assert(not g.car.breakdown and not g.car.engineDamage, 'the overhaul mends it')
+  -- a worn-out gearbox driven on breaks: the game's gearbox at no integrity
+  sv.gearbox = upkeep.every(g.car, 'gearbox') * 12
+  pose.speed = 40
+  advance(core, 70)
+  assert(g.car.breakdown and g.car.breakdown.id == 'gearbox' and not g.car.breakdown.broken)
+  advance(core, 70)
+  pose.speed = 0
+  assert(g.car.breakdown.broken and lastNative.gearboxBroken and g.car.breakdown.text == upkeep.GEARBOX_BROKEN, 'broken')
+  upkeep.service(s.career, g.car, { 'gearbox' })
+  assert(not g.car.breakdown, 'rebuilt')
+  -- worn tyres: each wheel its own chance, so more than one goes, up to all four; each one costs a service more
+  sv.tyres = upkeep.every(g.car, 'tyres') * 12
+  pose.speed = 40
+  advance(core, 70)
+  local b = g.car.breakdown
+  assert(b and b.id == 'tyres' and #upkeep.wheelsOf(b) == 1, 'one tyre')
+  local cost1 = b.cost
+  advance(core, 70)
+  pose.speed = 0
+  local list = upkeep.wheelsOf(b)
+  assert(#list == 4 and list[2] == list[1] + 1 and list[4] == list[1] + 3, 'the other three, no wheel twice')
+  assert(b.cost == cost1 + 3 * upkeep.cost(g.car, 'tyres'), 'each wheel a service more')
+  assert(not upkeep.moreWheel(g.car, b), 'no fifth')
   -- a parked car keeps its breakdown: no driver for it until the headquarters repairs it
   local fleet, garage = require('cargoEarth/fleet'), require('cargoEarth/garage')
   local parkedCar = { fleetId = 99, name = 'Broken Pigeon', model = 'pigeon', km = 0,
@@ -6625,6 +6663,10 @@ test('worn components go on the car through the game\'s own part condition, at d
     gamecar.applyCondition(1000, 0.9, { leak = true, gasket = true })
     assert(load(sent, 'vlua', 't', env))()
     assert(radiator == 0.6 and thermal[3].headGasketBlown and not thermal[3].pistonRingsDamaged, 'leak and gasket')
+    -- a broken gearbox: no floor, no integrity
+    gamecar.applyCondition(1000, 0.9, { gearboxBroken = true })
+    assert(load(sent, 'vlua', 't', env))()
+    assert(inited.parts['/car_transmission/'].integrityValue == 0 and not inited.parts['/car_engine/'], 'the gearbox is gone')
     env.powertrain = nil
     -- no faults: the plain condition, as before
     gamecar.applyCondition(1000, 0.9)
