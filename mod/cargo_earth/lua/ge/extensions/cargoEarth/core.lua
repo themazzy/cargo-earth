@@ -745,6 +745,9 @@ local function pauseCareer(captured, flushed)
   if S.pendingCareer or not S.career.savedAt then return false end
   local c, g = S.career, S.career.garage
   if S.pauseSaving or S.replacementSaving then return false end
+  -- leaving the career while looking at a used car: the car is let go (it was held still, Codex)
+  M.previewUnfreeze()
+  pcall(require('cargoEarth/usedshow').remove)   -- (a seller's car staged above you would fall once its tick stops)
   if not captured and g.car and M.G.vehicleState and not conditionAt and not g.pendingUsed
       and not g.restoringDamage and not g.preview and not S.parts and garage.inOwnCar(M.G, g) then
     local car = g.car
@@ -4365,8 +4368,32 @@ local function garageTick(dt)
   if not g.started then return end
   garage.marketTick(M.G, g, (dt or 0) / 60)
   local own = garage.inOwnCar(M.G, g)
-  if g.preview and not g.preview.ready and not g.preview.error and S.clock >= (previewAt or 0) then
+  if g.preview and not g.preview.ready and not g.preview.error and not g.preview.changed
+    and S.clock >= (previewAt or 0) then
     if garage.previewReady(M.G, g) then previewAt = nil saveCareer() else previewAt = S.clock + 1 end
+  end
+  -- a car for sale is looked at, not driven (Jan): held still, again after a reset or a parts respawn
+  if g.preview and S.clock >= (S.previewFreezeAt or 0) then
+    S.previewFreezeAt = S.clock + 3
+    -- (the car for sale by its id: you may have got out to walk around it, or switched to another car)
+    local forSale = M.G.ownedVehicle and M.G.ownedVehicle()
+    if forSale and forSale.id and M.G.setFreeze then
+      if S.previewFrozen and S.previewFrozen ~= forSale.id then M.previewUnfreeze() end
+      pcall(M.G.setFreeze, true, forSale.id)
+      S.previewFrozen = forSale.id
+    end
+  end
+  -- parts changed in the parts window: the car for sale is put back as it was once the window is closed
+  if g.preview and g.preview.changed and not (M.G.partsEditorOpen and M.G.partsEditorOpen()) and not M.G.spawning then
+    local l = garage.findListing(g, g.preview.id)
+    g.preview.changed = nil
+    if l then
+      local okS = pcall(M.G.spawn, l.model, l.key)
+      -- (prepared again: missing parts, paint and wear go back on the respawned car)
+      g.preview.ready, g.preview.error, g.preview.attempts = false, nil, nil
+      if okS then previewAt, S.previewFreezeAt = S.clock + 2, S.clock + 1 end
+      say('Parts can\'t be changed on a car for sale.')
+    end
   end
   if g.pendingUsed then
     if not S.parts and own and S.clock >= (usedAt or 0) then
@@ -6259,6 +6286,9 @@ function M.garageState()
         tradeIn = g.preview.tradeIn, keepCar = g.preview.keepCar, ready = g.preview.ready, error = g.preview.error,
         paint = g.preview.ready and l.finish and l.finish.name or nil, missing = names,
         faults = garage.listingFaults(l) }
+      -- Look at it works anywhere (Jan), buying only at the seller
+      local p = M.dealerPose()
+      out.preview.here = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon) == true
     end
   end
   out.damage = g.lastDamage or 0
@@ -6279,9 +6309,10 @@ function M.garageDealer(filter)
   garage.marketTick(M.G, g, 0)
   local p = M.dealerPose()
   local usedsale = require('cargoEarth/usedsale')
-  if p and g.market then
-    usedsale.assign(g.market, p.lat, p.lon, function() return food.addressesNear(S.fidx, p.lat, p.lon, usedsale.SPOT_KM[2]) end,
-      M.random)
+  if p and g.market and S.clock >= (S.usedAssignAt or 0) then
+    -- (no address found: tried again in a while, not on every refresh of the list)
+    local n = usedsale.assign(g.market, p.lat, p.lon, function() return M.usedAddresses(p) end, M.random)
+    S.usedAssignAt = n == 0 and usedsale.needsPlace(g.market, p.lat, p.lon) and S.clock + 10 or nil
   end
   local cars = garage.market(g, filter)
   local drops = {}
@@ -6348,7 +6379,7 @@ function M.garageBuyListing(id, keepCar, captured)
   if S.job then return false, 'Finish the order first' end
   local g = S.career.garage
   local l = garage.findListing(g, tonumber(id))
-  if l and not g.preview then
+  if l then
     local p = M.dealerPose()
     local okHere, whyNot = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon)
     if not okHere then return garageSay(false, whyNot) end
@@ -6373,6 +6404,8 @@ function M.garageBuyListing(id, keepCar, captured)
       usedshow.remove()
       if pose and not previewing then S.usedMove = { pose = pose, at = S.clock + 0.5 } end
     end
+    if g.market and g.market.visit == tonumber(id) then g.market.visit, g.market.visitUntil = nil, nil end
+    if previewing then M.previewUnfreeze() end   -- (held still while you looked at it)
     local bought = S.career.garage.car
     if bought and not bought.fuel then bought.fuel = { start = fuel.usedStart() } end   -- what the last owner left in it
     previewAt = nil
@@ -6388,7 +6421,9 @@ function M.dealerPose()
   if p and not p.camera and p.lat and p.lon then return p end
 end
 -- The dealers page: the nearest dealers, and the stock of `id` (the nearest when nil).
-function M.dealersState(id)
+-- have: the stock key the phone already shows (polled every 2 s): the same stock is not sent again (the factory's is
+-- the whole catalogue).
+function M.dealersState(id, have)
   local dealers = require('cargoEarth/dealers')
   local g = S.career.garage
   local p = M.dealerPose()
@@ -6411,16 +6446,26 @@ function M.dealersState(id)
   end
   if pick then
     local d = dealers.row(pick.station, pick.km)
-    d.cars = dealers.stock(M.G, pick.station)
-    for _, c in ipairs(d.cars) do c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil end
-    -- delivery to home or the HQ: the fee from this dealer
-    local s = pick.station
+    local configs = M.G.configs and M.G.configs() or {}
+    local key = tostring(pick.station.id) .. ':' .. #configs .. ':' .. tostring(garage.PRICE_PER_VALUE)
+    local memo = S.dealerStock
+    if not (memo and memo.key == key and memo.src == configs) then
+      local cars = dealers.stock(M.G, pick.station)
+      for _, c in ipairs(cars) do
+        c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil
+        c.deliverPrice = dealers.deliveredPrice(c)
+      end
+      memo = { key = key, src = configs, cars = cars }
+      S.dealerStock = memo
+    end
+    d.stockKey = key
+    if have ~= key then d.cars = memo.cars end   -- (else the phone keeps the list it has)
+    -- delivery to home or the HQ: a flat +10 % (each car's deliverPrice)
     for _, to in ipairs({ 'home', 'hq' }) do
       local at = M.dealerDropAt(to)
       if at then
         d.deliver = d.deliver or {}
-        d.deliver[#d.deliver + 1] = { to = to, name = to == 'hq' and 'HQ' or 'Home',
-          fee = dealers.deliveryFee(s.g and fuel.km(s.g[1], s.g[2], at[1], at[2]) or dealers.FACTORY_KM) }
+        d.deliver[#d.deliver + 1] = { to = to, name = to == 'hq' and 'HQ' or 'Home' }
       end
     end
     out.dealer = d
@@ -6486,8 +6531,7 @@ function M.dealerDeliver(id, model, key, to)
   if not at then return false, to == 'hq' and 'No HQ yet.' or 'No home yet.' end
   local offer = dealers.find(M.G, s, model, key)
   if not offer then return false, 'Not sold here.' end
-  local km = s.g and fuel.km(s.g[1], s.g[2], at[1], at[2]) or dealers.FACTORY_KM
-  return dealers.deliver(g, S.career, offer, to, km, firm.capacity(S.career))
+  return dealers.deliver(g, S.career, offer, to, firm.capacity(S.career))
 end
 function M.dealersDo(name, id, model, key, keepCar)
   local ok, msg = false, 'Unknown action'
@@ -6517,18 +6561,35 @@ function M.dealersDo(name, id, model, key, keepCar)
   out.ok, out.msg = ok, msg
   return out
 end
+-- Seller addresses for used cars: a few random points 1-15 km away, each read from one address tile. (Every tile
+-- within 15 km is 50+ files: more than the courier's tile cache, so a full sweep would reload them all, a lag spike.)
+function M.usedAddresses(p)
+  local usedsale = require('cargoEarth/usedsale')
+  local out = {}
+  for _ = 1, usedsale.SAMPLES do
+    local d = usedsale.SPOT_KM[1] + M.random() * (usedsale.SPOT_KM[2] - usedsale.SPOT_KM[1])
+    local b = M.random() * 2 * math.pi
+    local lat = p.lat + d / 111.32 * math.cos(b)
+    local lon = p.lon + d / (111.32 * math.max(0.1, math.cos(math.rad(p.lat)))) * math.sin(b)
+    for _, a in ipairs(food.addressesNear(S.fidx, lat, lon, 0.1)) do out[#out + 1] = a end
+  end
+  return out
+end
 -- Used cars at their sellers (cargoEarth/usedsale): Route there (the listing is kept for you a while), or delivered.
 function M.usedRoute(id)
   local usedsale = require('cargoEarth/usedsale')
   local g = S.career.garage
   local l = garage.findListing(g, tonumber(id))
   if not l then return garageSay(false, 'That car has been sold to someone else') end
-  if not l.at then return garageSay(false, 'No seller address here: buy it from the list.') end
+  if not l.at then return garageSay(false, 'No seller address.') end
   if S.job then return garageSay(false, 'Follow the current delivery GPS first.') end
   g.market.visit, g.market.visitUntil = l.id, (g.market.t or 0) + usedsale.HOLD_MIN
+  -- the car is spawned now, hidden high above you (spawning lags the game: here, not when you arrive)
+  local usedshow = require('cargoEarth/usedshow')
+  if usedshow.id() ~= l.id then pcall(usedshow.stage, l, S.clock) end
   local okGps, err = earth.gps(l.at.g[1], l.at.g[2], l.at.n)
   if not okGps then return garageSay(false, 'GPS not set: ' .. tostring(err)) end
-  return garageSay(true, string.format('GPS set to the seller of %s. Kept for you for %d min.', l.name, usedsale.HOLD_MIN))
+  return garageSay(true, string.format('Route set. Reserved for %d min.', usedsale.HOLD_MIN))
 end
 function M.usedDeliver(id, to)
   local g = S.career.garage
@@ -6551,29 +6612,35 @@ function M.usedSellerTick(pose)
     S.usedMove = nil
   end
   local m = g.market
+  -- a seller's car left over from before a Lua reload (found by its name): gone before anything else
+  if not S.usedStrayChecked then
+    S.usedStrayChecked = true
+    pcall(usedshow.removeStray)
+    if m then m.shownVid, m.shownModel = nil, nil end   -- (saved by an earlier test build)
+  end
   if not (m and pose and pose.lat and not pose.camera) then return end
   local visit = m.visit and usedsale.held(m, { id = m.visit }) and garage.findListing(g, m.visit)
   if visit and visit.at then marker.drawArea(pose, 'usedSeller', visit.at.g, usedsale.RING_M, visit.name, S.clock) end
   if S.clock < (S.usedShowAt or 0) then return end
   S.usedShowAt = S.clock + 0.5
-  if usedshow.alive() then
-    local l = garage.findListing(g, usedshow.id())
-    local k = l and usedsale.away(l, pose.lat, pose.lon)
-    -- the seller you set the route to comes first: its car replaces another one shown nearby
-    local kv = visit and visit.id ~= usedshow.id() and usedsale.away(visit, pose.lat, pose.lon)
-    local routedHere = kv and kv * 1000 <= usedsale.SHOW_M
-    if not k or k * 1000 > usedsale.HIDE_M or g.preview or routedHere then usedshow.remove() else return end
+  -- only the seller you set the route to has a car (Jan): any other car goes, and so does it once the hold ends,
+  -- it is sold or you look at it
+  local best = visit and visit.at and visit or nil
+  if usedshow.alive() and (not best or usedshow.id() ~= best.id or g.preview) then usedshow.remove() end
+  if not best or S.job or S.career.employment or g.preview or g.pendingUsed then return end
+  if not usedshow.alive() then
+    -- (normally staged when you pressed Route: again only if the game deleted it or after Look at it, and only
+    -- while you stand still, so the spawn never lags your driving)
+    if (pose.speed or 0) > 1 or not usedshow.stage(best, S.clock) then return end
   end
-  if S.job or S.career.employment or g.preview or g.pendingUsed then return end
-  local best, bestK, bestKey
-  for _, l in ipairs(m.list or {}) do
-    local k = usedsale.away(l, pose.lat, pose.lon)
-    local key = k and (l.id == m.visit and -1 or k)   -- the one you set the route to first, else the nearest
-    if k and k * 1000 <= usedsale.SHOW_M and (not bestKey or key < bestKey) then best, bestK, bestKey = l, k, key end
+  local away = usedsale.away(best, pose.lat, pose.lon)
+  if usedshow.placed() then
+    if away and away * 1000 > usedsale.HIDE_M then usedshow.unplace() end
+    return
   end
-  if not best then return end
+  if not away or away * 1000 > usedsale.SHOW_M then return end
   -- close, or slow (Earth loads more when you are slow), like a tow job's car
-  if bestK * 1000 > 120 and (pose.speed or 0) > 8.5 then return end
+  if away * 1000 > 120 and (pose.speed or 0) > 8.5 then return end
   local x, y = earth.worldXY(pose, best.at.g)
   local dx, dy = earth.worldXY(pose, best.at.d)
   if x and pose.z then usedshow.place(best, x, y, pose.z, dx, dy, S.clock) end
@@ -6611,17 +6678,27 @@ function M.garagePreview(id, keepCar, captured)
     local waiting, why = M.captureOutgoing(function() return M.garagePreview(id, keepCar, true) end)
     if waiting then return false, why end
   end
-  local l = garage.findListing(S.career.garage, tonumber(id))
-  local p = M.dealerPose()
-  local okHere, whyNot = true, nil
-  if l then okHere, whyNot = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon) end
-  if not okHere then return garageSay(false, whyNot) end
   local ok, msg = garage.previewStart(M.G, S.career.garage, tonumber(id), keepCar == true)
   if ok then previewAt = S.clock + 2 end
   return garageSay(ok, msg)
 end
+-- Let go of the car held still for Look at it (S.previewFrozen: its id).
+function M.previewUnfreeze()
+  local id = S.previewFrozen
+  S.previewFrozen = nil
+  if id and M.G.setFreeze then pcall(M.G.setFreeze, false, id) end
+end
+-- The game's parts window on the car for sale: look only (changes are put back, onPartsTreeConfigChanged).
+function M.garagePreviewParts()
+  local g = S.career.garage
+  if not (g.preview and g.preview.ready) then return garageSay(false, 'Wait for the car to load.') end
+  local ok, opened, why = pcall(M.G.openParts)
+  if ok and opened then return true end
+  return garageSay(false, ok and why or 'Could not open the parts window.')
+end
 function M.garagePreviewEnd()
   local ok, msg = garage.previewEnd(M.G, S.career.garage)
+  if ok then M.previewUnfreeze() end   -- (your car respawns; in case the game kept it)
   if ok and S.career.garage.car then conditionAt = S.clock + 3 end
   return garageSay(ok, msg)
 end
@@ -6648,7 +6725,7 @@ function M.garageDo(name, a, b)
     towTo = function(id) return garageSay(M.towTo(id)) end,
     trailerRoadside = function() return garageSay(M.trailerFix('roadside')) end,
     trailerRepair = function() return garageSay(M.trailerFix('repair')) end, paydebt = M.garagePayDebt, sellCar = M.garageSellCar,
-    buyListing = M.garageBuyListing, usedRoute = M.usedRoute, usedDeliver = M.usedDeliver, preview = M.garagePreview, back = M.garagePreviewEnd, bring = M.garageBringCar,
+    buyListing = M.garageBuyListing, usedRoute = M.usedRoute, usedDeliver = M.usedDeliver, preview = M.garagePreview, previewParts = M.garagePreviewParts, back = M.garagePreviewEnd, bring = M.garageBringCar,
     switchCar = garageSwitchCar, hireDriver = garageHireDriver, releaseDriver = garageReleaseDriver,
     roadside = garageRoadside, drivable = M.repairDrivable, spare = M.fitSpare, buySpare = M.buySpare,
     topUp = M.topUpOil, service = garageService, fixFault = M.garageFixFault, repairParked = garageRepairParked,
@@ -8073,6 +8150,10 @@ function M.onUpdate(dtReal, dtSim)
       say(string.format('Rested: +%d %% pay for the next hour.', math.floor(home.RESTED_BONUS * 100 + 0.5)), 6)
       saveCareer()
     end
+    -- held still for Look at it, and the look is over some other way (a career switch, a reload): let it go
+    if S.previewFrozen and not S.career.garage.preview then M.previewUnfreeze() end
+    -- a used car staged above you gets its physics off in time, whatever the camera is doing (cargoEarth/usedshow)
+    if S.career.garage.started then pcall(require('cargoEarth/usedshow').tick, S.clock) end
     -- where home and the headquarters count (parking, the home's rooms): a blue ring when close
     if pose and not pose.camera and marker.drawArea then
       local myHome = S.career.home
@@ -8276,13 +8357,14 @@ end
 function M.onVehicleResetted(id)
   M.busDoorsForget(id)
   -- worn brakes of a used car stay worn: the game's reset puts the brake torque back to new
-  -- (during a test drive, the listing's: the car you sit in is the one for sale)
+  -- (during Look at it, the listing's: the car you sit in is the one for sale)
   local g = S.career and S.career.garage
   local worn
   if g and g.preview then
     local l = garage.findListing(g, g.preview.id)
     local native = l and garage.listingNative(l)
     worn = native and native.brakes
+    S.previewFreezeAt = S.clock + 0.5
   else
     local car = g and g.car
     worn = type(car) == 'table' and type(car.faults) == 'table' and car.faults.brakes
@@ -8312,6 +8394,11 @@ function M.onPartsTreeConfigChanged(_, respawn)
   if S.pendingCareer or G.applyingParts or G.spawning or not G.partsTarget then return end
   local v = G.partsTarget()
   if not v or not G.isOwned(v) or not S.career.garage.started then return end
+  local pv = S.career.garage.preview
+  if pv then   -- a car for sale: look only (Jan); not buyable until it is put back (garageTick)
+    pv.changed, pv.ready = true, false
+    return
+  end
   if not S.parts and not startParts(v, true) then return end
   if v.id ~= S.parts.id then return end
   S.partsRevision = S.partsRevision + 1

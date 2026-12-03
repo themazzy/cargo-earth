@@ -1138,6 +1138,8 @@ function M.watchPlaced(tid, pos, dir)
   placedWatch[tid] = { pos = vec3(pos.x, pos.y, pos.z), dir = vec3(dir.x, dir.y, 0), left = M.WATCH_S, tries = M.WATCH_TRIES }
 end
 
+function M.unwatchPlaced(tid) placedWatch[tid] = nil end
+
 local function watchTick(dt)
   for tid, w in pairs(placedWatch) do
     local o = scenetree.findObjectById(tid)

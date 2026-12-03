@@ -18,7 +18,8 @@ Real car and truck dealerships sell new cars: 0 km, no wear, no faults, a full t
 - **Buying:** Garage > New cars lists dealers within 40 km, the picked one's stock and a Route button. Buy only on
   the lot (150 m; a blue ring of 60 m shows the lot when you are within 400 m). Trade-in or keep the old car, as with used cars.
 - **Delivery:** from any dealer's page, a new car can be delivered home or to HQ (where you have one) for
-  200 + 20 x road km (straight x 1.3). It waits in My cars there; it needs a free spot.
+  a flat +10 % on the price (`DELIVERY_MARKUP`, Jan: no distance fee). A factory order is already +10 %, so it is
+  delivered at its listed price. It waits in My cars there; it needs a free spot.
 - **Which dealers are listed (2026-12-03 check of 12 places in CZ, DE, USA, RU, IN, CN, JP, DK):** Overture files
   used-car lots, parts shops and rentals as car dealers too; 50-80 % have no brand. So only branded car dealers and
   truck dealers are listed, unless there is none within 40 km. Brand names in Japanese, Russian and Chinese count.
@@ -33,6 +34,6 @@ Real car and truck dealerships sell new cars: 0 km, no wear, no faults, a full t
 
 Jan (2026-12-03): with delivery, a dealer nearby is not needed. The dealer list always ends with **Factory order**
 (`dealers.FACTORY`, id `factory`). It sells every car, SUV, van, box truck and tractor of every make, with up to three
-configs per model, at the new price +10 % (`ORDER_MARKUP`). It's delivered only, to home or the HQ, and the fee is
-counted as from `FACTORY_KM` (50 km, about 1,500 CZK). New trailers are shown there too. When no dealer is near, the
+configs per model, at the new price +10 % (`ORDER_MARKUP`). It's delivered only, to home or the HQ, at that price
+with no other fee. New trailers are shown there too. When no dealer is near, the
 page opens on the factory.

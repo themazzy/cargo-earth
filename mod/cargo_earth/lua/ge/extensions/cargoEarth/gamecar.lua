@@ -817,6 +817,16 @@ function M.applyBrakes(share, id)
     luaNum(share), luaNum(share)))
 end
 
+-- Hold the car still (Jan, 2026-12-03: a used car for sale is only looked at, not driven): the game's own freeze,
+-- with the parking brake on as well for a game version without it. on=false lets it go again.
+function M.setFreeze(on, id)
+  local v
+  if id then v = getObjectByID(id) else v = playerVeh() end   -- (a car that is gone: nothing, never another car)
+  if not v or not v.queueLuaCommand then return end
+  v:queueLuaCommand(string.format('if controller and controller.setFreeze then controller.setFreeze(%d) end '
+    .. 'if input and input.event then input.event("parkingbrake", %d, 2) end', on and 1 or 0, on and 1 or 0))
+end
+
 -- The game's damage number for the player's car (it drops to 0 on reset / repair), or nil.
 function M.damage(id)
   if not (map and map.objects) then return nil end

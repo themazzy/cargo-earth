@@ -19,7 +19,8 @@ M.PER_MODEL = 3            -- configs of one model in a dealer's stock: cheapest
 M.STOCK_MAX = 30
 M.ORDER_MARKUP = 1.10      -- another make, ordered from the factory through this dealer
 -- The factory (Jan, 2026-12-03: with delivery, no dealer nearby is needed): always on the list, every car, van and
--- truck of every make at ORDER_MARKUP, delivered home or to the HQ only, from FACTORY_KM away.
+-- truck of every make at ORDER_MARKUP, delivered home or to the HQ only (no other fee).
+-- FACTORY_KM: only its place in the dealer list.
 M.FACTORY_ID = 'factory'
 M.FACTORY_KM = 50
 M.FACTORY = { id = M.FACTORY_ID, n = 'Factory order', dealer = 'factory', brand = '', town = '' }
@@ -189,7 +190,7 @@ function M.stock(G, place)
     local c = p.c
     local price = M.price(c, p.kind)
     if factory then price = math.floor(price * M.ORDER_MARKUP / 5 + 0.5) * 5 end
-    out[#out + 1] = { model = c.model, key = c.key, kind = p.kind, brand = c.brand,
+    out[#out + 1] = { model = c.model, key = c.key, kind = p.kind, brand = c.brand, factory = factory or nil,
       name = (c.brand and (c.brand .. ' ') or '') .. (c.name or c.key), price = price }
   end
   local function byPrice(a, b)
@@ -264,27 +265,27 @@ function M.buy(G, g, career, offer, opts)
   return ok, msg, cost
 end
 
--- Delivery to home or the HQ (Jan, 2026-12-03): order from anywhere, the car waits in My cars there. The fee follows
--- the tow's rule: a call-out plus a rate per road km (straight km x ROAD_FACTOR).
-M.DELIVERY_BASE, M.DELIVERY_PER_KM, M.ROAD_FACTOR = 200, 20, 1.3
-function M.deliveryFee(km)
-  return math.floor((M.DELIVERY_BASE + M.DELIVERY_PER_KM * (tonumber(km) or 0) * M.ROAD_FACTOR) / 5 + 0.5) * 5
+-- Delivery to home or the HQ (Jan, 2026-12-03): order from anywhere, the car waits in My cars there. A flat
+-- DELIVERY_MARKUP on the new price, no distance fee (Jan). A factory order is already that much dearer: no more.
+M.DELIVERY_MARKUP = 1.10
+function M.deliveredPrice(offer)
+  if offer.order or offer.factory then return offer.price end
+  return math.floor(offer.price * M.DELIVERY_MARKUP / 5 + 0.5) * 5
 end
 
--- to: 'home' | 'hq'; km: straight km from the dealer; limit: how many cars may be owned. Returns ok, message, cost.
-function M.deliver(g, career, offer, to, km, limit)
+-- to: 'home' | 'hq'; limit: how many cars may be owned. Returns ok, message, cost.
+function M.deliver(g, career, offer, to, limit)
   if (g.debt or 0) > 0 then return false, 'Pay your debt first.' end
   if g.pendingUsed then return false, 'Wait for your car to finish loading its parts.' end
   if garage.ownedCount(g) >= limit then
     return false, to == 'hq' and 'Every bay is taken.' or 'Garage full.'
   end
-  local fee = M.deliveryFee(km)
-  local cost = offer.price + fee
+  local cost = M.deliveredPrice(offer)
   if (career.money or 0) < cost then return false, string.format('Not enough money (%d CZK needed)', cost) end
   career.money = career.money - cost
-  garage.park(g, { model = offer.model, key = offer.key, name = offer.name, km = 0, condition = 1, paid = offer.price,
+  garage.park(g, { model = offer.model, key = offer.key, name = offer.name, km = 0, condition = 1, paid = cost,
     new = true, firm = to == 'hq' or nil, fuel = { start = 1 } })
-  return true, string.format('%s bought for %d CZK + %d CZK delivery. Waiting at %s.', offer.name, offer.price, fee,
+  return true, string.format('%s bought: %d CZK, delivered. Waiting at %s.', offer.name, cost,
     to == 'hq' and 'HQ' or 'home'), cost
 end
 
