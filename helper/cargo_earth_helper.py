@@ -127,17 +127,19 @@ AUTO_RULES = [
     ("p", r"auto_parts|automotive_parts|car_parts|tire_dealer|tire_shop|tire_store"),
     ("g", r"auto_repair|automotive_repair|automotive_service|auto_service|car_repair|car_service|auto_body|body_shop"
           r"|collision|mechanic|oil_change|transmission_repair|car_dealer|used_car_dealer|truck_dealer"
-          r"|commercial_vehicle_dealer|tire_repair"),
+          r"|commercial_vehicle_dealer|trailer_dealer|tire_repair"),
     ("t", r"airport_terminal|(^| )airport( |$)|train_station|railway_station|bus_station|museum|tourist_attraction"
           r"|landmark_and_historical_building|castle|palace|monument|zoo|aquarium|amusement_park|theme_park|stadium"
           r"|concert_hall|opera_house|opera_and_ballet|theatre|theater|cathedral|basilica|botanical_garden|observatory|hotel|resort"
           r"|convention_center|exhibition_center"),
 ]
 AUTO_RX = [(kind, re.compile(pattern)) for kind, pattern in AUTO_RULES]
-# New-vehicle dealerships among the repair workshops ("g" rows get a 7th field "car" | "truck" and an 8th, the brand):
+# New-vehicle dealerships among the repair workshops ("g" rows get a 7th field "car" | "truck" | "trailer" and an 8th,
+# the brand):
 # the mod sells new cars there. Used-car lots are not dealers. Old mods read only the first six fields.
 DEALER_RULES = [
-    ("truck", re.compile(r"truck_dealer|commercial_vehicle_dealer|trailer_dealer")),
+    ("truck", re.compile(r"truck_dealer|commercial_vehicle_dealer")),
+    ("trailer", re.compile(r"trailer_dealer")),
     ("car", re.compile(r"(^|[ _])(car|auto|automotive|automobile)_dealer")),
 ]
 
@@ -541,7 +543,7 @@ def file_box(url, size, cache_dir):
     r = Remote(url, size, cache_dir)
     con = duckdb.connect()
     con.register_filesystem(make_fs({url.split("://", 1)[1]: r}))
-    q = f"""SELECT path_in_schema, min(stats_min), max(stats_max) FROM parquet_metadata('cargoearth://{url.split("://", 1)[1]}')
+    q = f"""SELECT path_in_schema, min(TRY_CAST(stats_min AS DOUBLE)), max(TRY_CAST(stats_max AS DOUBLE)) FROM parquet_metadata('cargoearth://{url.split("://", 1)[1]}')
             WHERE path_in_schema LIKE 'bbox%' GROUP BY 1"""
     try:
         st = {p.split(", ")[-1]: (float(a), float(b)) for p, a, b in con.execute(q).fetchall()}

@@ -99,6 +99,8 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(helper.auto_kind("truck_dealer", None, None), "g")
         self.assertEqual(helper.dealer_kind("car_dealer", "automotive automotive_dealer car_dealer", None), "car")
         self.assertEqual(helper.dealer_kind("truck_dealer", None, None), "truck")
+        self.assertEqual(helper.dealer_kind("trailer_dealer", None, None), "trailer")
+        self.assertEqual(helper.auto_kind("trailer_dealer", None, None), "g")
         self.assertIsNone(helper.dealer_kind("used_car_dealer", "automotive automotive_dealer used_car_dealer", None))
         self.assertIsNone(helper.dealer_kind("automotive_repair", None, None))
         self.assertIsNone(helper.auto_kind("gas_station", "automotive", None))

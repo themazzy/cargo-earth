@@ -248,8 +248,8 @@ local function add(idx, row, area)
   if type(id) ~= 'string' or not finite(lat) or not finite(lon) or math.abs(lat) > 90 or math.abs(lon) > 180
     or type(name) ~= 'string' or idx.ids[id] then return false end
   local s = { id = id, g = { lat, lon }, n = name, kind = M.PLACE_KINDS[kind] or 'fuel', town = town or '', area = area }
-  -- a repair workshop that is also a new-car dealership (helper rows 7 and 8: 'car' | 'truck', the brand)
-  if s.kind == 'garage' and (row[7] == 'car' or row[7] == 'truck') then
+  -- a repair workshop that is also a new-vehicle dealership (helper rows 7 and 8: 'car' | 'truck' | 'trailer', the brand)
+  if s.kind == 'garage' and (row[7] == 'car' or row[7] == 'truck' or row[7] == 'trailer') then
     s.dealer, s.brand = row[7], type(row[8]) == 'string' and row[8] or ''
   end
   local key = cell(lat, lon)
