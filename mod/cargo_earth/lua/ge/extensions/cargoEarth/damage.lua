@@ -112,11 +112,12 @@ end
 -- trailer taken out again, reset or towed keeps them until it is repaired.
 function M.captureTrailer(G, vid, t, done)
   if capturing[t] then table.insert(capturing[t], done) return true end
-  local callbacks = { done }
+  -- a repair while it is written out (clear bumps the revision) makes this snapshot old (Codex)
+  local callbacks, revision = { done }, t.damageRevision
   capturing[t] = callbacks
   local sent = request(G, 'capture', nil, function(ok, data)
     capturing[t] = nil
-    ok = ok and type(data) == 'table' and data.format == 'v2'
+    ok = ok and type(data) == 'table' and data.format == 'v2' and t.damageRevision == revision
     if ok then t.physicalDamage, t.restoreSkip = data, nil end
     for _, callback in ipairs(callbacks) do if callback then callback(ok == true) end end
   end, vid)

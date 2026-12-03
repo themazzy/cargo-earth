@@ -7146,6 +7146,18 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     assert(states[before + 1] and states[before + 1].action == 'capture', 'saved before it was towed')
     advance(core, 12)
     assert(t.place == 'out' and out == t.id, 'and is on the hitch again')
+    -- a capture that comes back after a repair is old: dropped (Codex)
+    local snapshots2 = require('cargoEarth/damage')
+    local hold = core.G.vehicleState
+    local pendingToken
+    core.G.vehicleState = function(action, path, token, vid) pendingToken = { token, vid, path } disk[path] = { format = 'v2', stale = true } return true end
+    local keep = t.physicalDamage
+    snapshots2.captureTrailer(core.G, 77, t)
+    snapshots2.clear(t)
+    snapshots2.complete(pendingToken[1], 77, true)
+    core.G.vehicleState = hold
+    assert(not (t.physicalDamage and t.physicalDamage.stale), 'stale capture dropped')
+    t.physicalDamage = keep
     -- a load swap right after new damage keeps it too (Codex)
     advance(core, 12)
     dmg = dmg + 3000
