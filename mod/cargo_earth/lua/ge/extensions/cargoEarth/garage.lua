@@ -293,17 +293,21 @@ function M.wearKind(path)
   return nil
 end
 
--- Engine and gearbox swaps of a parts preview: { { kind, old, new } } by slot (before and now: slot -> part).
+-- Engine and gearbox swaps of a parts preview: { { kind, old, new } } by slot (before and now: slot -> part). old or
+-- new is nil when the slot was or is left empty (or is gone): a part only taken off still keeps its wear (Codex).
 function M.wearSwaps(before, now)
-  local out = {}
-  for path, part in pairs(now or {}) do
+  local out, seen = {}, {}
+  local function name(p) return type(p) == 'string' and p ~= '' and p or nil end
+  local function look(path)
+    if seen[path] then return end
+    seen[path] = true
     local kind = M.wearKind(path)
-    local was = (before or {})[path]
-    if kind and type(part) == 'string' and part ~= '' and part ~= was then
-      out[#out + 1] = { kind = kind, old = type(was) == 'string' and was ~= '' and was or nil, new = part }
-    end
+    local was, part = name((before or {})[path]), name((now or {})[path])
+    if kind and was ~= part then out[#out + 1] = { kind = kind, old = was, new = part, path = path } end
   end
-  table.sort(out, function(a, b) return a.kind < b.kind end)
+  for path in pairs(now or {}) do look(path) end
+  for path in pairs(before or {}) do look(path) end
+  table.sort(out, function(a, b) return a.kind == b.kind and a.path < b.path or a.kind < b.kind end)
   return out
 end
 
@@ -316,7 +320,7 @@ function M.partsQuote(G, inventory, before, vehicle, salvage, paid, onSalvage, o
   local floorOf = {}
   for _, w in ipairs(M.wearSwaps(before, vehicle.slotPartMap)) do
     local f = floors and tonumber(floors[w.kind])
-    if f then floorOf[w.new] = math.max(floorOf[w.new] or 0, f) end
+    if f and w.new then floorOf[w.new] = math.max(floorOf[w.new] or 0, f) end
   end
   local function priceOf(part, value) return math.max(M.partPrice(value), floorOf[part] or 0) end
   local delta, spares, items, total, invest = {}, {}, {}, 0, 0

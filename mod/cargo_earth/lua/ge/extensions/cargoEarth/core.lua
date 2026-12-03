@@ -6073,15 +6073,17 @@ local function buyParts(revision)
   for _, it in ipairs(quote.items or {}) do if (it.buy or 0) > 0 then bought[it.part] = it.buy end end
   for _, w in ipairs(garage.wearSwaps(parts, g.car.parts)) do
     local kept = upkeep.partWear(car, w.kind)
-    local wear
-    if (bought[w.new] or 0) > 0 then
-      bought[w.new] = bought[w.new] - 1
-    else
-      local list = g.spareWear and g.spareWear[w.new]
-      wear = list and table.remove(list) or upkeep.partWear(car, w.kind)   -- a spare with no wear kept: as worn as now
-      if list and #list == 0 then g.spareWear[w.new] = nil end
+    if w.new then
+      local wear
+      if (bought[w.new] or 0) > 0 then
+        bought[w.new] = bought[w.new] - 1
+      else
+        local list = g.spareWear and g.spareWear[w.new]
+        wear = list and table.remove(list) or upkeep.partWear(car, w.kind)   -- a spare with no wear kept: as worn as now
+        if list and #list == 0 then g.spareWear[w.new] = nil end
+      end
+      upkeep.fitPart(car, w.kind, wear)
     end
-    upkeep.fitPart(car, w.kind, wear)
     if w.old then
       g.spareWear = g.spareWear or {}
       g.spareWear[w.old] = g.spareWear[w.old] or {}

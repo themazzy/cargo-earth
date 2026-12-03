@@ -996,7 +996,13 @@ test('a new engine or gearbox from the parts shop is as new, never cheaper than 
   core.garageDo('buyParts', checkout.revision)
   assert(s.career.money == money and w.engine == 60000 and w.oil == 3000, 'no free rebuild by swapping spares')
   assert(g.car.faults.engine == 0.6 and g.car.breakdown and g.car.breakdown.id == 'engine', 'its misfire and breakdown come back too')
-  assert(g.spareWear.new_engine[1].engine == 0 and not g.spareWear.old_engine)
+  -- taken off with nothing in its place: it still keeps its wear as a spare (Codex)
+  core.garageDo('openParts')
+  vehicle.slotPartMap = {['/'] = 'pigeon', ['/pigeon_engine/pigeon_transmission/'] = 'old_box'}
+  checkout = core.garageState().parts
+  core.garageDo('buyParts', checkout.revision)
+  assert(g.spareWear.old_engine and g.spareWear.old_engine[1].engine == 60000, 'kept with the spare')
+  assert(g.spareWear.new_engine and g.spareWear.new_engine[1].engine == 0, "the new one on the shelf stays new")
 end)
 
 test('parts pricing errors preserve checkout and an unpaid configuration can be discarded', function()
