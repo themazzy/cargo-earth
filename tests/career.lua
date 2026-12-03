@@ -7209,6 +7209,21 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     s.pendingCareer = nil
     tp = core.trailerDo('takeOut', t.id)
     assert(t.place == 'out' and out, tostring(tp and tp.msg))
+    -- a capture that fails: the trailer is not removed or swapped until its dents are kept (Codex)
+    advance(core, 12)
+    failTrailer = true
+    dmg = dmg + 3000
+    advance(core, 1)
+    local swapped, why = require('cargoEarth/rigs').swapLoad(core, t, nil, nil)
+    assert(not swapped and why ~= 'wait', 'no load swap with dents not kept')
+    core.trailerDo('park', t.id)
+    advance(core, 6)
+    assert(out, 'kept in the world while its capture fails')
+    failTrailer = false
+    advance(core, 6)
+    assert(not out, 'removed once kept')
+    tp = core.trailerDo('takeOut', t.id)
+    assert(t.place == 'out' and out, tostring(tp and tp.msg))
     -- a pause right after new damage keeps it too (Codex); a failed trailer capture stops the pause
     advance(core, 12)
     failTrailer = true
@@ -7270,7 +7285,7 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   local realPlace = core.repairPlace
   core.repairPlace = function() return 'station', 'Pumps' end
   out = core.garageState()
-  assert(out.upkeep.bigAway and out.fix.wearBig, 'told where to go')
+  assert(out.upkeep.bigAway and out.fix.wearBig and out.fix.need == 'big', 'told where to go; a tow goes to a workshop')
   out = core.garageDo('service', 'current', 'clutch')
   assert(g.car.breakdown, 'not at the pumps: ' .. tostring(out.msg))
   -- a repair shop where the car stands: the clutch is done there, and it takes time

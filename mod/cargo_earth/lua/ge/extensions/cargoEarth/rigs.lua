@@ -23,6 +23,8 @@ local last = {}     -- [pool id] = last damage number read (this session)
 -- left new), quiet (damage read again from then), snapAt (a snapshot is taken then) }.
 local live = {}
 local clock = 0
+local stowing = {}   -- trailer id -> a stow whose capture failed: { vid, at, retry, gone } (M.stow)
+M.STOW_RETRY_S = 2
 
 -- Keep a trailer's dents now; when it fails (or times out) it stays pending and is tried again a bit later (Codex).
 local function keep(core, vid, t, l)
@@ -108,9 +110,12 @@ function M.swapLoad(core, t, cargoId, n)
   -- dents not kept yet are saved first: the trailer is replaced (Codex). 'wait' until they are.
   local l, old = live[t.id], trailers.poolVid(t.id)
   if old and l and l.vid == old and not l.fresh and (l.snapAt or l.capturing) then
-    l.snapAt, l.capturing = nil, true
-    if damage.captureTrailer(core.G, old, t, function() l.capturing = nil end) and l.capturing then return false, 'wait' end
-    l.capturing = nil
+    if l.capturing then return false, 'wait' end
+    l.snapAt = nil
+    keep(core, old, t, l)
+    if l.capturing then return false, 'wait' end
+    -- it failed: the dents stay pending (tried again soon) and the trailer is not replaced (Codex)
+    if l.snapAt then return false, 'Trailer damage could not be saved. Try again in a moment.' end
   end
   local e = pool.entry(t)
   if not e then return false, 'Unknown trailer.' end
@@ -176,8 +181,18 @@ function M.stow(core, t, after)
     if after then after() end
   end
   if vid and l and l.vid == vid and not l.fresh and (l.snapAt or l.capturing) then
-    l.snapAt, l.capturing = nil, true   -- a pause meanwhile waits for it (it may already count as parked)
-    if damage.captureTrailer(core.G, vid, t, gone) then return end
+    -- only removed once its dents are kept: a failed capture is tried again in a moment (Codex)
+    local function try()
+      l.snapAt, l.capturing = nil, true   -- a pause meanwhile waits for it (it may already count as parked)
+      local function done(ok)
+        if ok then gone() return end
+        l.capturing, l.snapAt = nil, clock   -- pending, so a pause tries it too
+        stowing[t.id] = { vid = vid, at = clock + M.STOW_RETRY_S, retry = try, gone = gone }
+      end
+      if not damage.captureTrailer(core.G, vid, t, done) then done(false) end
+    end
+    try()
+    return
   end
   gone()
 end
@@ -249,6 +264,11 @@ function M.tick(core, dt)
   if not (c and c.trailers) or S.pendingCareer then return end
   clock = clock + math.max(0, dt or 0)
   M.retakeTick(core)
+  -- a parked, left or towed trailer whose dents could not be kept yet: try again (gone already: nothing to keep)
+  for id, w in pairs(stowing) do
+    if trailers.poolVid(id) ~= w.vid then stowing[id] = nil w.gone()
+    elseif clock >= w.at then stowing[id] = nil w.retry() end
+  end
   local p = pose()
   local pid = playerId(core)
   for _, t in ipairs(c.trailers.list or {}) do

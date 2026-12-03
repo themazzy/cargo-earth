@@ -5482,6 +5482,7 @@ function M.repairInfo()
   if r.spare and r.spareUsed then out.spareWhere = M.serviceSpot() end
   -- where the repairs can be done (part B): nil when here, else where to go
   out.need = r.driveRows > 0 and r.drivableNeed or r.fullNeed
+  if out.wearBig then out.need = 'big' end   -- a tow must go where the clutch, gearbox or engine can be done (Codex)
   out.place = M.repairPlace()
   if out.drivable then out.drivable.need, out.drivable.away = r.drivableNeed, M.repairHere(r.drivableNeed) end
   if out.full then out.full.need, out.full.away = r.fullNeed, M.repairHere(r.fullNeed) end
