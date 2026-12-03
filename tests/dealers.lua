@@ -1,0 +1,86 @@
+-- New-car dealerships: real brands to BeamNG makes, each dealer's stock, the new-car price and a mint purchase.
+local dealers = require('cargoEarth/dealers')
+local garage = require('cargoEarth/garage')
+local fuel = require('cargoEarth/fuel')
+
+-- makes from the brand or the name, whole words only
+local function same(a, b) return table.concat(a or {}, ',') == table.concat(b or {}, ',') end
+assert(same(dealers.makes('Auto Praha', 'Škoda'), { 'ETK' }))
+assert(same(dealers.makes('Toyota Louda', ''), { 'Ibishu', 'Hirochi' }))
+assert(same(dealers.makes('Renault Dacia Brno', nil), { 'Cherrier' }))
+assert(same(dealers.makes('Ford a Kia centrum', nil), { 'Ibishu', 'Hirochi', 'Gavril', 'Bruckell', 'Soliad', 'Burnside' }))
+assert(dealers.makes('Hamgasse Autohaus', nil) == nil, "'mg' only as a word")
+assert(dealers.makes('Edwards Motors', nil) == nil, "'ds' only as a word")
+assert(dealers.makes('Scania Truck Centre', 'Toyota', 'truck') == nil, 'truck dealers sell every make')
+assert(dealers.makesText({ n = 'Auto X', dealer = 'car' }) == 'All makes')
+
+garage.PRICE_PER_VALUE = 0.2
+local configs = {
+  { model = 'etk800', key = 'a', name = '844', value = 30000, brand = 'ETK', type = 'Car', bodyStyle = 'Sedan' },
+  { model = 'etk800', key = 'b', name = '854t', value = 40000, brand = 'ETK', type = 'Car', bodyStyle = 'Wagon' },
+  { model = 'etk800', key = 'c', name = '856x', value = 50000, brand = 'ETK', type = 'Car', bodyStyle = 'Wagon' },
+  { model = 'etk800', key = 'd', name = '856ttSport', value = 60000, brand = 'ETK', type = 'Car', bodyStyle = 'Sedan' },
+  { model = 'covet', key = 'base', name = 'Base', value = 12000, brand = 'Ibishu', type = 'Car', bodyStyle = 'Hatchback' },
+  { model = 'van', key = 'cargo', name = 'Cargo', value = 25000, brand = 'Gavril', type = 'Car', bodyStyle = 'Van' },
+  { model = 'us_semi', key = 'tc', name = 'T75', value = 90000, brand = 'Gavril', type = 'Truck', bodyStyle = 'Semi Truck' },
+  { model = 'barrels', key = 'x', name = 'Barrels', value = 500, brand = 'BeamNG', type = 'Prop' },
+}
+local G = { configs = function() return configs end }
+
+local etk = dealers.stock(G, { n = 'Škoda Auto Praha', dealer = 'car', brand = '' })
+assert(#etk == 3, 'three configs of one model: cheapest, middle, dearest, got ' .. #etk)
+for _, o in ipairs(etk) do assert(o.model == 'etk800' and o.kind == 'car') end
+assert(etk[1].key == 'a' and etk[3].key == 'd', 'cheapest first, dearest kept')
+assert(etk[1].price == 30000 * 0.2 * dealers.NEW_MARKUP, 'new price: value x rate x markup ' .. etk[1].price)
+local used = garage.newPrice(G, 'etk800', 'a')
+assert(etk[1].price > used, 'a dealer sells above the base price')
+
+local all = dealers.stock(G, { n = 'Autocentrum', dealer = 'car', brand = '' })
+local models = {}
+for _, o in ipairs(all) do models[o.model] = true end
+assert(models.etk800 and models.covet and models.van and not models.us_semi and not models.barrels,
+  'a car dealer: cars, SUVs and vans of every make')
+local fiat = dealers.stock(G, { n = 'Fiat Centrum', dealer = 'car', brand = 'Fiat' })
+assert(#fiat == #all, 'no Autobello/Civetta installed: the dealer sells every make')
+
+local trucks = dealers.stock(G, { n = 'Truck Centre', dealer = 'truck', brand = '' })
+local tm = {}
+for _, o in ipairs(trucks) do tm[o.kind] = true end
+assert(tm.van and tm.semi and not tm.car, 'a truck dealer: vans and trucks')
+assert(trucks[#trucks].price == 90000 * 0.2 * garage.kindFactor('semi') * dealers.NEW_MARKUP, 'work price applies')
+
+-- the helper's dealer rows (rows 7 and 8) on repair workshops; plain workshops stay workshops
+local idx = fuel.index()
+fuel.addArea(idx, 'a', {
+  { 'od1', 50.08, 14.42, 'Škoda Auto Praha', 'g', 'Praha', 'car', 'Škoda' },
+  { 'og1', 50.081, 14.42, 'Pneu servis', 'g', 'Praha' },
+  { 'od2', 50.30, 14.42, 'Far Trucks', 'g', 'Mělník', 'truck', '' },
+})
+local near = fuel.dealers(idx, 50.0801, 14.4201, 5)
+assert(#near == 1 and near[1].station.id == 'od1' and near[1].station.brand == 'Škoda', 'dealers only, within range')
+assert(#fuel.dealers(idx, 50.08, 14.42, 40) == 2)
+assert(fuel.nearest(idx, 50.0801, 14.4201, 'garage', 1).id == 'od1', 'a dealer still repairs cars')
+assert(fuel.byId(idx, 'od2').dealer == 'truck' and fuel.byId(idx, 'nope') == nil)
+local row = dealers.row(near[1].station, 0.1)
+assert(row.here and row.makes == 'ETK' and row.town == 'Praha')
+assert(not dealers.row(near[1].station, 0.2).here, 'buying only on the lot')
+
+-- buying: mint, traded in like a used car
+local spawned
+local G2 = { configs = function() return configs end, spawn = function(m, k) spawned = m .. '/' .. k end,
+  vehicle = function() return nil end }
+local g = garage.new()
+g.started = true
+local career = { money = 100000 }
+local offer = etk[1]
+local ok, msg = dealers.buy(G2, g, career, offer, {})
+assert(ok, msg)
+assert(spawned == 'etk800/a' and career.money == 100000 - offer.price)
+assert(g.car.km == 0 and g.car.condition == 1 and g.car.new and g.car.faults == nil and g.car.paid == offer.price)
+local upkeep = require('cargoEarth/upkeep')
+for id, km in pairs(upkeep.ensure(g.car)) do assert(km == 0, id .. ' is fresh on a new car') end
+local poor = { money = 10 }
+local g3 = garage.new()
+g3.started = true
+assert(not dealers.buy(G2, g3, poor, offer, {}), 'not enough money')
+print('Dealers: brands to makes, stock per dealer, new prices, dealer rows and a mint purchase checked')

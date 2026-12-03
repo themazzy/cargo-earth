@@ -1,0 +1,167 @@
+-- cargoEarth/dealers: new-car dealerships at real places (Jan, 2026-12-03: used cars now come with wear and faults,
+-- so a dearer new car with none is worth buying). The places are the helper's car places that Overture files as a car
+-- or truck dealer (row 7 'car' | 'truck', row 8 the brand); used-car lots are not dealers. A dealer sells the BeamNG
+-- makes that stand in for its real brand (by the brand's home country); a dealer with no known brand sells every
+-- make. Truck dealers sell vans, box trucks and tractors of any make. New cars: 0 km, no wear, no faults, at
+-- NEW_MARKUP times the game's new price. Pure logic: configs come from the garage's adapter G.
+local M = {}
+
+local garage = require('cargoEarth/garage')
+
+-- A dealer's new car costs this many times its base price (Jan, 2026-12-03: used prices stay; new is about 3x a car
+-- with 100 000 km and 4x one with 200 000 km, so no maintenance for a while is not a free win). A mint used one: ~0.85.
+M.NEW_MARKUP = 2.0
+M.BUY_RADIUS_KM = 0.15     -- buy only on the lot (the ring)
+M.RING_M = 60              -- the lot's ring on the ground
+M.LIST_KM = 40             -- dealers shown within this distance
+M.LIST_MAX = 8
+M.PER_MODEL = 3            -- configs of one model in a dealer's stock: cheapest, middle, dearest
+M.STOCK_MAX = 30
+
+-- Real brand words (lower case, in the dealer's brand or name) -> the BeamNG makes that stand in for them.
+local ASIA = { 'Ibishu', 'Hirochi' }
+local GERMAN = { 'ETK' }
+local FRENCH = { 'Cherrier' }
+local ITALIAN = { 'Autobello', 'Civetta' }
+local AMERICAN = { 'Gavril', 'Bruckell', 'Soliad', 'Burnside' }
+local LUXURY = { 'ETK', 'Civetta' }
+M.ORIGINS = {
+  { ASIA, { 'toyota', 'lexus', 'honda', 'acura', 'nissan', 'infiniti', 'mazda', 'mitsubishi', 'subaru', 'suzuki',
+    'isuzu', 'daihatsu', 'hyundai', 'kia', 'genesis', 'ssangyong', 'kgm', 'byd', 'mg', 'geely', 'chery', 'haval',
+    'great wall', 'nio', 'xpeng', 'omoda', 'jaecoo', 'lynk', 'leapmotor', 'dongfeng', 'baic', 'proton', 'perodua',
+    'tata', 'mahindra' } },
+  { GERMAN, { 'volkswagen', 'vw', 'škoda', 'skoda', 'audi', 'bmw', 'mini', 'mercedes', 'mercedes-benz', 'porsche',
+    'opel', 'vauxhall', 'seat', 'cupra', 'smart', 'volvo', 'polestar', 'saab' } },
+  { FRENCH, { 'renault', 'peugeot', 'citroën', 'citroen', 'dacia', 'ds', 'alpine' } },
+  { ITALIAN, { 'fiat', 'alfa romeo', 'lancia', 'abarth', 'ferrari', 'lamborghini', 'maserati' } },
+  { AMERICAN, { 'ford', 'chevrolet', 'chevy', 'gmc', 'cadillac', 'buick', 'jeep', 'dodge', 'ram', 'chrysler',
+    'lincoln', 'tesla' } },
+  { LUXURY, { 'jaguar', 'land rover', 'range rover', 'bentley', 'rolls-royce', 'aston martin', 'lotus', 'mclaren' } },
+}
+
+M.CAR_KINDS = { car = true, suv = true, van = true }
+M.TRUCK_KINDS = { van = true, rigid = true, semi = true }
+
+local UPPER = { ['Š'] = 'š', ['Ë'] = 'ë', ['Č'] = 'č', ['Ř'] = 'ř', ['Ž'] = 'ž', ['É'] = 'é' }
+local function escape(s) return (s:gsub('[%^%$%(%)%%%.%[%]%*%+%-%?]', '%%%0')) end
+local function hasWord(text, word)
+  -- whole words only ('mg' not in 'Hamgasse', 'ds' not in 'Edwards'); letters outside ASCII count as letters
+  local p = '%f[%w\128-\255]' .. escape(word) .. '%f[^%w\128-\255]'
+  return text:find(p) ~= nil
+end
+
+-- The BeamNG makes a dealer sells ({ 'ETK', ... }), nil when it sells every make (no brand known, or a truck dealer).
+function M.makes(name, brand, kind)
+  if kind == 'truck' then return nil end
+  local text = (' ' .. tostring(brand or '') .. ' ' .. tostring(name or '') .. ' '):lower()
+  for up, low in pairs(UPPER) do text = text:gsub(up, low) end   -- (Lua lowers ASCII only: 'Škoda', 'CITROËN')
+  local set, list = {}, {}
+  for _, o in ipairs(M.ORIGINS) do
+    for _, word in ipairs(o[2]) do
+      if hasWord(text, word) then
+        for _, make in ipairs(o[1]) do
+          if not set[make] then set[make], list[#list + 1] = true, make end
+        end
+        break
+      end
+    end
+  end
+  return #list > 0 and list or nil
+end
+
+-- A dealer's stock: { { model, key, name, kind, price } } cheapest first. place = { n, dealer = 'car'|'truck', brand }.
+-- When the dealer's makes have nothing installed, it sells every make (a brand's stand-ins could be a removed mod).
+function M.stock(G, place)
+  local kinds = place.dealer == 'truck' and M.TRUCK_KINDS or M.CAR_KINDS
+  local makes = M.makes(place.n, place.brand, place.dealer)
+  local function collect(makeSet)
+    local byModel, order = {}, {}
+    for kind, list in pairs(garage.kindPools(G)) do
+      if kinds[kind] then
+        for _, c in ipairs(list) do
+          if not makeSet or makeSet[tostring(c.brand or ''):lower()] then
+            if not byModel[c.model] then byModel[c.model], order[#order + 1] = {}, c.model end
+            table.insert(byModel[c.model], { c = c, kind = kind })
+          end
+        end
+      end
+    end
+    local out = {}
+    table.sort(order)
+    for _, model in ipairs(order) do
+      local list = byModel[model]
+      table.sort(list, function(a, b)
+        local va, vb = garage.configValue(a.c), garage.configValue(b.c)
+        if va ~= vb then return va < vb end
+        return a.c.key < b.c.key
+      end)
+      local picks, seen = {}, {}
+      for _, i in ipairs({ 1, math.floor((#list + 1) / 2), #list }) do
+        if #picks < M.PER_MODEL and list[i] and not seen[i] then seen[i], picks[#picks + 1] = true, list[i] end
+      end
+      for _, p in ipairs(picks) do out[#out + 1] = p end
+    end
+    return out
+  end
+  local picks
+  if makes then
+    local set = {}
+    for _, m in ipairs(makes) do set[m:lower()] = true end
+    picks = collect(set)
+  end
+  local all = not picks or #picks == 0
+  if all then picks = collect(nil) end
+  local out = {}
+  for _, p in ipairs(picks) do
+    local c = p.c
+    out[#out + 1] = { model = c.model, key = c.key, kind = p.kind, brand = c.brand,
+      name = (c.brand and (c.brand .. ' ') or '') .. (c.name or c.key), price = M.price(c, p.kind) }
+  end
+  table.sort(out, function(a, b)
+    if a.price ~= b.price then return a.price < b.price end
+    return (a.model .. a.key) < (b.model .. b.key)
+  end)
+  while #out > M.STOCK_MAX do table.remove(out) end
+  return out, (not all) and makes or nil
+end
+
+function M.price(c, kind)
+  local value = garage.configValue(c) or 0
+  local x = value * garage.PRICE_PER_VALUE * garage.kindFactor(kind) * M.NEW_MARKUP
+  return math.max(garage.MIN_CAR_PRICE, math.floor(x / 5 + 0.5) * 5)
+end
+
+-- A dealer for the phone's list.
+function M.row(s, km)
+  return { id = s.id, name = s.n, town = s.town ~= '' and s.town or nil, km = math.floor(km * 10 + 0.5) / 10,
+    makes = M.makesText(s), truck = s.dealer == 'truck' or nil, here = km <= M.BUY_RADIUS_KM or nil }
+end
+
+-- One stock entry by model and key, or nil.
+function M.find(G, place, model, key)
+  for _, o in ipairs((M.stock(G, place))) do
+    if o.model == model and o.key == key then return o end
+  end
+end
+
+-- What the phone shows of a dealer's makes: 'ETK', 'Ibishu, Hirochi', 'All makes'.
+function M.makesText(place)
+  if place.dealer == 'truck' then return 'Vans and trucks' end
+  local makes = M.makes(place.n, place.brand, place.dealer)
+  return makes and table.concat(makes, ', ') or 'All makes'
+end
+
+-- Buys a new car at the dealer (core checks you are on the lot). Same as a used one, but mint: 0 km, condition 1,
+-- no faults, every service item fresh. Returns ok, message, cost.
+function M.buy(G, g, career, offer, opts)
+  local ok, msg, cost = garage.buyCar(G, g, career, { model = offer.model, key = offer.key, name = offer.name,
+    price = offer.price, km = 0, condition = 1 }, opts)
+  if ok and g.car then
+    g.car.new = true
+    g.car.faults = nil
+    g.car.service = nil   -- upkeep.ensure makes it: a car with 0 km and condition 1 has every item fresh
+  end
+  return ok, msg, cost
+end
+
+return M
