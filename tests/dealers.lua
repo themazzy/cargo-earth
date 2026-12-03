@@ -5,10 +5,16 @@ local fuel = require('cargoEarth/fuel')
 
 -- makes from the brand or the name, whole words only
 local function same(a, b) return table.concat(a or {}, ',') == table.concat(b or {}, ',') end
-assert(same(dealers.makes('Auto Praha', 'Škoda'), { 'ETK' }))
-assert(same(dealers.makes('Toyota Louda', ''), { 'Ibishu', 'Hirochi' }))
+assert(same(dealers.makes('Auto Praha', 'Škoda'), { 'ETK', 'Cherrier' }))
+assert(same(dealers.makes('BMW Renocar', ''), { 'ETK' }))
+assert(same(dealers.makes('Nissan Praha', ''), { 'Hirochi' }))
+assert(same(dealers.makes('Fiat Centrum', ''), { 'Autobello' }))
+assert(same(dealers.makes('Ferrari Praha', ''), { 'Civetta' }))
+assert(same(dealers.makes('Chrysler Dodge Jeep Ram', ''), { 'Bruckell' }))
+assert(same(dealers.makes('Chevrolet', ''), { 'Gavril' }))
+assert(same(dealers.makes('Toyota Louda', ''), { 'Ibishu' }))
 assert(same(dealers.makes('Renault Dacia Brno', nil), { 'Cherrier' }))
-assert(same(dealers.makes('Ford a Kia centrum', nil), { 'Ibishu', 'Hirochi', 'Gavril', 'Bruckell', 'Soliad', 'Burnside' }))
+assert(same(dealers.makes('Ford a Kia centrum', nil), { 'Ibishu', 'Hirochi', 'Gavril', 'Soliad', 'Burnside' }))
 assert(dealers.makes('Hamgasse Autohaus', nil) == nil, "'mg' only as a word")
 assert(dealers.makes('Edwards Motors', nil) == nil, "'ds' only as a word")
 assert(dealers.makes('Scania Truck Centre', 'Toyota', 'truck') == nil, 'truck dealers sell every make')
@@ -67,7 +73,7 @@ assert(#fuel.dealers(idx, 50.08, 14.42, 40) == 2)
 assert(fuel.nearest(idx, 50.0801, 14.4201, 'garage', 1).id == 'od1', 'a dealer still repairs cars')
 assert(fuel.byId(idx, 'od2').dealer == 'truck' and fuel.byId(idx, 'nope') == nil)
 local row = dealers.row(near[1].station, 0.1)
-assert(row.here and row.makes == 'ETK' and row.town == 'Praha')
+assert(row.here and row.makes == 'ETK, Cherrier' and row.town == 'Praha')
 assert(not dealers.row(near[1].station, 0.2).here, 'buying only on the lot')
 
 -- buying: mint, traded in like a used car
@@ -90,11 +96,11 @@ g3.started = true
 assert(not dealers.buy(G2, g3, poor, offer, {}), 'not enough money')
 print('Dealers: brands to makes, stock per dealer, new prices, dealer rows and a mint purchase checked')
 -- other scripts, and which dealers are listed
-assert(same(dealers.makes('東京トヨタ自動車渋谷店', ''), { 'Ibishu', 'Hirochi' }))
+assert(same(dealers.makes('東京トヨタ自動車渋谷店', ''), { 'Ibishu' }))
 assert(same(dealers.makes('Ауди Центр Алтуфьево', ''), { 'ETK' }), 'Cyrillic capitals')
 assert(same(dealers.makes('Мерседес', ''), { 'ETK' }))
-assert(same(dealers.makes('捷豹路虎4S店', ''), { 'ETK', 'Civetta' }))
-assert(same(dealers.makes('NEXA', ''), { 'Ibishu', 'Hirochi' }))
+assert(same(dealers.makes('捷豹路虎4S店', ''), { 'ETK' }))
+assert(same(dealers.makes('NEXA', ''), { 'Ibishu' }))
 local rows = { { station = { n = 'Auto Kelly', dealer = 'car' }, km = 1 },
   { station = { n = 'BMW Renocar', dealer = 'car' }, km = 2 }, { station = { n = 'Truck Centre', dealer = 'truck' }, km = 3 } }
 local listed = dealers.listable(rows)

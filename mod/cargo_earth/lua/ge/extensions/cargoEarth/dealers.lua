@@ -19,44 +19,57 @@ M.PER_MODEL = 3            -- configs of one model in a dealer's stock: cheapest
 M.STOCK_MAX = 30
 M.ORDER_MARKUP = 1.10      -- another make, ordered from the factory through this dealer
 
--- Real brand words (lower case, in the dealer's brand or name) -> the BeamNG makes that stand in for them.
-local ASIA = { 'Ibishu', 'Hirochi' }
-local GERMAN = { 'ETK' }
-local FRENCH = { 'Cherrier' }
-local ITALIAN = { 'Autobello', 'Civetta' }
-local AMERICAN = { 'Gavril', 'Bruckell', 'Soliad', 'Burnside' }
-local LUXURY = { 'ETK', 'Civetta' }
+-- Real brand words (lower case, in the dealer's brand or name) -> the BeamNG makes that stand in for them, brand by
+-- brand by what each BeamNG make is modelled on (Jan, 2026-12-03: match all major car makers):
+-- Ibishu ~ Toyota, Honda, Suzuki, Daihatsu; Hirochi ~ Nissan, Mitsubishi, Subaru, Mazda; Gavril ~ GM and Ford;
+-- Soliad and Burnside ~ Ford; Bruckell ~ Chrysler, Dodge; ETK ~ BMW (and German, Swedish and British luxury);
+-- Cherrier ~ Renault, Peugeot, Citroën; Autobello ~ Fiat, Lancia, Alfa Romeo; Civetta ~ Italian and British supercars.
+-- Brands with no counterpart go to the nearest in kind (VW group: ETK and Cherrier; Korean, Chinese, Indian and
+-- Russian brands: Ibishu and Hirochi).
+local IBISHU, HIROCHI, ASIA = { 'Ibishu' }, { 'Hirochi' }, { 'Ibishu', 'Hirochi' }
+local GM, FORD, MOPAR, US = { 'Gavril' }, { 'Gavril', 'Soliad', 'Burnside' }, { 'Bruckell' }, { 'Gavril', 'Bruckell', 'Soliad' }
+local BMW, VAG, FRENCH = { 'ETK' }, { 'ETK', 'Cherrier' }, { 'Cherrier' }
+local ITALIAN, SUPERCAR = { 'Autobello' }, { 'Civetta' }
 M.ORIGINS = {
-  { ASIA, { 'toyota', 'lexus', 'honda', 'acura', 'nissan', 'infiniti', 'mazda', 'mitsubishi', 'subaru', 'suzuki',
-    'isuzu', 'daihatsu', 'hyundai', 'kia', 'genesis', 'ssangyong', 'kgm', 'byd', 'mg', 'geely', 'chery', 'haval',
-    'great wall', 'nio', 'xpeng', 'omoda', 'jaecoo', 'lynk', 'leapmotor', 'dongfeng', 'baic', 'proton', 'perodua',
-    'tata', 'mahindra', 'maruti', 'nexa', 'morris garages', 'toyopet', 'lada', 'moskvich', 'uaz' } },
-  { GERMAN, { 'volkswagen', 'vw', 'škoda', 'skoda', 'audi', 'bmw', 'mini', 'mercedes', 'mercedes-benz', 'porsche',
-    'opel', 'vauxhall', 'seat', 'cupra', 'smart', 'volvo', 'polestar', 'saab' } },
+  { IBISHU, { 'toyota', 'toyopet', 'lexus', 'honda', 'acura', 'suzuki', 'maruti', 'nexa', 'daihatsu', 'scion' } },
+  { HIROCHI, { 'nissan', 'infiniti', 'datsun', 'mitsubishi', 'subaru', 'mazda', 'isuzu' } },
+  { ASIA, { 'hyundai', 'kia', 'genesis', 'ssangyong', 'kgm', 'byd', 'mg', 'morris garages', 'geely', 'chery', 'haval',
+    'great wall', 'gwm', 'nio', 'xpeng', 'li auto', 'omoda', 'jaecoo', 'exeed', 'changan', 'lynk', 'zeekr', 'leapmotor',
+    'dongfeng', 'baic', 'gac', 'saic', 'wuling', 'jetour', 'hongqi', 'proton', 'perodua', 'tata',
+    'mahindra', 'vinfast', 'lada', 'moskvich', 'uaz' } },
+  { GM, { 'chevrolet', 'chevy', 'gmc', 'cadillac', 'buick', 'pontiac', 'holden', 'hummer' } },
+  { FORD, { 'ford', 'lincoln', 'mercury' } },
+  { MOPAR, { 'dodge', 'chrysler', 'jeep', 'plymouth' } },
+  { US, { 'tesla', 'rivian', 'lucid', 'fisker' } },
+  { BMW, { 'bmw', 'mini', 'mercedes', 'mercedes-benz', 'audi', 'porsche', 'volvo', 'polestar', 'saab', 'jaguar',
+    'land rover', 'range rover', 'bentley', 'rolls-royce', 'maybach' } },
+  { VAG, { 'volkswagen', 'vw', 'škoda', 'skoda', 'seat', 'cupra', 'opel', 'vauxhall', 'smart' } },
   { FRENCH, { 'renault', 'peugeot', 'citroën', 'citroen', 'dacia', 'ds', 'alpine' } },
-  { ITALIAN, { 'fiat', 'alfa romeo', 'lancia', 'abarth', 'ferrari', 'lamborghini', 'maserati' } },
-  { AMERICAN, { 'ford', 'chevrolet', 'chevy', 'gmc', 'cadillac', 'buick', 'jeep', 'dodge', 'ram', 'chrysler',
-    'lincoln', 'tesla' } },
-  { LUXURY, { 'jaguar', 'land rover', 'range rover', 'bentley', 'rolls-royce', 'aston martin', 'lotus', 'mclaren' } },
+  { ITALIAN, { 'fiat', 'abarth', 'lancia', 'alfa romeo' } },
+  { SUPERCAR, { 'ferrari', 'lamborghini', 'maserati', 'mclaren', 'aston martin', 'lotus', 'pagani', 'bugatti',
+    'koenigsegg' } },
 }
 
 -- Brand names in other scripts (Japanese, Russian, Chinese), found anywhere in the name: those scripts have no spaces
 -- between words, so they are plain text (Cyrillic is matched in lower case). Only names that are not part of other
 -- words ('宝' alone is in many names: not used).
 M.LOCAL = {
-  { ASIA, { 'トヨタ', 'トヨペット', 'レクサス', 'ホンダ', '日産', 'ニッサン', 'マツダ', '三菱', 'スバル', 'スズキ', 'ダイハツ',
-    'тойота', 'лексус', 'хонда', 'ниссан', 'мазда', 'мицубиси', 'субару', 'сузуки', 'хендэ', 'хендай', 'хёндэ', 'хундай',
-    'киа', 'чери', 'хавал', 'джили', 'лада', 'уаз', 'москвич', 'geely', 'exeed', 'changan', 'чанган',
-    '丰田', '本田', '日产', '马自达', '雷克萨斯', '比亚迪', '蔚来', '吉利', '长城', '哈弗', '小鹏', '现代', '起亚' } },
-  { GERMAN, { 'メルセデス', 'ベンツ', 'アウディ', 'フォルクスワーゲン', 'ポルシェ', 'ボルボ', 'ミニ',
-    'мерседес', 'ауди', 'фольксваген', 'бмв', 'шкода', 'порше', 'вольво', 'опель',
-    '奔驰', '宝马', '奥迪', '大众', '保时捷', '沃尔沃', '斯柯达' } },
+  { IBISHU, { 'トヨタ', 'トヨペット', 'レクサス', 'ホンダ', 'スズキ', 'ダイハツ', 'тойота', 'лексус', 'хонда', 'сузуки',
+    '丰田', '本田', '雷克萨斯', '铃木' } },
+  { HIROCHI, { '日産', 'ニッサン', 'マツダ', '三菱', 'スバル', 'ниссан', 'мазда', 'мицубиси', 'субару', '日产', '马自达', '斯巴鲁' } },
+  { ASIA, { 'хендэ', 'хендай', 'хёндэ', 'хундай', 'киа', 'чери', 'хавал', 'джили', 'чанган', 'лада', 'уаз', 'москвич',
+    '比亚迪', '蔚来', '吉利', '长城', '哈弗', '小鹏', '现代', '起亚', '红旗' } },
+  { GM, { 'シボレー', 'キャデラック', 'шевроле', 'кадиллак', '雪佛兰', '别克', '凯迪拉克' } },
+  { FORD, { 'フォード', 'форд', '福特', '林肯' } },
+  { MOPAR, { 'ジープ', 'джип', '吉普' } },
+  { US, { 'テスラ', 'тесла', '特斯拉' } },
+  { BMW, { 'メルセデス', 'ベンツ', 'アウディ', 'ポルシェ', 'ボルボ', 'ミニ', 'ジャガー', 'ランドローバー', 'ベントレー',
+    'мерседес', 'ауди', 'бмв', 'порше', 'вольво', 'ягуар', 'ленд ровер', 'бентли',
+    '奔驰', '宝马', '奥迪', '保时捷', '沃尔沃', '捷豹', '路虎', '宾利' } },
+  { VAG, { 'フォルクスワーゲン', 'фольксваген', 'шкода', 'опель', '大众', '斯柯达' } },
   { FRENCH, { 'プジョー', 'ルノー', 'シトロエン', 'рено', 'пежо', 'ситроен', '标致', '雪铁龙', '雷诺' } },
-  { ITALIAN, { 'フィアット', 'フェラーリ', 'ランボルギーニ', 'アルファロメオ', 'マセラティ', 'фиат', 'феррари',
-    '法拉利', '菲亚特', '玛莎拉蒂', '兰博基尼' } },
-  { AMERICAN, { 'フォード', 'シボレー', 'ジープ', 'テスラ', 'キャデラック', 'форд', 'шевроле', 'джип', 'тесла', 'кадиллак',
-    '福特', '雪佛兰', '别克', '凯迪拉克', '特斯拉', '林肯', '吉普' } },
-  { LUXURY, { 'ジャガー', 'ランドローバー', 'ベントレー', 'ягуар', 'ленд ровер', 'бентли', '捷豹', '路虎', '宾利' } },
+  { ITALIAN, { 'フィアット', 'アルファロメオ', 'фиат', '菲亚特' } },
+  { SUPERCAR, { 'フェラーリ', 'ランボルギーニ', 'マセラティ', 'феррари', '法拉利', '玛莎拉蒂', '兰博基尼' } },
 }
 
 -- Cyrillic capitals to lower case (UTF-8: А-П -> а-п, Р-Я -> р-я)
