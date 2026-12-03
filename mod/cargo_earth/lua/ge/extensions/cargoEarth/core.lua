@@ -739,7 +739,9 @@ local function updateResume(dt)
   end
 end
 
-local function pauseCareer(captured)
+-- flushed: true where nothing can be waited for (the vehicle is replaced, the game ends); else the trailers' dents
+-- not kept yet are saved first too (cargoEarth/rigs.flush, Codex)
+local function pauseCareer(captured, flushed)
   if S.pendingCareer or not S.career.savedAt then return false end
   local c, g = S.career, S.career.garage
   if S.pauseSaving or S.replacementSaving then return false end
@@ -759,6 +761,18 @@ local function pauseCareer(captured)
     S.pauseSaving = nil
     say('Vehicle damage could not be saved. Keep the game open and try pausing again.', 8)
     return false
+  end
+  if not flushed then
+    S.pauseSaving = c
+    local waiting, finished = false, false
+    waiting = require('cargoEarth/rigs').flush(M, function()
+      finished = true
+      if S.pauseSaving ~= c then return end
+      S.pauseSaving = nil
+      if waiting and S.career == c and not S.pendingCareer then pauseCareer(true, true) end
+    end)
+    if waiting and not finished then return false end
+    S.pauseSaving = nil
   end
   if not saveCareer(true) then
     say('Career could not be saved. Try pausing again in a moment.')
@@ -7798,7 +7812,7 @@ function M.onBeforeVehicleReplaced(id)
   if forceWatch and forceWatch.id == id then stopForceWatch() end
   if not M.G.spawning and M.G.ownsVehicleId and M.G.ownsVehicleId(id) then
     S.pauseSaving, S.replacementSaving = nil, nil
-    pauseCareer(true)
+    pauseCareer(true, true)
     M.G.clearOwnership()
   end
 end
@@ -7874,7 +7888,7 @@ function M.onClientEndMission()
   clearFreight()
   stopForceWatch()
   S.pauseSaving, S.replacementSaving = nil, nil
-  if S.inCareerWorld then pauseCareer(true) end
+  if S.inCareerWorld then pauseCareer(true, true) end
 end
 
 function M.onExtensionUnloaded()

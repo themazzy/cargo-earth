@@ -7146,6 +7146,15 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     assert(states[before + 1] and states[before + 1].action == 'capture', 'saved before it was towed')
     advance(core, 12)
     assert(t.place == 'out' and out == t.id, 'and is on the hitch again')
+    -- a pause right after new damage keeps it too (Codex)
+    advance(core, 12)
+    dmg = dmg + 3000
+    advance(core, 1)
+    before = #states
+    core.settingsDo('pause')
+    local kept = false
+    for i = before + 1, #states do kept = kept or (states[i].action == 'capture' and states[i].vid == 77) end
+    assert(s.pendingCareer and kept, 'trailer saved before the pause')
   end)
   core.repairPlace = realPlace
   core.G.vehicleState, core.G.breakdownApply, core.G.repair = nil, nil, nil

@@ -163,6 +163,28 @@ function M.stow(core, t, after)
   gone()
 end
 
+-- Before a pause: every trailer out with dents not kept yet is saved; done() once all are (or failed). Returns
+-- whether any was pending (Codex: a pause right after a crash kept the new bill with the old dents).
+function M.flush(core, done)
+  local S = core.state()
+  local list = {}
+  for _, t in ipairs(pool.list(S.career)) do
+    local l, vid = live[t.id], t.place == 'out' and trailers.poolVid(t.id) or nil
+    if vid and l and l.vid == vid and not l.fresh and (l.snapAt or l.capturing) then list[#list + 1] = { t = t, vid = vid, l = l } end
+  end
+  if #list == 0 then return false end
+  local left, called = #list, false
+  local function one()
+    left = left - 1
+    if left == 0 and not called then called = true done() end
+  end
+  for _, x in ipairs(list) do
+    x.l.snapAt = nil
+    if not damage.captureTrailer(core.G, x.vid, x.t, one) then one() end
+  end
+  return true
+end
+
 -- Park the trailer that is out: at home or at the headquarters (where you stand), into a free spot.
 local function park(core, t)
   local S, c = core.state(), core.state().career
