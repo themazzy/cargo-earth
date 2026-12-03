@@ -29,16 +29,26 @@ M.ITEMS = {
     breakdown = 'Gearbox worn out.' },
   { id = 'engine', name = 'Engine overhaul', every = 62500, cost = 665, engine = true, big = true,
     breakdown = 'Engine worn out. Low power.' },
+  -- 2026-12-03 (Jan): suspension (shocks, real ~100,000 km) and steering (tie rods and joints, ~120,000 km)
+  { id = 'suspension', name = 'Suspension', every = 25000, cost = 335, chassis = true, big = true,
+    breakdown = 'Shocks worn out. It bounces.' },
+  { id = 'steering', name = 'Steering', every = 30000, cost = 225, chassis = true, big = true,
+    breakdown = 'Steering worn out. It pulls.' },
 }
 -- What wear does in the car (cargoEarth/faults.native, the game's part condition): from WEAR_FROM of the interval the
 -- part weakens, down to `worn` when due; after its breakdown, `fail`. (Floors in cargoEarth/gamecar FAULT_VLUA.)
 M.WEAR_FROM = 0.7
-M.WORN = { clutch = { worn = 0.75, fail = 0.5 }, gearbox = { worn = 0.94, fail = 0.88 }, engine = { worn = 0.75, fail = 0.5 } }
+M.WORN = { clutch = { worn = 0.75, fail = 0.5 }, gearbox = { worn = 0.94, fail = 0.88 }, engine = { worn = 0.75, fail = 0.5 },
+  -- the shocks' damping and the steering's speed (cargoEarth/gamecar.applyChassis)
+  suspension = { worn = 0.6, fail = 0.3 }, steering = { worn = 0.75, fail = 0.5 } }
+M.STEER_PULL = 0.06   -- a steering breakdown: the wheels sit this share of full lock off centre, so the car pulls
 M.COOLANT_ENGINE = 0.55   -- an overheating engine (a coolant breakdown)
-M.BIG_MIN = { clutch = 90, gearbox = 120, engine = 180 }   -- play minutes the big jobs take
+M.BIG_MIN = { clutch = 90, gearbox = 120, engine = 180, suspension = 120, steering = 60 }   -- play minutes the big jobs take
 M.TIER_COST = { car = 1, suv = 1.15, van = 1.3, rigid = 2.4, semi = 3.2,  -- bigger vehicles cost more to service
   -- your own trailers (cargoEarth/trailerpool): tyres and brakes only, by size
   trailer_s = 0.4, trailer_m = 1.2, trailer_l = 1.8 }
+-- Trucks go longer between services (Jan): a truck's oil lasts 50,000+ km, its tyres far longer than a car's.
+M.TIER_EVERY = { car = 1, suv = 1, van = 1.3, rigid = 2.5, semi = 3, trailer_s = 1, trailer_m = 2.5, trailer_l = 3 }
 M.SOON = 0.85            -- a service shows as soon due from this share of its interval
 M.PER_KM = 0.004         -- breakdown chance per km for each whole interval overdue (half overdue: 0.2 % per km)
 M.MAX_CHANCE = 0.5
@@ -55,14 +65,18 @@ M.BRAKE_LEFT = 0.1
 M.OIL_ENGINE = 0.45
 M.STALL_PER_KM = 0.08
 M.SEIZED = 'The engine seized: the oil change was long overdue. It will not start until roadside help comes.'
-M.STARTER_WEAR = { oil = 0.6, tyres = 0.5, brakes = 0.4, coolant = 0.5, clutch = 0.5, gearbox = 0.4, engine = 0.5 }   -- a beat-up starter car starts with this much used
+M.STARTER_WEAR = { oil = 0.6, tyres = 0.5, brakes = 0.4, coolant = 0.5, clutch = 0.5, gearbox = 0.4, engine = 0.5,
+  suspension = 0.6, steering = 0.5 }   -- a beat-up starter car starts with this much used
 
 local byId = {}
 for _, it in ipairs(M.ITEMS) do byId[it.id] = it end
 M.byId = byId
--- A trailer and an electric car have no engine: tyres and brakes only.
-local TRAILER_ITEMS = {}
-for _, it in ipairs(M.ITEMS) do if not it.engine then TRAILER_ITEMS[#TRAILER_ITEMS + 1] = it end end
+-- A trailer: tyres and brakes only. An electric car has no engine (no oil, coolant, clutch, gearbox, engine).
+local TRAILER_ITEMS, ELECTRIC_ITEMS = {}, {}
+for _, it in ipairs(M.ITEMS) do
+  if not it.engine and not it.chassis then TRAILER_ITEMS[#TRAILER_ITEMS + 1] = it end
+  if not it.engine then ELECTRIC_ITEMS[#ELECTRIC_ITEMS + 1] = it end
+end
 -- An electric car: every tank it has is a battery (cargoEarth/fuel).
 function M.electric(car)
   local tanks = type(car) == 'table' and type(car.fuel) == 'table' and type(car.fuel.tanks) == 'table' and car.fuel.tanks
@@ -71,12 +85,20 @@ function M.electric(car)
   return true
 end
 local function items(car)
-  if type(car) == 'table' and (car.isTrailer or M.electric(car)) then return TRAILER_ITEMS end
+  if type(car) == 'table' and car.isTrailer then return TRAILER_ITEMS end
+  if M.electric(car) then return ELECTRIC_ITEMS end
   return M.ITEMS
 end
 M.items = items
 
 local function round5(x) return math.floor(x / 5 + 0.5) * 5 end
+
+-- km between services of an item for this vehicle (trucks go longer, M.TIER_EVERY). it: the item or its id.
+function M.every(car, it)
+  if type(it) ~= 'table' then it = byId[it] end
+  if not it then return math.huge end
+  return it.every * (M.TIER_EVERY[M.tier(car)] or 1)
+end
 
 -- The vehicle class by model: car, van, rigid (box truck) or semi (tractor).
 function M.tier(car)
@@ -96,14 +118,14 @@ function M.ensure(car)
     car.service = {}
     local used = math.max(0, math.min(0.9, 1 - (tonumber(car.condition) or 1)))
     for _, it in ipairs(items(car)) do
-      car.service[it.id] = (car.starter and M.STARTER_WEAR[it.id] or used) * it.every
+      car.service[it.id] = (car.starter and M.STARTER_WEAR[it.id] or used) * M.every(car, it)
     end
   end
   for _, it in ipairs(items(car)) do
     local v = tonumber(car.service[it.id])
     -- an item added later (coolant, clutch...) starts as worn as the car
     if car.service[it.id] == nil then
-      v = math.max(0, math.min(0.9, 1 - (tonumber(car.condition) or 1))) * it.every
+      v = math.max(0, math.min(0.9, 1 - (tonumber(car.condition) or 1))) * M.every(car, it)
     end
     car.service[it.id] = (v and v == v and v >= 0) and v or 0
   end
@@ -120,7 +142,7 @@ end
 -- How many intervals overdue, all items together (0 = nothing overdue).
 function M.overdue(car)
   local s, sum = M.ensure(car), 0
-  for _, it in ipairs(items(car)) do sum = sum + math.max(0, s[it.id] / it.every - 1) end
+  for _, it in ipairs(items(car)) do sum = sum + math.max(0, s[it.id] / M.every(car, it) - 1) end
   return sum
 end
 
@@ -132,7 +154,7 @@ end
 function M.worst(car)
   local s, best, bestShare = M.ensure(car), nil, 0
   for _, it in ipairs(items(car)) do
-    local share = s[it.id] / it.every
+    local share = s[it.id] / M.every(car, it)
     if share > bestShare then best, bestShare = it, share end
   end
   return best
@@ -149,9 +171,9 @@ function M.state(car, factor)
   local s = M.ensure(car)
   local out = { items = {}, due = 0, dueCost = 0 }
   for _, it in ipairs(items(car)) do
-    local share = s[it.id] / it.every
+    local share = s[it.id] / M.every(car, it)
     local row = { id = it.id, name = it.name, share = math.floor(share * 100 + 0.5) / 100, due = share >= 1,
-      soon = share >= M.SOON, cost = M.cost(car, it.id, factor), kmLeft = math.max(0, math.floor(it.every - s[it.id])) }
+      soon = share >= M.SOON, cost = M.cost(car, it.id, factor), kmLeft = math.max(0, math.floor(M.every(car, it) - s[it.id])) }
     out.items[#out.items + 1] = row
     if row.soon then out.due, out.dueCost = out.due + 1, out.dueCost + row.cost end
   end
@@ -252,13 +274,14 @@ function M.stops(b)
   return type(b) == 'table' and b.id == 'oil' and b.seized == true
 end
 
--- Is it a repair shop's job (a worn clutch, gearbox or engine)? Roadside help cannot fix it.
+-- Is it a repair shop's job (a worn clutch, gearbox, engine, suspension or steering)? Roadside help cannot fix it.
 function M.big(b)
   local it = type(b) == 'table' and byId[b.id]
   return it and it.big == true or false
 end
 
--- What wear does in the car: { clutch, gearbox, engine } integrities (nil when all as new).
+-- What wear does in the car: { clutch, gearbox, engine } integrities, { suspension, steering } shares and steeringPull
+-- (nil when all as new).
 function M.nativeWear(car)
   if type(car) ~= 'table' or type(car.service) ~= 'table' then return nil end
   local out
@@ -269,7 +292,7 @@ function M.nativeWear(car)
     local level = 1
     if b and b.id == id then level = w.fail
     elseif used and it then
-      local share = used / it.every
+      local share = used / M.every(car, it)
       if share >= 1 then level = w.worn
       elseif share > M.WEAR_FROM then level = 1 - (1 - w.worn) * (share - M.WEAR_FROM) / (1 - M.WEAR_FROM) end
     end
@@ -282,6 +305,10 @@ function M.nativeWear(car)
     out = out or {}
     out.engine = math.min(out.engine or 1, M.COOLANT_ENGINE)
   end
+  if b and b.id == 'steering' then   -- worn out: the car pulls to one side (which side: the breakdown's wheel roll)
+    out = out or {}
+    out.steeringPull = ((tonumber(b.wheel) or 0) % 2 == 0 and 1 or -1) * M.STEER_PULL
+  end
   return out
 end
 
@@ -289,7 +316,7 @@ end
 -- raise it (the game's own clutch heat punishes hard launches; no extra wear for them here).
 function M.costPerKm(car)
   local sum = 0
-  for _, it in ipairs(items(car)) do sum = sum + M.cost(car, it.id) / it.every end
+  for _, it in ipairs(items(car)) do sum = sum + M.cost(car, it.id) / M.every(car, it) end
   return sum
 end
 

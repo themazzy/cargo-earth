@@ -4477,6 +4477,12 @@ local function garageTick(dt)
     S.breakdownApplyAt = nil
     M.applyBreakdown()
   end
+  -- worn shocks and steering go back on after a reset (the game puts the beams back as new)
+  if S.chassisAt and S.clock >= S.chassisAt then
+    S.chassisAt = nil
+    local n = require('cargoEarth/faults').native(g.car)
+    if n and (n.suspension or n.steering or n.steeringPull) and M.G.applyChassis then pcall(M.G.applyChassis, n) end
+  end
   if not g.car.value and not S.parts and S.clock >= (S.valueAt or 0) then   -- caps the repair (older saves, new cars)
     S.valueAt = S.clock + 5
     garage.noteValue(M.G, g)
@@ -5242,7 +5248,7 @@ end
 -- The wear the car has now, in steps of 0.05 (a new step: applied to the car).
 function M.wearSig(car)
   local parts = {}
-  for _, id in ipairs({ 'clutch', 'gearbox', 'engine' }) do
+  for _, id in ipairs({ 'clutch', 'gearbox', 'engine', 'suspension', 'steering' }) do
     local lvl = (upkeep.nativeWear(car) or {})[id] or 1
     parts[#parts + 1] = string.format('%.2f', math.floor(lvl * 20 + 0.5) / 20)
   end
@@ -7942,6 +7948,10 @@ function M.onVehicleResetted(id)
   if worn and M.G.applyBrakes and M.G.ownedVehicle then
     local own = M.G.ownedVehicle()
     if own and own.id == id then pcall(M.G.applyBrakes, worn, id) end
+  end
+  if g and not g.preview and g.car and M.G.ownedVehicle then
+    local own = M.G.ownedVehicle()
+    if own and own.id == id then S.chassisAt = S.clock + 0.5 end
   end
   -- your own trailer: a reset does not mend it either (its dents and breakdown go back on, cargoEarth/rigs)
   if S.career and S.career.trailers then pcall(require('cargoEarth/rigs').onReset, M, id) end

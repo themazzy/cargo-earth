@@ -117,7 +117,7 @@ function M.onBuy(car, list)
         car.faults[k.id] = tonumber(f.level) or k.lo
       end
       local it = k.service and u.byId[k.service]
-      if it then s[it.id] = math.max(s[it.id] or 0, it.every * M.OVERDUE) end
+      if it then s[it.id] = math.max(s[it.id] or 0, u.every(car, it) * M.OVERDUE) end
     end
   end
 end

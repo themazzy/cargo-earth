@@ -3105,7 +3105,7 @@ test('the firm buys trucks and trailers; skilled drivers work them and wait for 
   hq = core.hqDo('repairParked', truck.fleetId)
   assert(truck.parkedRepair == 0 and not truck.driver.waiting and c.money < money, tostring(hq.msg))
   -- service of a parked vehicle at the headquarters
-  upkeep.ensure(truck).oil = 4300
+  upkeep.ensure(truck).oil = upkeep.every(truck, 'oil') * 1.1
   hq = core.hqDo('service', truck.fleetId)
   assert(truck.service.oil == 0, tostring(hq.msg))
   -- a trailer sells back by its value
@@ -6556,6 +6556,22 @@ test('worn components go on the car through the game\'s own part condition, at d
     gamecar.applyBrakes(0.75, 5)
     assert(load(sent, 'vlua', 't', env))()
     assert(env.wheels.wheels[0].brakeTorque == 750)
+    -- worn shocks lose damping, worn steering is slower and a steering breakdown pulls; 1 puts them back
+    local damp = {}
+    env.obj = { setBeamSpringDamp = function(_, cid, spring, d, se, dr) damp[cid] = { spring, d, se, dr } end }
+    env.v.data.beams = {
+      [3] = { cid = 3, beamSpring = 100, beamDamp = 10, beamDampRebound = 20, beamDampFast = 5, beamDampVelocitySplit = 0.1,
+        beamDampReboundFast = 8 },
+      [4] = { cid = 4, beamSpring = 900, beamDamp = 50 } }
+    local h = { inputSource = 'steering_input', cOut = 0.5, cIn = 0.5, inRate = 2, outRate = 2, outLimit = 1.2, center = 1 }
+    env.hydros = { hydros = { h, { inputSource = 'throttle', cOut = 1, cIn = 1, inRate = 9, outRate = 9 } } }
+    gamecar.applyChassis({ suspension = 0.5, steering = 0.75, steeringPull = 0.05 }, 5)
+    assert(load(sent, 'vlua', 't', env))()
+    assert(damp[3] and damp[3][2] == 5 and damp[3][4] == 10 and not damp[4], 'only the dampers soften')
+    assert(math.abs(h.cOut - 0.51) < 1e-9 and h.inRate == 1.5 and env.hydros.hydros[2].inRate == 9, 'steering pulls, slower')
+    gamecar.applyChassis({}, 5)
+    assert(load(sent, 'vlua', 't', env))()
+    assert(damp[3][2] == 10 and h.cOut == 0.5 and h.inRate == 2, 'as new again')
   end)
   be, getObjectByID = oldBe, oldGet
   assert(ok, err)
@@ -7331,7 +7347,20 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   assert(perKm <= 0.304 and perKm >= 0.05, 'cost per km ' .. perKm)
   -- electric cars and trailers: tyres and brakes only
   local ev = { model = 'x', fuel = { tanks = { main = { kind = 'electric' } } } }
-  assert(#upkeep.items(ev) == 2 and #upkeep.items({ isTrailer = true }) == 2 and #upkeep.items(car) == 7)
+  assert(#upkeep.items(ev) == 4 and #upkeep.items({ isTrailer = true }) == 2 and #upkeep.items(car) == 9)
+  -- trucks go longer between services (Jan); shocks and steering wear too, a repair shop's job
+  assert(upkeep.every({ model = 'us_semi' }, 'oil') == 3 * upkeep.byId.oil.every and upkeep.every(car, 'oil') == upkeep.byId.oil.every)
+  assert(upkeep.big({ id = 'suspension' }) and upkeep.big({ id = 'steering' }), 'shop jobs')
+  local worn = { model = 'pigeon', service = { suspension = 0, steering = 0 } }
+  upkeep.ensure(worn)
+  worn.service.suspension = upkeep.every(worn, 'suspension')
+  worn.breakdown = { id = 'steering', wheel = 1, v = 2, text = 'x', cost = 10 }
+  local nw = upkeep.nativeWear(worn)
+  assert(nw.suspension == upkeep.WORN.suspension.worn and nw.steering == upkeep.WORN.steering.fail and nw.steeringPull == -upkeep.STEER_PULL)
+  local native = require('cargoEarth/faults').native(worn)
+  assert(native.suspension and native.steeringPull == -upkeep.STEER_PULL, 'the game gets them')
+  local rows = require('cargoEarth/repairs').problems(worn, nil, 0, nil, 100).rows
+  assert(rows[1].name == 'Steering worn out' and not rows[1].roadside, 'What\'s wrong: a shop job')
   -- an old save's car gets the new items, as worn as the car
   local old = { model = 'pigeon', condition = 0.5, service = { oil = 10, tyres = 20, brakes = 30 } }
   local s = upkeep.ensure(old)

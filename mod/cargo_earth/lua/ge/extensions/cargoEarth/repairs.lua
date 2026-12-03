@@ -155,10 +155,12 @@ function M.problems(car, rep, bill, values, tyreCost)
     local where = wearIdx and wheels[wearIdx] and (' (' .. wheelLabel(wheels[wearIdx]) .. ')') or ''
     local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed',
       oil = b.seized and 'Engine seized (old oil)' or 'Old oil, overheating', coolant = 'Old coolant',
-      clutch = 'Clutch worn out', gearbox = 'Gearbox worn out', engine = 'Engine worn out' }
+      clutch = 'Clutch worn out', gearbox = 'Gearbox worn out', engine = 'Engine worn out',
+      suspension = 'Shocks worn out', steering = 'Steering worn out' }
     local texts = { tyres = 'Pulls to one side', brakes = 'Pulls when braking', oil = 'May stall or seize',
-      coolant = 'Overheating', clutch = 'Slips', gearbox = 'Drags', engine = 'Low power' }
-    local big = b.id == 'clutch' or b.id == 'gearbox' or b.id == 'engine'
+      coolant = 'Overheating', clutch = 'Slips', gearbox = 'Drags', engine = 'Low power', suspension = 'Bounces',
+      steering = 'Pulls to one side' }
+    local big = require('cargoEarth/upkeep').big(b)
     rows[#rows + 1] = { id = 'wear', cause = 'wear', drive = true, name = (names[b.id] or 'Breakdown') .. where,
       text = texts[b.id] or b.text, wheel = wearIdx, roadside = not big, wearId = b.id,
       small = not big }

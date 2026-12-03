@@ -93,7 +93,7 @@ Your own trailers now break down and get repaired like cars (Jan picked this on 
 
 Jan picked more wear: coolant, clutch, gearbox and engine. No random faults (Jan). Prices were first cut so the
 average upkeep cost per km stayed at 0.304 CZK/km. Then Jan set every interval to 1/4 of a real car's (the world and
-the cars' mileage are real), keeping the low prices, so upkeep is now about 0.09 CZK/km (`upkeep.costPerKm`).
+the cars' mileage are real), keeping the low prices, so upkeep is now about 0.11 CZK/km with shocks and steering (`upkeep.costPerKm`).
 
 | Item | Every (real) | Price (car) | Breakdown | Where |
 | --- | --- | --- | --- | --- |
@@ -104,6 +104,15 @@ the cars' mileage are real), keeping the low prices, so upkeep is now about 0.09
 | Clutch | 37,500 km (150,000) | 445 | slips (90 min job) | shop, home, HQ |
 | Gearbox | 20,000 km (80,000) | 445 | drags (2 h job) | shop, home, HQ |
 | Engine overhaul | 62,500 km (250,000) | 665 | low power, misfires (3 h job) | shop, home, HQ |
+| Suspension | 25,000 km (100,000) | 335 | shocks soften, it bounces (2 h job) | shop, home, HQ |
+| Steering | 30,000 km (120,000) | 225 | slower steering, pulls to one side (1 h job) | shop, home, HQ |
+
+- Trucks go longer between services (`upkeep.TIER_EVERY`): van x1.3, box truck x2.5, semi x3 (trailers: medium
+  x2.5, large x3). Their services cost more each (`TIER_COST`), so per km they cost about what a car does.
+- Shocks and steering (`gamecar.applyChassis`): the dampers (found like the game's partCondition finds them) lose
+  damping down to 60 % when due, 30 % after the breakdown; the steering racks move slower (75 %, 50 %), and a steering
+  breakdown sets the wheels 6 % of lock off centre so the car pulls. Put back after every reset. Electric cars have
+  them too; trailers don't.
 
 - A new engine or gearbox bought in the Parts shop is as new (engine: engine, oil, coolant; gearbox: gearbox, clutch)
   and clears that breakdown. It never costs less than 1.5x its rebuild (`upkeep.newPartFloors`: engine 1,000, gearbox
