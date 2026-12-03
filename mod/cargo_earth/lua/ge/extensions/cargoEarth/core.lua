@@ -6554,24 +6554,34 @@ function M.usedSellerTick(pose)
   if not (m and pose and pose.lat and not pose.camera) then return end
   local visit = m.visit and usedsale.held(m, { id = m.visit }) and garage.findListing(g, m.visit)
   if visit and visit.at then marker.drawArea(pose, 'usedSeller', visit.at.g, usedsale.RING_M, visit.name, S.clock) end
+  usedshow.tick(S.clock)
   if S.clock < (S.usedShowAt or 0) then return end
   S.usedShowAt = S.clock + 0.5
+  local best
   if usedshow.alive() then
     local l = garage.findListing(g, usedshow.id())
     local k = l and usedsale.away(l, pose.lat, pose.lon)
     -- the seller you set the route to comes first: its car replaces another one shown nearby
     local kv = visit and visit.id ~= usedshow.id() and usedsale.away(visit, pose.lat, pose.lon)
-    local routedHere = kv and kv * 1000 <= usedsale.SHOW_M
-    if not k or k * 1000 > usedsale.HIDE_M or g.preview or routedHere then usedshow.remove() else return end
+    local routedHere = kv and kv * 1000 <= usedsale.STAGE_M
+    if not k or k * 1000 > usedsale.HIDE_M or g.preview or routedHere then usedshow.remove()
+    elseif usedshow.placed() then return
+    else best = l end   -- staged: moved to the road below once you are near
   end
   if S.job or S.career.employment or g.preview or g.pendingUsed then return end
-  local best, bestK, bestKey
-  for _, l in ipairs(m.list or {}) do
-    local k = usedsale.away(l, pose.lat, pose.lon)
-    local key = k and (l.id == m.visit and -1 or k)   -- the one you set the route to first, else the nearest
-    if k and k * 1000 <= usedsale.SHOW_M and (not bestKey or key < bestKey) then best, bestK, bestKey = l, k, key end
+  if not best then
+    local bestKey
+    for _, l in ipairs(m.list or {}) do
+      local k = usedsale.away(l, pose.lat, pose.lon)
+      local key = k and (l.id == m.visit and -1 or k)   -- the one you set the route to first, else the nearest
+      if k and k * 1000 <= usedsale.STAGE_M and (not bestKey or key < bestKey) then best, bestKey = l, key end
+    end
+    if not best then return end
+    -- spawned early and hidden (spawning lags the game: not when you arrive)
+    if not usedshow.stage(best, S.clock) then return end
   end
-  if not best then return end
+  local bestK = usedsale.away(best, pose.lat, pose.lon)
+  if not bestK or bestK * 1000 > usedsale.SHOW_M then return end
   -- close, or slow (Earth loads more when you are slow), like a tow job's car
   if bestK * 1000 > 120 and (pose.speed or 0) > 8.5 then return end
   local x, y = earth.worldXY(pose, best.at.g)

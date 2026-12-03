@@ -3,7 +3,8 @@
 -- there like a tow job's broken-down car. Safety (Jan, 2026-12-03): only on a streamed road's curb, on ground near
 -- the road's height with free headroom (not in or on a building), with no other vehicle there (parked cars, traffic,
 -- you), and the ground has to stay the same for STEADY_S (Earth still loading). Watched for a few seconds after it is
--- put down. It is only something to look at: buying it turns your car into it there (core), and it is taken away
+-- put down. Spawned early, like a tow car (Jan: spawning lags the game): hidden high above you when you come within
+-- usedsale.STAGE_M of the seller, physics off, and only moved to the curb when you are close or slow. It is only something to look at: buying it turns your car into it there (core), and it is taken away
 -- when you drive off or teleport (HIDE_M), when the listing is gone or bought, or when you look at it (a test drive).
 local M = {}
 
@@ -11,17 +12,20 @@ M.STEADY_S = 1
 M.STEADY_DZ = 0.2
 M.ALONG = { 0, 7, -7, 14, -14, 21, -21 }   -- metres along the road from the address when that spot is taken
 M.LIFT_M = 0.3
+M.HIDE_UP_M = 500      -- staged this high above you, out of sight
+M.HIDE_AFTER_S = 2     -- and its physics turned off this long after
 
-local shown        -- { id = listing id, vid, pos, dir } once it stands there
+local shown        -- { id = listing id, vid, staged = true | nil, hideAt, pos, dir }
 local seen         -- { key, z, t }: the ground at the spot tried last, for the steady check
 
 local function obj() return shown and shown.vid and scenetree.findObjectById(shown.vid) or nil end
 
 function M.id() return shown and shown.id or nil end
+function M.placed() return shown ~= nil and not shown.staged end
 -- Where it stands now (read from the car: Earth may have moved the world's origin since it was put down).
 function M.pose()
   local o = obj()
-  if not o then return nil end
+  if not o or shown.staged then return nil end
   local pos, dir = o:getPosition(), vec3(o:getDirectionVector())
   dir.z = 0
   dir = dir:length() > 1e-3 and dir:normalized() or shown.dir
@@ -50,11 +54,39 @@ local function steady(p, now)
   return now - seen.t >= M.STEADY_S
 end
 
--- Put listing `l` (model, key) by the road at world x, y (the address' curb; door: the house, for the road side).
--- refZ: a height near there. True once it stands there; false while it waits for a safe spot (call again).
-function M.place(l, x, y, refZ, doorX, doorY, now)
+-- Spawn listing `l` (model, key) hidden high above the player. True when it is out (or already was).
+function M.stage(l, now)
   if shown and shown.id == l.id and M.alive() then return true end
-  if shown then M.remove() end   -- (another listing's car; seen, the steady check, is kept between tries)
+  if shown then M.remove() end
+  local player = getPlayerVehicle and getPlayerVehicle(0)
+  if not player then return false end
+  local pos = player:getPosition()
+  local cfg = l.key and (l.key:find('%.pc$') and l.key or ('vehicles/' .. l.model .. '/' .. l.key .. '.pc')) or nil
+  local okS, v = pcall(core_vehicles.spawnNewVehicle, l.model, { config = cfg,
+    pos = vec3(pos.x, pos.y, pos.z + M.HIDE_UP_M), rot = quatFromDir(vec3(0, 1, 0), vec3(0, 0, 1)),
+    autoEnterVehicle = false })
+  if be and be.enterVehicle then pcall(be.enterVehicle, be, 0, player) end
+  if not okS or not v then return false end
+  v:queueLuaCommand(require('cargoEarth/trailers').PARK_CMD)
+  shown, seen = { id = l.id, vid = v:getID(), staged = true, hideAt = now + M.HIDE_AFTER_S }, nil
+  log('I', 'cargoEarth', 'used car for sale staged: ' .. tostring(l.name))
+  return true
+end
+
+-- A staged car's physics off once it has settled up there (no lag, nothing to fall on).
+function M.tick(now)
+  if shown and shown.staged and shown.hideAt and now >= shown.hideAt and M.alive() then
+    local o = obj()
+    pcall(function() o:setActive(0) end)
+    shown.hideAt = nil
+  end
+end
+
+-- Move the staged car for listing `l` to the road at world x, y (the address' curb; door: the house, for the road
+-- side). refZ: a height near there. True once it stands there; false while it waits for a safe spot (call again).
+function M.place(l, x, y, refZ, doorX, doorY, now)
+  if not (shown and shown.id == l.id and M.alive()) then return false end   -- stage it first
+  if not shown.staged then return true end
   local trailers = require('cargoEarth/trailers')
   local marker = require('cargoEarth/marker')
   local ok, cx, cy, cz = pcall(marker.roadEdge, x, y, refZ, doorX or x, doorY or y, 80)
@@ -72,15 +104,17 @@ function M.place(l, x, y, refZ, doorX, doorY, now)
     local g = trailers.groundAt(p, cz)
     if g and not trailers.vehicleIn(g, dir, 2.6, 1.2, {}) then
       if not steady(g, now) then return false end
-      local player = getPlayerVehicle and getPlayerVehicle(0)
-      local cfg = l.key and (l.key:find('%.pc$') and l.key or ('vehicles/' .. l.model .. '/' .. l.key .. '.pc')) or nil
+      local o = obj()
       local at = vec3(g.x, g.y, g.z + M.LIFT_M)
-      local okS, v = pcall(core_vehicles.spawnNewVehicle, l.model, { config = cfg, pos = at,
-        rot = quatFromDir(dir, vec3(0, 0, 1)), autoEnterVehicle = false })
-      if player and be and be.enterVehicle then pcall(be.enterVehicle, be, 0, player) end
-      if not okS or not v then return false end
-      v:queueLuaCommand(trailers.PARK_CMD)
-      shown = { id = l.id, vid = v:getID(), pos = at, dir = dir }
+      -- (setPositionRotation turns a vehicle around: the rotation is reversed, as the game's own callers do)
+      local rot = quatFromDir(-dir, vec3(0, 0, 1))
+      local okM = pcall(function()
+        o:setActive(1)
+        o:setPositionRotation(at.x, at.y, at.z, rot.x, rot.y, rot.z, rot.w)
+      end)
+      if not okM then return false end
+      o:queueLuaCommand(trailers.PARK_CMD)
+      shown.staged, shown.hideAt, shown.pos, shown.dir = nil, nil, at, dir
       trailers.watchPlaced(shown.vid, at, dir)
       log('I', 'cargoEarth', 'used car for sale put by the road: ' .. tostring(l.name))
       return true
