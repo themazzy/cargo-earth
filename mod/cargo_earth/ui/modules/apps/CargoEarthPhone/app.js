@@ -2118,7 +2118,7 @@ angular.module('beamng.apps')
             '<button class="cep-sm" ng-if="!nc.d.dealer.factory" ng-class="{ghost: !nc.d.dealer.here || newPrice(c) > nc.d.money}" ng-disabled="!nc.d.dealer.here || nc.busy" ng-click="buyNew(c)">' +
               'Buy {{ fmt.money(newPrice(c)) }}</button>' +
             '<button class="cep-sm ghost" ng-repeat="t in nc.d.dealer.deliver track by t.to" ng-disabled="nc.busy" ' +
-              'title="Delivery {{ fmt.money(t.fee) }}" ng-click="deliverNew(c, t.to)">{{ t.name }} {{ fmt.money(c.price + t.fee) }}</button></div>' +
+              'title="Delivered, +10 %" ng-click="deliverNew(c, t.to)">{{ t.name }} {{ fmt.money(c.deliverPrice) }}</button></div>' +
             '<div class="cep-cardetail" ng-if="nc.detail === c.key">' +
               '<div class="cep-thumb big" role="img" aria-label="{{ c.name }}"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></div>' +
               '<div class="cep-specs"><div ng-repeat="r in carSpecs(c) track by r[0]"><span>{{ r[0] }}</span><b>{{ r[1] }}</b></div></div>' +

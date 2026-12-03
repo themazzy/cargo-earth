@@ -106,16 +106,18 @@ local rows = { { station = { n = 'Auto Kelly', dealer = 'car' }, km = 1 },
 local listed = dealers.listable(rows)
 assert(#listed == 2 and listed[1].station.n == 'BMW Renocar', 'branded car dealers and truck dealers only')
 assert(#dealers.listable({ rows[1] }) == 1, 'no branded dealer in range: every dealer')
--- delivery: parked in My cars, fee by distance
-assert(dealers.deliveryFee(0) == 200 and dealers.deliveryFee(10) == 460)
+-- delivery: parked in My cars, a flat +10 % (Jan), no more for a factory order
+local dp = dealers.deliveredPrice(offer)
+assert(dp == math.floor(offer.price * 1.1 / 5 + 0.5) * 5 and dp > offer.price)
+assert(dealers.deliveredPrice({ price = 1000, order = true }) == 1000 and dealers.deliveredPrice({ price = 1000, factory = true }) == 1000)
 local gd = garage.new()
 gd.started = true
 local rich = { money = 100000 }
-local okD, msgD = dealers.deliver(gd, rich, offer, 'hq', 10, 3)
+local okD, msgD = dealers.deliver(gd, rich, offer, 'hq', 3)
 assert(okD, msgD)
-assert(rich.money == 100000 - offer.price - 460 and #gd.parked == 1 and gd.parked[1].new and gd.parked[1].firm
+assert(rich.money == 100000 - dp and #gd.parked == 1 and gd.parked[1].new and gd.parked[1].firm
   and gd.parked[1].km == 0, msgD)
-assert(not dealers.deliver(gd, rich, offer, 'home', 10, 1), 'no free spot')
+assert(not dealers.deliver(gd, rich, offer, 'home', 1), 'no free spot')
 -- trailer dealers: no cars, listed, trailers on the page
 assert(#dealers.stock(G, { n = 'Schmitz Cargobull', dealer = 'trailer', brand = '' }) == 0)
 assert(dealers.makesText({ n = 'X', dealer = 'trailer' }) == 'Trailers')
@@ -124,7 +126,7 @@ assert(#dealers.listable({ { station = { n = 'Trailer Centre', dealer = 'trailer
 -- the factory: every car, van and truck, +10 %, delivered only
 local fac = dealers.stock(G, dealers.FACTORY)
 local fk = {}
-for _, o in ipairs(fac) do fk[o.model] = true; assert(not o.order) end
+for _, o in ipairs(fac) do fk[o.model] = true; assert(not o.order and o.factory and dealers.deliveredPrice(o) == o.price) end
 assert(fk.etk800 and fk.covet and fk.van and fk.us_semi and not fk.barrels, 'the factory has every car and truck')
 for _, o in ipairs(fac) do
   if o.model == 'covet' then assert(o.price == 5280, 'factory price +10 %, got ' .. o.price) end

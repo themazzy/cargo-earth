@@ -6423,20 +6423,21 @@ function M.dealersState(id, have)
     local memo = S.dealerStock
     if not (memo and memo.key == key and memo.src == configs) then
       local cars = dealers.stock(M.G, pick.station)
-      for _, c in ipairs(cars) do c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil end
+      for _, c in ipairs(cars) do
+        c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil
+        c.deliverPrice = dealers.deliveredPrice(c)
+      end
       memo = { key = key, src = configs, cars = cars }
       S.dealerStock = memo
     end
     d.stockKey = key
     if have ~= key then d.cars = memo.cars end   -- (else the phone keeps the list it has)
-    -- delivery to home or the HQ: the fee from this dealer
-    local s = pick.station
+    -- delivery to home or the HQ: a flat +10 % (each car's deliverPrice)
     for _, to in ipairs({ 'home', 'hq' }) do
       local at = M.dealerDropAt(to)
       if at then
         d.deliver = d.deliver or {}
-        d.deliver[#d.deliver + 1] = { to = to, name = to == 'hq' and 'HQ' or 'Home',
-          fee = dealers.deliveryFee(s.g and fuel.km(s.g[1], s.g[2], at[1], at[2]) or dealers.FACTORY_KM) }
+        d.deliver[#d.deliver + 1] = { to = to, name = to == 'hq' and 'HQ' or 'Home' }
       end
     end
     out.dealer = d
@@ -6502,8 +6503,7 @@ function M.dealerDeliver(id, model, key, to)
   if not at then return false, to == 'hq' and 'No HQ yet.' or 'No home yet.' end
   local offer = dealers.find(M.G, s, model, key)
   if not offer then return false, 'Not sold here.' end
-  local km = s.g and fuel.km(s.g[1], s.g[2], at[1], at[2]) or dealers.FACTORY_KM
-  return dealers.deliver(g, S.career, offer, to, km, firm.capacity(S.career))
+  return dealers.deliver(g, S.career, offer, to, firm.capacity(S.career))
 end
 function M.dealersDo(name, id, model, key, keepCar)
   local ok, msg = false, 'Unknown action'
