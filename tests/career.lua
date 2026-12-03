@@ -7534,8 +7534,19 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   -- an old save's car gets the new items, as worn as the car
   local old = { model = 'pigeon', condition = 0.5, service = { oil = 10, tyres = 20, brakes = 30 } }
   local s = upkeep.ensure(old)
-  -- (saved under the longer intervals: each keeps its share, a quarter of the km since the service)
-  assert(s.oil == 3.125 and s.tyres == 6.25 and old.serviceScale == upkeep.SERVICE_SCALE and s.clutch > 0 and s.clutch <= 0.6 * 11720 and s.engine > 0 and s.engine <= 0.6 * 19530, 'new items start worn')
+  -- (a released 0.12.3 save: 800/2500/1600 km, each keeps its share of the interval)
+  local near = function(a, b) return math.abs(a - b) < 1e-6 end
+  assert(near(s.oil, 10 / 800 * 1175) and near(s.tyres, 20 / 2500 * 3905) and near(s.brakes, 30 / 1600 * 3125) and old.serviceScale == upkeep.SERVICE_SCALE and s.clutch > 0 and s.clutch <= 0.6 * 11720 and s.engine > 0 and s.engine <= 0.6 * 19530, 'new items start worn')
+  local due = { model = 'pigeon', service = { oil = 1000, tyres = 0, brakes = 0 } }
+  assert(near(upkeep.ensure(due).oil / upkeep.every(due, 'oil'), 1.25), 'an overdue oil change stays overdue')
+  local truck = { model = 'us_semi', service = { oil = 400, tyres = 0, brakes = 0 } }
+  assert(near(upkeep.ensure(truck).oil / upkeep.every(truck, 'oil'), 0.5), 'a truck keeps its share of its longer interval')
+  local dev1 = { model = 'pigeon', service = { oil = 10, coolant = 20 } }
+  assert(upkeep.ensure(dev1).oil == 3.125, 'a dev save from the real-car intervals: a quarter, as before')
+  -- a spare's wear: shares of its intervals, older km converted, no metadata counted
+  local sA = { engine = 0.5 * 19530, oil = 0, coolant = 0, _scale = upkeep.SERVICE_SCALE }
+  local sB = { engine = 0.2 * 19530, oil = 0, coolant = 0, _scale = upkeep.SERVICE_SCALE, _fault = 0.7 }
+  assert(upkeep.spareWorn(sA) > upkeep.spareWorn(sB) and near(upkeep.spareWorn(sA), 0.5), 'spare wear by share')
   local v2 = { model = 'pigeon', serviceScale = 2, service = { oil = 100 } }
   assert(upkeep.ensure(v2).oil == 125, 'a car from the 940 km intervals keeps its share too')
   -- wear in the car: as new until 70 % of the interval, then down to worn; failed after its breakdown

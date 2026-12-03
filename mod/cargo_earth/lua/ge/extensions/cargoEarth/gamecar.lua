@@ -798,7 +798,9 @@ if hydros and hydros.hydros then
 end
 ]==]
 function M.applyChassis(faults, id)
-  local v = id and getObjectByID and getObjectByID(id) or playerVeh()
+  -- a given car that is gone: nothing, never the player's car instead (as setFreeze)
+  local v
+  if id then v = getObjectByID and getObjectByID(id) else v = playerVeh() end
   if not v or not v.queueLuaCommand then return false end
   faults = type(faults) == 'table' and faults or {}
   v:queueLuaCommand(string.format(CHASSIS_VLUA, luaNum(faults.suspension or 1), luaNum(faults.steering or 1),
@@ -809,7 +811,8 @@ end
 -- Worn brakes again after a reset (the game puts the wheels' brake torque back to new on every reset; the engine and
 -- gearbox condition come back by themselves from the game's reset snapshot).
 function M.applyBrakes(share, id)
-  local v = id and getObjectByID(id) or playerVeh()
+  local v
+  if id then v = getObjectByID(id) else v = playerVeh() end   -- a gone car: nothing, never the player's
   if not v or not v.queueLuaCommand or not tonumber(share) then return end
   v:queueLuaCommand(string.format('if wheels and wheels.wheels then for _, wd in pairs(wheels.wheels) do '
     .. 'if wd.initialBrakeTorque and wd.brakeTorque then wd.brakeTorque = wd.initialBrakeTorque * %s end '

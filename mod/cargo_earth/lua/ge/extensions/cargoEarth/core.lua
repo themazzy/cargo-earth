@@ -745,9 +745,6 @@ local function pauseCareer(captured, flushed)
   if S.pendingCareer or not S.career.savedAt then return false end
   local c, g = S.career, S.career.garage
   if S.pauseSaving or S.replacementSaving then return false end
-  -- leaving the career while looking at a used car: the car is let go (it was held still, Codex)
-  M.previewUnfreeze()
-  pcall(require('cargoEarth/usedshow').remove)   -- (a seller's car staged above you would fall once its tick stops)
   if not captured and g.car and M.G.vehicleState and not conditionAt and not g.pendingUsed
       and not g.restoringDamage and not g.preview and not S.parts and garage.inOwnCar(M.G, g) then
     local car = g.car
@@ -789,6 +786,10 @@ local function pauseCareer(captured, flushed)
     return false
   end
   S.pendingCareer = S.career
+  -- leaving the career while looking at a used car: the car is let go (it was held still, Codex), only once the pause
+  -- went through (a failed one keeps the look and the seller's car, Codex review)
+  M.previewUnfreeze()
+  pcall(require('cargoEarth/usedshow').remove)   -- (a seller's car staged above you would fall once its tick stops)
   if S.taxiSeated then M.taxiSeats(0) end
   clearFreight()
   releaseStorage()
@@ -1860,7 +1861,8 @@ local function finishDelivery(force)
   if (j.taxi or j.bus) and not j.companyShift then
     -- the body's share of the bill only: a mended engine or a new tyre is no dent (Codex)
     local okI, info = pcall(M.repairInfo)
-    dent = require('cargoEarth/repairs').dentStars(okI and info and info.bodyBill or 0)
+    -- only once the car was read: before that the whole bill would count as body work (Codex review)
+    dent = require('cargoEarth/repairs').dentStars(okI and info and info.read and info.bodyBill or 0)
   end
   local stars = rating.add(c, track, rating.stars(judged, j.minutes, felt, (j.starPenalty or 0) + dent))
   local note = dent > 0 and stars < 5 and 'The car was dented.' or rating.note(track, stars, late > 0, felt < 100, c.delivered)
@@ -5864,17 +5866,18 @@ function M.topUpOil()
   if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK)', cost) end
   if not (M.G.topUpOil and M.G.topUpOil()) then return false, 'Top-up failed.' end
   economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), 'Oil top-up')
-  S.topUp = { cost = cost, car = S.career.garage.car, at = S.clock }
+  local own = M.G.ownedVehicle and M.G.ownedVehicle()
+  S.topUp = { cost = cost, car = S.career.garage.car, at = S.clock, vid = own and own.id, career = S.career }
   M.passTime(repairs.TOPUP_MIN, 'Topping up oil')
   M.carCheckWanted(2)
   return true, 'Oil topped up. Still leaking.'
 end
 function M.onCargoEarthOilTopUp(id, filled)
   local t = S.topUp
+  -- only the car that was topped up answers for it: another car's answer keeps the record (Codex review)
+  if not t or (t.vid and t.vid ~= id) then return end
   S.topUp = nil
-  if not t or filled then return end
-  local own = M.G.ownedVehicle and M.G.ownedVehicle()
-  if own and own.id ~= id then return end
+  if filled or S.career ~= t.career then return end
   economy.post(S.career, t.cost, 'upkeep', economy.nextId(S.career, 'upkeep'), 'Oil top-up refunded')
   say('Top-up failed. Refunded.', 6)
 end

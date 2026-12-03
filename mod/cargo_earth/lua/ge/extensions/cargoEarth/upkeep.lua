@@ -174,10 +174,24 @@ M.SERVICE_SCALE = 3
 local FROM = { [2] = 1.25 }
 local OLDEST = 0.25 * 1.25
 local function factor(scale) return FROM[scale] or OLDEST end
+-- A save from a released version (0.12.3 and older): only oil, tyres and brakes, at these km for every vehicle. Each
+-- keeps its share of the interval (an oil change 80 % due is still 80 % due).
+M.RELEASED_EVERY = { oil = 800, tyres = 2500, brakes = 1600 }
+local function released(car)
+  if car.serviceScale ~= nil then return false end
+  for id in pairs(car.service) do if not M.RELEASED_EVERY[id] then return false end end   -- a dev save (coolant, clutch...)
+  return true
+end
 local function rescale(car)
   if type(car.service) == 'table' and car.serviceScale ~= M.SERVICE_SCALE then
-    local f = factor(car.serviceScale)
-    for id, v in pairs(car.service) do if tonumber(v) then car.service[id] = tonumber(v) * f end end
+    if released(car) then
+      for id, v in pairs(car.service) do
+        if tonumber(v) then car.service[id] = tonumber(v) / M.RELEASED_EVERY[id] * M.every(car, id) end
+      end
+    else
+      local f = factor(car.serviceScale)
+      for id, v in pairs(car.service) do if tonumber(v) then car.service[id] = tonumber(v) * f end end
+    end
     car.serviceScale = M.SERVICE_SCALE
   end
 end
@@ -352,6 +366,18 @@ function M.partWear(car, kind)
     for _, id in ipairs(M.RENEWS[kind] or {}) do if b.id == id then out._breakdown = b end end
   end
   return out
+end
+
+-- How worn a spare's kept wear is: the shares of their intervals added up (only the items it renews, its km converted
+-- from the intervals it was taken off under). For picking the least worn spare to sell.
+function M.spareWorn(wear)
+  local sum = 0
+  if type(wear) ~= 'table' then return 0 end
+  local f = wear._scale ~= M.SERVICE_SCALE and factor(wear._scale) or 1
+  for id, v in pairs(wear) do
+    if byId[id] and tonumber(v) then sum = sum + tonumber(v) * f / byId[id].every end
+  end
+  return sum
 end
 
 -- Fit an engine or gearbox: new (wear nil: as new), or a used one with its kept wear. The old part's faults and
