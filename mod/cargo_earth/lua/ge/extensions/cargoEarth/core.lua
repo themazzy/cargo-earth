@@ -5242,6 +5242,41 @@ function M.breakdownRoll(g)
     local sig = M.wearSig(car)
     if S.wearSig ~= nil and sig ~= S.wearSig then M.reapplyFaults() end
     S.wearSig = sig
+  elseif b.id == 'tyres' or b.id == 'brakes' then
+    -- each wheel left has its own chance: ignored, more of them go (Jan)
+    local one = upkeep.itemChance(car, b.id, km)
+    local went = 0
+    for _ = #upkeep.wheelsOf(b) + 1, upkeep.maxWheels(car) do
+      if one > 0 and M.random() < one and upkeep.moreWheel(car, b) then went = went + 1 end
+    end
+    if went > 0 then
+      phoneSound('cancelled')
+      say(b.id == 'tyres' and 'Another worn tyre burst.' or 'Another worn brake failed.', 8)
+      M.applyBreakdown()
+      saveCareer()
+    end
+  elseif b.id == 'engine' and not b.seized then
+    -- a worn-out engine driven on: its piston rings wear, then it seizes (Jan)
+    if M.random() < upkeep.itemChance(car, 'engine', km) then
+      if upkeep.engineDamage(car, 'rings') then
+        say(upkeep.RINGS, 8)
+      else
+        b.seized, b.text, S.stallAt, S.breakdownSaid = true, upkeep.ENGINE_SEIZED, 0, b
+        say(upkeep.ENGINE_SEIZED, 10)
+      end
+      phoneSound('cancelled')
+      M.reapplyFaults()
+      saveCareer()
+    end
+  elseif b.id == 'gearbox' and not b.broken then
+    -- a worn-out gearbox driven on: it breaks (Jan)
+    if M.random() < upkeep.itemChance(car, 'gearbox', km) then
+      b.broken, b.text, S.breakdownSaid = true, upkeep.GEARBOX_BROKEN, b
+      phoneSound('cancelled')
+      say(upkeep.GEARBOX_BROKEN, 10)
+      M.reapplyFaults()
+      saveCareer()
+    end
   elseif b.id == 'coolant' then
     -- driven on hot: the head gasket goes (once)
     if chance > 0 and M.random() < chance and upkeep.engineDamage(car, 'gasket') then
@@ -5287,7 +5322,9 @@ function M.applyBreakdown()
   local b = g.car and upkeep.normalize(g.car.breakdown)
   if not b or not M.G.breakdownApply or not garage.inOwnCar(M.G, g) then return false end
   if b.id ~= 'tyres' and b.id ~= 'brakes' then return false end
-  return pcall(M.G.breakdownApply, b.id, b.wheel or 0, upkeep.BRAKE_LEFT)
+  local ok = true
+  for _, w in ipairs(upkeep.wheelsOf(b)) do ok = pcall(M.G.breakdownApply, b.id, w, upkeep.BRAKE_LEFT) and ok end
+  return ok
 end
 
 -- A breakdown put right (roadside help or a service): the engine runs, the brake brakes, the tyre is new.
@@ -5357,7 +5394,12 @@ function M.onCargoEarthCarCheck(id, json)
   local own = M.G.ownedVehicle and M.G.ownedVehicle()
   if not own or own.id ~= id or type(json) ~= 'string' then return end
   local ok, data = pcall(jsonDecode, json)
-  if ok and type(data) == 'table' then S.carCheck = { car = S.career.garage.car, data = data, at = S.clock } end
+  if ok and type(data) == 'table' then
+    S.carCheck = { car = S.career.garage.car, data = data, at = S.clock }
+    -- how many wheels a worn tyre or brake can take (cargoEarth/upkeep.maxWheels)
+    local car = S.career.garage.car
+    if car and type(data.wheels) == 'table' and #data.wheels > 0 then car.wheelCount = #data.wheels end
+  end
 end
 -- The report for the car you drive (nil while it is not read yet); a stale one is asked for again.
 function M.carReport()

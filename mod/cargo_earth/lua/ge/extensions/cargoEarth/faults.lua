@@ -131,6 +131,7 @@ function M.native(car)
   if type(b) == 'table' and b.id == 'oil' and b.v == 2 then
     out = { engine = require('cargoEarth/upkeep').OIL_ENGINE }
   end
+  if type(b) == 'table' and b.id == 'gearbox' and b.broken then out = out or {} out.gearboxBroken = true end
   -- lasting engine damage until its overhaul (cargoEarth/upkeep.engineDamage): the game's own failures
   local od = type(car.engineDamage) == 'table' and car.engineDamage
   if od and (od.rings or od.knock or od.leak or od.gasket) then
