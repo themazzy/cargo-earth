@@ -15,6 +15,7 @@ M.HIDE_M = 1500              -- and back up out of sight when you are this far a
 M.RING_M = 40
 M.HOLD_MIN = 60              -- a listing you set the route to is kept for you this many minutes of play
 M.DELIVERY_MARKUP = 1.15     -- delivered home or to the HQ: this much dearer, no other fee
+M.SAMPLES = 6                -- random points looked at for seller addresses (core.usedAddresses)
 
 local km = require('cargoEarth/jobs').km
 M.km = km
@@ -22,6 +23,15 @@ M.km = km
 -- Is listing l kept for you (you set the route to it, not long ago)?
 function M.held(m, l)
   return m and m.visit == l.id and (m.visitUntil or 0) > (m.t or 0) or false
+end
+
+-- Does any listing need a (new) seller place?
+function M.needsPlace(m, lat, lon)
+  for _, l in ipairs(m and m.list or {}) do
+    local at = l.at
+    if (not at or not at.g or km(lat, lon, at.g[1], at.g[2]) > M.FAR_KM) and not M.held(m, l) then return true end
+  end
+  return false
 end
 
 -- Gives each listing without a seller nearby one at a random address 1-15 km from lat, lon. addresses: the rows, or a
@@ -63,7 +73,7 @@ function M.canBuyHere(l, lat, lon)
   if not l.at then return true end
   local k = M.away(l, lat, lon)
   if k and k * 1000 <= M.BUY_M then return true end
-  return false, string.format('Drive to the seller first (%s).', l.at.n)
+  return false, 'Drive to the seller first.'
 end
 
 function M.deliveryPrice(l)
@@ -89,8 +99,7 @@ function M.deliver(g, career, l, to, limit, fuelStart)
     pendingUsed = { missing = l.missing, finish = l.finish, wearVersion = l.wearVersion } }
   faults.onBuy(car, l.faults)
   garage.park(g, car)
-  return true, string.format('%s bought for %d CZK, delivered. Waiting at %s.', l.name, cost,
-    to == 'hq' and 'HQ' or 'home'), cost
+  return true, string.format('%s bought: %d CZK. Waiting at %s.', l.name, cost, to == 'hq' and 'HQ' or 'home'), cost
 end
 
 return M

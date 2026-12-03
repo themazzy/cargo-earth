@@ -6279,9 +6279,10 @@ function M.garageDealer(filter)
   garage.marketTick(M.G, g, 0)
   local p = M.dealerPose()
   local usedsale = require('cargoEarth/usedsale')
-  if p and g.market then
-    usedsale.assign(g.market, p.lat, p.lon, function() return food.addressesNear(S.fidx, p.lat, p.lon, usedsale.SPOT_KM[2]) end,
-      M.random)
+  if p and g.market and S.clock >= (S.usedAssignAt or 0) then
+    -- (no address found: tried again in a while, not on every refresh of the list)
+    local n = usedsale.assign(g.market, p.lat, p.lon, function() return M.usedAddresses(p) end, M.random)
+    S.usedAssignAt = n == 0 and usedsale.needsPlace(g.market, p.lat, p.lon) and S.clock + 10 or nil
   end
   local cars = garage.market(g, filter)
   local drops = {}
@@ -6373,6 +6374,7 @@ function M.garageBuyListing(id, keepCar, captured)
       usedshow.remove()
       if pose and not previewing then S.usedMove = { pose = pose, at = S.clock + 0.5 } end
     end
+    if g.market and g.market.visit == tonumber(id) then g.market.visit, g.market.visitUntil = nil, nil end
     local bought = S.career.garage.car
     if bought and not bought.fuel then bought.fuel = { start = fuel.usedStart() } end   -- what the last owner left in it
     previewAt = nil
@@ -6388,7 +6390,9 @@ function M.dealerPose()
   if p and not p.camera and p.lat and p.lon then return p end
 end
 -- The dealers page: the nearest dealers, and the stock of `id` (the nearest when nil).
-function M.dealersState(id)
+-- have: the stock key the phone already shows (polled every 2 s): the same stock is not sent again (the factory's is
+-- the whole catalogue).
+function M.dealersState(id, have)
   local dealers = require('cargoEarth/dealers')
   local g = S.career.garage
   local p = M.dealerPose()
@@ -6411,8 +6415,17 @@ function M.dealersState(id)
   end
   if pick then
     local d = dealers.row(pick.station, pick.km)
-    d.cars = dealers.stock(M.G, pick.station)
-    for _, c in ipairs(d.cars) do c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil end
+    local configs = M.G.configs and M.G.configs() or {}
+    local key = tostring(pick.station.id) .. ':' .. #configs .. ':' .. tostring(garage.PRICE_PER_VALUE)
+    local memo = S.dealerStock
+    if not (memo and memo.key == key and memo.src == configs) then
+      local cars = dealers.stock(M.G, pick.station)
+      for _, c in ipairs(cars) do c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil end
+      memo = { key = key, src = configs, cars = cars }
+      S.dealerStock = memo
+    end
+    d.stockKey = key
+    if have ~= key then d.cars = memo.cars end   -- (else the phone keeps the list it has)
     -- delivery to home or the HQ: the fee from this dealer
     local s = pick.station
     for _, to in ipairs({ 'home', 'hq' }) do
@@ -6517,13 +6530,27 @@ function M.dealersDo(name, id, model, key, keepCar)
   out.ok, out.msg = ok, msg
   return out
 end
+-- Seller addresses for used cars: a few random points 1-15 km away, each read from one address tile. (Every tile
+-- within 15 km is 50+ files: more than the courier's tile cache, so a full sweep would reload them all, a lag spike.)
+function M.usedAddresses(p)
+  local usedsale = require('cargoEarth/usedsale')
+  local out = {}
+  for _ = 1, usedsale.SAMPLES do
+    local d = usedsale.SPOT_KM[1] + M.random() * (usedsale.SPOT_KM[2] - usedsale.SPOT_KM[1])
+    local b = M.random() * 2 * math.pi
+    local lat = p.lat + d / 111.32 * math.cos(b)
+    local lon = p.lon + d / (111.32 * math.max(0.1, math.cos(math.rad(p.lat)))) * math.sin(b)
+    for _, a in ipairs(food.addressesNear(S.fidx, lat, lon, 0.1)) do out[#out + 1] = a end
+  end
+  return out
+end
 -- Used cars at their sellers (cargoEarth/usedsale): Route there (the listing is kept for you a while), or delivered.
 function M.usedRoute(id)
   local usedsale = require('cargoEarth/usedsale')
   local g = S.career.garage
   local l = garage.findListing(g, tonumber(id))
   if not l then return garageSay(false, 'That car has been sold to someone else') end
-  if not l.at then return garageSay(false, 'No seller address here: buy it from the list.') end
+  if not l.at then return garageSay(false, 'No seller address.') end
   if S.job then return garageSay(false, 'Follow the current delivery GPS first.') end
   g.market.visit, g.market.visitUntil = l.id, (g.market.t or 0) + usedsale.HOLD_MIN
   -- the car is spawned now, hidden high above you (spawning lags the game: here, not when you arrive)
@@ -6531,7 +6558,7 @@ function M.usedRoute(id)
   if usedshow.id() ~= l.id then pcall(usedshow.stage, l, S.clock) end
   local okGps, err = earth.gps(l.at.g[1], l.at.g[2], l.at.n)
   if not okGps then return garageSay(false, 'GPS not set: ' .. tostring(err)) end
-  return garageSay(true, string.format('GPS set to the seller of %s. Kept for you for %d min.', l.name, usedsale.HOLD_MIN))
+  return garageSay(true, string.format('Route set. Reserved for %d min.', usedsale.HOLD_MIN))
 end
 function M.usedDeliver(id, to)
   local g = S.career.garage
@@ -6554,6 +6581,12 @@ function M.usedSellerTick(pose)
     S.usedMove = nil
   end
   local m = g.market
+  -- a car left over from before a Lua reload (its id was saved): gone before anything else
+  if m and m.shownVid and m.shownVid ~= usedshow.vid() then
+    usedshow.removeStray(m.shownVid, m.shownModel)
+    m.shownVid, m.shownModel = nil, nil
+  end
+  if m and usedshow.vid() ~= m.shownVid then m.shownVid, m.shownModel = usedshow.vid(), usedshow.model() end
   if not (m and pose and pose.lat and not pose.camera) then return end
   local visit = m.visit and usedsale.held(m, { id = m.visit }) and garage.findListing(g, m.visit)
   if visit and visit.at then marker.drawArea(pose, 'usedSeller', visit.at.g, usedsale.RING_M, visit.name, S.clock) end

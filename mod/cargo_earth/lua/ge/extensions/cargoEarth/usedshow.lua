@@ -5,8 +5,9 @@
 -- you), and the ground has to stay the same for STEADY_S (Earth still loading). Watched for a few seconds after it is
 -- put down. Spawned early, like a tow car (Jan: spawning lags the game): hidden high above you the moment you press
 -- Route to the seller (only a seller you routed to gets a car), physics off, and only moved to the curb when you are
--- close or slow. Driven away from, it goes back up out of sight (no new spawn when you come back). It is only something to look at: buying it turns your car into it there (core), and it is taken away
--- when you drive off or teleport (HIDE_M), when the listing is gone or bought, or when you look at it (a test drive).
+-- close or slow. Driven away from (HIDE_M, or a teleport), it goes back up out of sight: no new spawn when you come
+-- back. It is only something to look at: buying it turns your car into it there (core). It is taken away when the
+-- hold ends, the listing is gone or bought, you route to another seller, or you look at it (a test drive).
 local M = {}
 
 M.STEADY_S = 1
@@ -22,6 +23,16 @@ local seen         -- { key, z, t }: the ground at the spot tried last, for the 
 local function obj() return shown and shown.vid and scenetree.findObjectById(shown.vid) or nil end
 
 function M.id() return shown and shown.id or nil end
+function M.vid() return shown and shown.vid or nil end
+function M.model() return shown and shown.model or nil end
+
+-- A car left over from before a Lua reload (core saved its id): deleted when that id is still that model.
+function M.removeStray(vid, model)
+  local o = vid and scenetree.findObjectById(vid)
+  if not o or (shown and shown.vid == vid) then return end
+  local okJ, jbeam = pcall(function() return o.getJBeamFilename and o:getJBeamFilename() or o.jbeam end)
+  if okJ and model and jbeam == model then pcall(function() o:delete() end) end
+end
 function M.placed() return shown ~= nil and not shown.staged end
 -- Where it stands now (read from the car: Earth may have moved the world's origin since it was put down).
 function M.pose()
@@ -69,7 +80,7 @@ function M.stage(l, now)
   if be and be.enterVehicle then pcall(be.enterVehicle, be, 0, player) end
   if not okS or not v then return false end
   v:queueLuaCommand(require('cargoEarth/trailers').PARK_CMD)
-  shown, seen = { id = l.id, vid = v:getID(), staged = true, hideAt = now + M.HIDE_AFTER_S }, nil
+  shown, seen = { id = l.id, vid = v:getID(), model = l.model, staged = true, hideAt = now + M.HIDE_AFTER_S }, nil
   log('I', 'cargoEarth', 'used car for sale staged: ' .. tostring(l.name))
   return true
 end
