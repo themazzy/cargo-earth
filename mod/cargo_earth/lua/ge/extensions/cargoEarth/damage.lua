@@ -127,10 +127,13 @@ end
 
 -- Before the trailer goes (parked, towed, a pause): a capture taken now. One already on its way may have been taken
 -- before the latest knock, so this one waits for it and then takes another (Codex; like the car's fresh capture).
-function M.captureTrailerFresh(G, vid, t, done)
+-- still(): false when, by then, the trailer is no longer in a shape to keep (mended in place, its dents going back on):
+-- the capture just finished is the one that counts.
+function M.captureTrailerFresh(G, vid, t, done, still)
   local waiting = capturing[t]
   if not waiting then return M.captureTrailer(G, vid, t, done) end
-  table.insert(waiting, function()
+  table.insert(waiting, function(ok)
+    if still and not still() then done(ok) return end
     if not M.captureTrailer(G, vid, t, done) then done(false) end
   end)
   return true

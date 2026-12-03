@@ -193,7 +193,7 @@ function M.stow(core, t, after)
         l.capturing, l.snapAt = nil, clock   -- pending, so a pause tries it too
         stowing[t.id] = { vid = vid, at = clock + M.STOW_RETRY_S, retry = try, gone = gone }
       end
-      if not damage.captureTrailerFresh(core.G, vid, t, done) then done(false) end
+      if not damage.captureTrailerFresh(core.G, vid, t, done, function() return not l.fresh end) then done(false) end
     end
     stowing[t.id] = { busy = true }
     try()
@@ -226,7 +226,7 @@ function M.flush(core, done)
       left = left - 1
       if left == 0 and not called then called = true done(allOk) end
     end
-    if not damage.captureTrailerFresh(core.G, x.vid, x.t, one) then one(false) end
+    if not damage.captureTrailerFresh(core.G, x.vid, x.t, one, function() return not x.l.fresh end) then one(false) end
   end
   return true
 end
@@ -478,7 +478,12 @@ function breakdownFixed(core, t, failure)
     -- capture is tried again from the tick, Codex)
     if (t.repair or 0) <= 0 then mend() return end
     t.tyreMendDue, t.tyreMendAt = true, clock + M.STOW_RETRY_S
-    damage.captureTrailerFresh(core.G, vid, t, function(ok) if ok then mend() end end)
+    l.capturing = true   -- no retry (and no other capture of the mended shape) while this one is on its way (Codex)
+    local sent = damage.captureTrailerFresh(core.G, vid, t, function(ok)
+      l.capturing = nil
+      if ok then mend() else t.tyreMendAt = clock + M.STOW_RETRY_S end
+    end)
+    if not sent then l.capturing = nil end
   end
 end
 
