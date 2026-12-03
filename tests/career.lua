@@ -2891,8 +2891,29 @@ test('upkeep: wear by km, service at a price, overdue service makes breakdowns l
   c.money = 10
   local paid, owed = upkeep.roadside(c, g, car, failure)
   assert(paid == 10 and owed == failure.cost - 10 and g.debt == owed and car.service.oil == 0)
-  -- a used car is as worn as its condition
-  assert(upkeep.state({model = 'pigeon', condition = 0.5}).items[1].share == 0.5)
+  -- a used car: each part somewhere in its own interval, never past 60 %, never past the odometer (Jan)
+  local spread, sums = {}, { good = 0, bad = 0 }
+  for i = 1, 200 do
+    for _, cond in ipairs({ 0.9, 0.3 }) do
+      local used = { model = 'pigeon', key = 'k' .. i, km = 150000 + i * 100, condition = cond }
+      local sv = upkeep.ensure(used)
+      for _, it in ipairs(upkeep.items(used)) do
+        local share = sv[it.id] / upkeep.every(used, it)
+        assert(share >= 0 and share <= upkeep.USED_MAX + 1e-9, it.id .. ' ' .. share)
+        spread[math.floor(share * 10)] = true
+        sums[cond > 0.5 and 'good' or 'bad'] = sums[cond > 0.5 and 'good' or 'bad'] + share
+      end
+    end
+  end
+  assert(spread[0] and spread[2] and spread[5], 'shares spread over the whole range')
+  assert(sums.bad > sums.good * 1.3, 'a worse car tends to be further along')
+  local young = upkeep.ensure({ model = 'pigeon', key = 'x', km = 900, condition = 0.4 })
+  for id, v in pairs(young) do assert(v <= 900, id .. ' not past the odometer') end
+  local again = upkeep.ensure({ model = 'pigeon', key = 'k7', km = 150700, condition = 0.3 })
+  local first = upkeep.ensure({ model = 'pigeon', key = 'k7', km = 150700, condition = 0.3 })
+  assert(again.engine == first.engine and again.oil == first.oil, 'the same car, the same numbers')
+  local brandNew = upkeep.ensure({ model = 'pigeon', km = 0, condition = 1 })
+  assert(brandNew.engine == 0 and brandNew.oil == 0, 'a new car is new')
 end)
 
 test('the debt lists where it comes from and what paid it off', function()
@@ -7377,7 +7398,7 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   -- an old save's car gets the new items, as worn as the car
   local old = { model = 'pigeon', condition = 0.5, service = { oil = 10, tyres = 20, brakes = 30 } }
   local s = upkeep.ensure(old)
-  assert(s.oil == 10 and s.clutch == 0.5 * 37500 and s.engine == 0.5 * 62500, 'new items start worn')
+  assert(s.oil == 10 and s.clutch > 0 and s.clutch <= 0.6 * 37500 and s.engine > 0 and s.engine <= 0.6 * 62500, 'new items start worn')
   -- wear in the car: as new until 70 % of the interval, then down to worn; failed after its breakdown
   local w = { model = 'pigeon', service = { clutch = 0.5 * 37500, gearbox = 0, engine = 0 } }
   assert(upkeep.nativeWear(w) == nil, 'as new')

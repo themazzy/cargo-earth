@@ -112,21 +112,41 @@ function M.tier(car)
   return 'car'
 end
 
--- km since each service, created on first use. A starter car comes worn, a used car as worn as its condition.
+-- A used car's parts were serviced now and then over its life (Jan, 2026-12-03): each item is somewhere in its own
+-- interval, never more than USED_MAX of it, and never more than the car's odometer (a part never serviced has done
+-- only the car's km). A worse car tends to be further along. The same car always gets the same numbers. The listing's
+-- own faults (faults.lua: oil, tyres or brakes overdue) are shown in the ad and still come on top.
+M.USED_MAX = 0.6
+local function hash(str)
+  local h = 5381
+  for i = 1, #str do h = (h * 33 + str:byte(i)) % 2147483647 end
+  return h
+end
+function M.usedShare(car, id)
+  local condition = math.max(0, math.min(1, tonumber(car.condition) or 1))
+  if condition >= 1 and (tonumber(car.km) or 0) <= 0 then return 0 end   -- a new car
+  local r = (hash(table.concat({ tostring(car.model), tostring(car.key), tostring(car.km), tostring(car.paid), id }, '|'))
+    % 10007) / 10006
+  return M.USED_MAX * r ^ (0.5 + 1.5 * condition)
+end
+local function usedKm(car, it)
+  local km = M.usedShare(car, it.id) * M.every(car, it)
+  local odo = tonumber(car.km)
+  if odo and odo >= 0 then km = math.min(km, odo) end
+  return km
+end
+
+-- km since each service, created on first use. A starter car comes worn, a used car as M.usedShare says.
 function M.ensure(car)
   if type(car.service) ~= 'table' then
     car.service = {}
-    local used = math.max(0, math.min(0.9, 1 - (tonumber(car.condition) or 1)))
     for _, it in ipairs(items(car)) do
-      car.service[it.id] = (car.starter and M.STARTER_WEAR[it.id] or used) * M.every(car, it)
+      car.service[it.id] = car.starter and M.STARTER_WEAR[it.id] and M.STARTER_WEAR[it.id] * M.every(car, it) or usedKm(car, it)
     end
   end
   for _, it in ipairs(items(car)) do
     local v = tonumber(car.service[it.id])
-    -- an item added later (coolant, clutch...) starts as worn as the car
-    if car.service[it.id] == nil then
-      v = math.max(0, math.min(0.9, 1 - (tonumber(car.condition) or 1))) * M.every(car, it)
-    end
+    if car.service[it.id] == nil then v = usedKm(car, it) end   -- an item added later (coolant, clutch...)
     car.service[it.id] = (v and v == v and v >= 0) and v or 0
   end
   return car.service

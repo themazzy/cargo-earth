@@ -109,6 +109,10 @@ the cars' mileage are real), keeping the low prices, so upkeep is now about 0.11
 
 - Trucks go longer between services (`upkeep.TIER_EVERY`): van x1.3, box truck x2.5, semi x3 (trailers: medium
   x2.5, large x3). Their services cost more each (`TIER_COST`), so per km they cost about what a car does.
+- A used car's parts were serviced now and then over its life (`upkeep.usedShare`): each item sits somewhere in its
+  own interval, never past 60 % of it, and never past the car's odometer. A worse car tends to be further along, and the
+  same car always gets the same numbers. The listing's own faults (oil, tyres or brakes overdue) are in the ad and come
+  on top.
 - Shocks and steering (`gamecar.applyChassis`): the dampers (found like the game's partCondition finds them) lose
   damping down to 60 % when due, 30 % after the breakdown; the steering racks move slower (75 %, 50 %), and a steering
   breakdown sets the wheels 6 % of lock off centre so the car pulls. Put back after every reset. Electric cars have
