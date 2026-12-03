@@ -34,7 +34,7 @@ local function keep(core, vid, t, l)
     l.capturing = nil
     if not ok and not l.snapAt and live[t.id] == l then l.snapAt = clock + M.SNAP_AFTER_S end
   end
-  if not damage.captureTrailer(core.G, vid, t, done) then done(false) end
+  if not damage.captureTrailerFresh(core.G, vid, t, done, function() return not l.fresh end) then done(false) end
 end
 M.SNAP_AFTER_S = 3        -- a snapshot this long after the last new damage
 M.SETTLE_S = 1            -- after a spawn or reset, the dents go back on this long after the trailer is on the hitch
@@ -349,7 +349,8 @@ function M.tick(core, dt)
           if why ~= 'wait' then t.dropPending = nil if not ok then t.load = nil end end
         end
         -- the dents are kept (a snapshot), so the trailer keeps them when it is taken out again
-        if l.snapAt and clock >= l.snapAt and not l.fresh then
+        -- (not while one is on its way: it may predate the latest knock, so this one waits and goes after it, Codex)
+        if l.snapAt and clock >= l.snapAt and not l.fresh and not l.capturing then
           l.snapAt = nil
           keep(core, vid, t, l)
         end

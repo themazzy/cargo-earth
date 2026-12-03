@@ -7285,6 +7285,22 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     assert(not out, 'removed once kept')
     tp = core.trailerDo('takeOut', t.id)
     assert(t.place == 'out' and out, tostring(tp and tp.msg))
+    -- a second knock while the first capture is on its way: kept by another capture after it (Codex)
+    advance(core, 12)
+    deferTrailer = {}
+    dmg = dmg + 3000
+    advance(core, 1)
+    dmg = dmg + 3000
+    advance(core, 8)
+    assert(#deferTrailer == 1, 'one capture at a time')
+    local first = deferTrailer
+    deferTrailer = nil
+    local before2 = #states
+    snapshots.complete(first[1], 77, true)
+    advance(core, 1)
+    local second = false
+    for i = before2 + 1, #states do second = second or (states[i].action == 'capture' and states[i].vid == 77) end
+    assert(second, 'the second knock is kept too')
     -- a pause right after new damage keeps it too (Codex); a failed trailer capture stops the pause
     advance(core, 12)
     failTrailer = true
