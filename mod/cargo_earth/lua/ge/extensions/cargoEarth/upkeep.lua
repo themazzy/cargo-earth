@@ -10,11 +10,11 @@ local M = {}
 -- (halved 2026-11-12: a used car often needs all three at once, which cost over two hours of deliveries)
 M.ITEMS = {
   { id = 'oil', name = 'Oil change', every = 800, cost = 60,
-    breakdown = 'The engine runs hot and rough on the old oil: less power, and it can stall. Keep driving and it can seize.' },
+    breakdown = 'Old oil. May stall or seize.' },
   { id = 'tyres', name = 'Tyres', every = 2500, cost = 300,
-    breakdown = 'A worn tyre burst: the car pulls to that side.' },
+    breakdown = 'Worn tyre burst.' },
   { id = 'brakes', name = 'Brakes', every = 1600, cost = 175,
-    breakdown = 'A worn brake failed on one wheel: the car pulls when you brake.' },
+    breakdown = 'Worn brake failed.' },
 }
 M.TIER_COST = { car = 1, suv = 1.15, van = 1.3, rigid = 2.4, semi = 3.2,  -- bigger vehicles cost more to service
   -- your own trailers (cargoEarth/trailerpool): tyres and brakes only, by size

@@ -470,6 +470,23 @@ function M.repairCar(G, g, career, factor, insure, now)
   return true, string.format('Repaired (-%d CZK)', own), own, 0
 end
 
+-- A crash repair of part of the bill (cargoEarth/repairs: "Make it drivable", a crash puncture): cost CZK at this
+-- workshop, `left` CZK of the bill stays owed afterwards. The insurer pays its share of the cost (insure), the rest
+-- comes from the wallet. The car itself is mended by core. Returns ok, message, own, payout.
+function M.chargeRepair(g, career, cost, left, insure, now, what)
+  cost = round5(math.max(0, tonumber(cost) or 0))
+  local bill = math.max(0, g.repair or 0)
+  local insurance = require('cargoEarth/insurance')
+  local payout = insure and bill > 0 and insurance.quote(g.car, bill, math.min(cost, math.max(0, bill - math.max(0, left or 0)))) or 0
+  local own = cost - payout
+  if (career.money or 0) < own then return false, string.format('Not enough money (%d CZK)', own) end
+  career.money = (career.money or 0) - own
+  local share = bill > 0 and math.min(1, math.max(0, (bill - math.max(0, left or 0)) / bill)) or 1
+  insurance.claim(g, g.car, share, payout, now, what or 'Repair')
+  g.spent = (g.spent or 0) + own
+  return true, nil, own, payout
+end
+
 -- Unstuck (Jan, 2026-11-22): Earth's roads have bugs (bridge ends held at ground, steps between tiles) that wreck or
 -- trap a car through no fault of the driver. The phone's Unstuck button repairs the car in place for free (your own,
 -- or a company vehicle: core then takes the damage off the contract too): the repairs owed are dropped, but a load

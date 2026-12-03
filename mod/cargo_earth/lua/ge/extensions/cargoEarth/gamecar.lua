@@ -825,6 +825,32 @@ function M.tyresFlat()
   return true
 end
 
+-- What is wrong with the player's car as the game sees it (cargoEarth/repairs): the answer comes back to core's
+-- onCargoEarthCarCheck hook (vehicleState.report).
+function M.carCheck()
+  local v = playerVeh()
+  if not v or not v.queueLuaCommand then return false end
+  v:queueLuaCommand('extensions.load("cargoEarth_vehicleState"); extensions.cargoEarth_vehicleState.check()')
+  return true
+end
+
+-- Fills the sump of an engine that lost oil in a crash; the answer comes back to onCargoEarthOilTopUp.
+function M.topUpOil()
+  local v = playerVeh()
+  if not v or not v.queueLuaCommand then return false end
+  v:queueLuaCommand('extensions.load("cargoEarth_vehicleState"); extensions.cargoEarth_vehicleState.topUpOil()')
+  return true
+end
+
+-- A black screen while play time passes (the game's own fade, as its career uses for teleports): title and text
+-- show on it. Returns whether the game could fade.
+function M.fade(title, text, seconds)
+  local fs = ui_fadeScreen or (extensions and extensions.ui_fadeScreen)
+  if not fs and extensions and extensions.load then pcall(extensions.load, 'ui_fadeScreen') fs = ui_fadeScreen or extensions.ui_fadeScreen end
+  if not fs or type(fs.cycle) ~= 'function' then return false end
+  return pcall(fs.cycle, 0.4, math.max(0.5, seconds or 1.6), 0.6, { title = title, text = text })
+end
+
 -- The game's road graph (BeamNG.Earth's traffic graph) and the road edge nearest a world point: graph, a, b, metres.
 function M.road(x, y, z)
   if not (map and map.findClosestRoad and map.getMap and vec3) then return nil end

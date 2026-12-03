@@ -1,0 +1,78 @@
+# Breakdowns, crashes and repairs (issue #241, part A)
+
+Decided with Jan on 2026-12-01. Part B (below): repairs only at the right places, a tow chooser, body damage on
+passenger jobs.
+
+## What's wrong
+
+Menu › Garage › My car has one **What's wrong** card for wear and crashes. Each row says its cause:
+
+- **Wear** – the mod's own breakdowns after skipped service (`cargoEarth/upkeep`): a worn tyre gone flat, a worn
+  brake, old oil.
+- **Crash** – what the game itself flags after a hit, read from the car (`vehicleState.report`):
+  - flat tyres, broken wheels and brakes (per wheel);
+  - the engine's damage flags (radiator or oil pan leak, head gasket, seized engine…);
+  - broken drivetrain parts;
+  - parts that need replacing (BeamNG `partCondition`, like the stock career).
+
+A flat from wear and a flat from a crash look the same in the car. The list tells them apart (the wear breakdown
+knows its wheel), and every fix works on both.
+
+## Fixes
+
+Every fix takes play time. The game fades the screen (`ui_fadeScreen`), the phone shows what happened, and the
+career clock jumps forward, so order timers keep running and an order can still be late or fail.
+
+| Fix | Time | Price | Notes |
+| --- | --- | --- | --- |
+| Fit spare tyre | 10 min | free, then a new spare at a station (a quarter of a tyre service) | Only cars whose parts include a real spare tyre (e.g. `pigeon_sparetire`; not the water ballast). One flat tyre. |
+| Top up oil | 5 min | 40 CZK | Only for crash oil leaks. Old oil needs an oil change, not more oil. It keeps leaking. |
+| Roadside help | 30 min | as before (2 services + fee) | Wear breakdowns. Insured car: one free call per 60 min of play. |
+| New tyre (roadside) | 30 min | a quarter tyre × 2 + fee per flat | Crash flats when no spare can be fitted. Same free call. |
+| Patch up | 15 min + 10 per problem (max 90) | drivable share of the crash bill | Mends what the car needs to go, stop and steer. The body keeps its damage and the rest of the bill. |
+| Full repair | 20 min + 8 per part + body work (max 150) | the whole bill | As before (insurance, "Pay it all yourself"). |
+
+The crash bill is still the game's damage number (capped at half the car's value). Its drivable share is the drivable
+parts' share of the damaged parts' shop value. It is never less than the flagged problems' own prices, since a crash
+puncture adds no damage number.
+
+## How the car is mended in part
+
+The game can only repair the whole car. So the car's damage is saved first, the car repaired, and the saved damage
+put back on every part except the mended ones (`vehicleState.partialLoad` with `cargoEarthSkip`, the same partial
+load the parts shop uses). A new snapshot is taken afterwards.
+
+Drive parts are found by words in the part name (`repairs.DRIVE_WORDS`: engine, radiator, wheel, tyre, brake,
+suspension, steering…).
+
+## Where repairs happen (part B)
+
+| Job | Where |
+| --- | --- |
+| Small: tyres, wheels, brakes, radiator, oil leaks, exhaust | fuel station, repair shop, home, HQ |
+| Big: engine, drivetrain, suspension, steering, body | repair shop, home, HQ |
+
+Patch up needs the place for its drive rows; Full repair for all rows (any body work makes it big). Roadside fixes
+(spare, top-up, roadside help) work anywhere. Repair shops are the helper's `garage` places (`S.autoIdx`), 150 m.
+
+## Tow
+
+Garage › My car › Tow lists the 3 nearest places that can do the repair (shops only for a big job, shops and fuel
+stations for a small one, up to 60 km), then home and HQ, always. Price: 200 CZK + 20 CZK per road km (straight
+km × 1.3). An insured car's free roadside call (once per 60 min of play) covers the first 40 km; past that, 20 CZK per
+km. Time: 20 min + the drive at 50 km/h (max 4 h). The insured write-off tow home/HQ stays free as before.
+
+## Body damage
+
+Selling or trading in already takes the unpaid bill off the car's value. Passenger jobs (taxi, bus, coach) lose one
+star while 400 CZK or more of body work is left (crash damage since you bought the car; wear and age don't count).
+Deliveries never care.
+
+## Untested in game
+
+Check these in game:
+
+- the car-side report (`partCondition.getConditions`, damage tracker names);
+- the partial restore leaving the drive parts new;
+- the oil top-up (it finds the engine's oil level among the thermals module's upvalues);
+- the fade.

@@ -88,6 +88,8 @@ assert(scope.panelOn('career', 'money') && !scope.panelOn('career', 'map'))
 assert(commands.at(-1).includes('pcall(cargoEarth_core.careerState'))
 scope.setCareerView('map')
 assert(commands.at(-1).includes('pcall(cargoEarth_core.mapState'))
+assert(directive.template.includes('class="cep-hmap"') && directive.template.includes('ng-if="!histOsm"'),
+  'Delivery map: drop-offs on the OSM map, the plain square without it')
 scope.setCareerView('firm')
 assert(commands.at(-1).includes('pcall(cargoEarth_core.firmState'))
 scope.fdo('found', 'Rychlá "kola"')
