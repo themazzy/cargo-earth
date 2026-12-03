@@ -91,6 +91,7 @@ function M.unplace()
   local player = getPlayerVehicle and getPlayerVehicle(0)
   if not (o and player and shown) or shown.staged then return end
   local pos = player:getPosition()
+  require('cargoEarth/trailers').unwatchPlaced(shown.vid)   -- (else the watch puts it back on the curb)
   pcall(function()
     o:setPositionRotation(pos.x, pos.y, pos.z + M.HIDE_UP_M, 0, 0, 0, 1)
     o:setActive(0)
