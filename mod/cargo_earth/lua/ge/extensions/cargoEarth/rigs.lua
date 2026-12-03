@@ -392,7 +392,12 @@ end
 -- trailer is mended in place and its dents put back on but for the tyres).
 local function breakdownFixed(core, t, failure)
   local vid = trailers.poolVid(t.id)
-  if not vid then return end
+  t.tyreFixDue = nil   -- (the car's flag: a trailer's tyre is mended here)
+  if not vid then
+    -- parked: its kept dents hold the flat, so the tyres stay new when it comes out again (Codex)
+    if failure.id == 'tyres' and type(t.physicalDamage) == 'table' then t.restoreSkip = M.TYRE_WORDS end
+    return
+  end
   if failure.id == 'brakes' and core.G.breakdownApply then
     pcall(core.G.breakdownApply, 'brakesOk', 0, 1, vid)
   elseif failure.id == 'tyres' and core.G.repair then

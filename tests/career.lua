@@ -7146,6 +7146,17 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     assert(states[before + 1] and states[before + 1].action == 'capture', 'saved before it was towed')
     advance(core, 12)
     assert(t.place == 'out' and out == t.id, 'and is on the hitch again')
+    -- a flat fixed by a service while it stands parked: the tyres stay new when it comes out (Codex)
+    local rigsMod = require('cargoEarth/rigs')
+    local held = out
+    out = nil
+    t.breakdown, t.physicalDamage, t.restoreSkip = { id = 'tyres', v = 2, wheel = 0, cost = 100, text = 'x' }, { format = 'v2' }, nil
+    local svc = t.place
+    t.place = 'home'
+    upkeep.ensure(t).tyres = 5000
+    rigsMod.act(core, 'service', t.id)
+    assert(not t.breakdown and t.restoreSkip, 'tyre exclusions kept while parked')
+    t.place, out = svc, held
     -- a pause right after new damage keeps it too (Codex)
     advance(core, 12)
     dmg = dmg + 3000
