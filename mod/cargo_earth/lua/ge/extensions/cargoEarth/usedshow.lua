@@ -3,8 +3,9 @@
 -- there like a tow job's broken-down car. Safety (Jan, 2026-12-03): only on a streamed road's curb, on ground near
 -- the road's height with free headroom (not in or on a building), with no other vehicle there (parked cars, traffic,
 -- you), and the ground has to stay the same for STEADY_S (Earth still loading). Watched for a few seconds after it is
--- put down. Spawned early, like a tow car (Jan: spawning lags the game): hidden high above you when you come within
--- usedsale.STAGE_M of the seller, physics off, and only moved to the curb when you are close or slow. It is only something to look at: buying it turns your car into it there (core), and it is taken away
+-- put down. Spawned early, like a tow car (Jan: spawning lags the game): hidden high above you the moment you press
+-- Route to the seller (only a seller you routed to gets a car), physics off, and only moved to the curb when you are
+-- close or slow. Driven away from, it goes back up out of sight (no new spawn when you come back). It is only something to look at: buying it turns your car into it there (core), and it is taken away
 -- when you drive off or teleport (HIDE_M), when the listing is gone or bought, or when you look at it (a test drive).
 local M = {}
 
@@ -71,6 +72,20 @@ function M.stage(l, now)
   shown, seen = { id = l.id, vid = v:getID(), staged = true, hideAt = now + M.HIDE_AFTER_S }, nil
   log('I', 'cargoEarth', 'used car for sale staged: ' .. tostring(l.name))
   return true
+end
+
+-- Back up out of sight above the player, physics off (you drove away from the seller).
+function M.unplace()
+  local o = obj()
+  local player = getPlayerVehicle and getPlayerVehicle(0)
+  if not (o and player and shown) or shown.staged then return end
+  local pos = player:getPosition()
+  pcall(function()
+    o:setPositionRotation(pos.x, pos.y, pos.z + M.HIDE_UP_M, 0, 0, 0, 1)
+    o:setActive(0)
+  end)
+  shown.staged, shown.hideAt, shown.pos = true, nil, nil
+  seen = nil
 end
 
 -- A staged car's physics off once it has settled up there (no lag, nothing to fall on).

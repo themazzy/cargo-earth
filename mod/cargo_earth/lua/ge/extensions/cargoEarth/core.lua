@@ -6526,6 +6526,9 @@ function M.usedRoute(id)
   if not l.at then return garageSay(false, 'No seller address here: buy it from the list.') end
   if S.job then return garageSay(false, 'Follow the current delivery GPS first.') end
   g.market.visit, g.market.visitUntil = l.id, (g.market.t or 0) + usedsale.HOLD_MIN
+  -- the car is spawned now, hidden high above you (spawning lags the game: here, not when you arrive)
+  local usedshow = require('cargoEarth/usedshow')
+  if usedshow.id() ~= l.id then pcall(usedshow.stage, l, S.clock) end
   local okGps, err = earth.gps(l.at.g[1], l.at.g[2], l.at.n)
   if not okGps then return garageSay(false, 'GPS not set: ' .. tostring(err)) end
   return garageSay(true, string.format('GPS set to the seller of %s. Kept for you for %d min.', l.name, usedsale.HOLD_MIN))
@@ -6556,33 +6559,23 @@ function M.usedSellerTick(pose)
   if visit and visit.at then marker.drawArea(pose, 'usedSeller', visit.at.g, usedsale.RING_M, visit.name, S.clock) end
   if S.clock < (S.usedShowAt or 0) then return end
   S.usedShowAt = S.clock + 0.5
-  local best
-  if usedshow.alive() then
-    local l = garage.findListing(g, usedshow.id())
-    local k = l and usedsale.away(l, pose.lat, pose.lon)
-    -- the seller you set the route to comes first: its car replaces another one shown nearby
-    local kv = visit and visit.id ~= usedshow.id() and usedsale.away(visit, pose.lat, pose.lon)
-    local routedHere = kv and kv * 1000 <= usedsale.STAGE_M
-    if not k or k * 1000 > usedsale.HIDE_M or g.preview or routedHere then usedshow.remove()
-    elseif usedshow.placed() then return
-    else best = l end   -- staged: moved to the road below once you are near
-  end
-  if S.job or S.career.employment or g.preview or g.pendingUsed then return end
-  if not best then
-    local bestKey
-    for _, l in ipairs(m.list or {}) do
-      local k = usedsale.away(l, pose.lat, pose.lon)
-      local key = k and (l.id == m.visit and -1 or k)   -- the one you set the route to first, else the nearest
-      if k and k * 1000 <= usedsale.STAGE_M and (not bestKey or key < bestKey) then best, bestKey = l, key end
-    end
-    if not best then return end
-    -- spawned early and hidden (spawning lags the game: not when you arrive)
+  -- only the seller you set the route to has a car (Jan): any other car goes, and so does it once the hold ends,
+  -- it is sold or you look at it
+  local best = visit and visit.at and visit or nil
+  if usedshow.alive() and (not best or usedshow.id() ~= best.id or g.preview) then usedshow.remove() end
+  if not best or S.job or S.career.employment or g.preview or g.pendingUsed then return end
+  if not usedshow.alive() then
+    -- (normally staged when you pressed Route: again only if the game deleted it, a level change)
     if not usedshow.stage(best, S.clock) then return end
   end
-  local bestK = usedsale.away(best, pose.lat, pose.lon)
-  if not bestK or bestK * 1000 > usedsale.SHOW_M then return end
+  local away = usedsale.away(best, pose.lat, pose.lon)
+  if usedshow.placed() then
+    if away and away * 1000 > usedsale.HIDE_M then usedshow.unplace() end
+    return
+  end
+  if not away or away * 1000 > usedsale.SHOW_M then return end
   -- close, or slow (Earth loads more when you are slow), like a tow job's car
-  if bestK * 1000 > 120 and (pose.speed or 0) > 8.5 then return end
+  if away * 1000 > 120 and (pose.speed or 0) > 8.5 then return end
   local x, y = earth.worldXY(pose, best.at.g)
   local dx, dy = earth.worldXY(pose, best.at.d)
   if x and pose.z then usedshow.place(best, x, y, pose.z, dx, dy, S.clock) end
