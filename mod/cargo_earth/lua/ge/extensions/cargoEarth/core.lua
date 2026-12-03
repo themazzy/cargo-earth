@@ -5275,6 +5275,13 @@ function M.breakdownRoll(g)
     -- each wheel left has its own chance: ignored, more of them go (Jan)
     local one = upkeep.itemChance(car, b.id, km)
     local went = 0
+    -- the car's own wheel count, before its first report too (Codex review)
+    if not car.wheelCount and M.G.wheelCount then
+      local own = M.G.ownedVehicle and M.G.ownedVehicle()
+      local okW, n = false, nil
+      if own and own.id then okW, n = pcall(M.G.wheelCount, own.id) end
+      if okW and n then car.wheelCount = n end
+    end
     for _ = #upkeep.wheelsOf(b) + 1, upkeep.maxWheels(car) do
       if one > 0 and M.random() < one and upkeep.moreWheel(car, b) then went = went + 1 end
     end

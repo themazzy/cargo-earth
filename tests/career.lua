@@ -6353,6 +6353,26 @@ test('a save whose car mod is gone: another owned car, else a base Pigeon; the m
 end)
 
 
+test('a vehicle\'s wheel count comes from its loaded data (trailers too, not a guess by size)', function()
+  local gamecar = require('cargoEarth/gamecar')
+  local oldExt, oldVm = extensions, core_vehicle_manager
+  extensions = nil
+  core_vehicle_manager = { getVehicleData = function(id)
+    if id == 7 then return { vdata = { wheels = { [0] = {}, [1] = {} } } } end
+    return nil
+  end }
+  local ok, err = pcall(function()
+    assert(gamecar.wheelCount(7) == 2, 'two wheels')
+    assert(gamecar.wheelCount(8) == nil, 'no data: nil')
+    local upkeep = require('cargoEarth/upkeep')
+    local t = { model = 'trailer', vclass = 'trailer_m', wheelCount = gamecar.wheelCount(7) }
+    local b = { id = 'tyres', wheel = 0, cost = 0 }
+    assert(upkeep.moreWheel(t, b) and not upkeep.moreWheel(t, b), 'no third wheel on a two-wheel trailer')
+  end)
+  extensions, core_vehicle_manager = oldExt, oldVm
+  assert(ok, err)
+end)
+
 test('used-car list: picture and numbers come from the game list without a spawn, mod cars fall back', function()
   local gamecar = require('cargoEarth/gamecar')
   local oldCv = core_vehicles

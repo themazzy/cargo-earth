@@ -894,6 +894,16 @@ elseif kind == 'brakesOk' then
 end
 ]==]
 -- vid: another vehicle (your own trailer); kind 'brakesOk' gives every wheel its full brake back.
+-- How many wheels a vehicle has (its loaded jbeam data), or nil when the game gives none. id nil: the player's car.
+function M.wheelCount(id)
+  local d = vehData(id)
+  local w = type(d) == 'table' and type(d.vdata) == 'table' and d.vdata.wheels
+  if type(w) ~= 'table' then return nil end
+  local n = 0
+  for _ in pairs(w) do n = n + 1 end
+  return n > 0 and n or nil
+end
+
 function M.breakdownApply(kind, wheel, left, vid)
   local v
   if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end
