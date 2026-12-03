@@ -3125,6 +3125,17 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   assert(#list == 4 and list[2] == list[1] + 1 and list[4] == list[1] + 3, 'the other three, no wheel twice')
   assert(b.cost == cost1 + 3 * upkeep.cost(g.car, 'tyres'), 'each wheel a service more')
   assert(not upkeep.moreWheel(g.car, b), 'no fifth')
+  -- none of the worn flats is taken for a crash (Codex)
+  local rep = { wheels = { { name = 'FL', flat = true }, { name = 'FR', flat = true }, { name = 'RL', flat = true },
+    { name = 'RR', flat = true } }, engine = {}, devices = {}, replace = {}, parts = {} }
+  for _, row in ipairs(require('cargoEarth/repairs').problems(g.car, rep, 0, nil, 100).rows) do
+    assert(row.cause ~= 'crash', 'a worn flat billed as a crash: ' .. tostring(row.name))
+  end
+  -- a three-wheeler: no wheel twice (Codex)
+  local trike = { model = 'x', wheelCount = 3 }
+  local tb = { id = 'tyres', wheel = 5, cost = 10 }
+  assert(upkeep.moreWheel(trike, tb) and upkeep.moreWheel(trike, tb) and not upkeep.moreWheel(trike, tb), 'three at most')
+  assert(upkeep.maxWheels({ isTrailer = true, vclass = 'trailer_s' }) == 2, 'a small trailer has two')
   -- a parked car keeps its breakdown: no driver for it until the headquarters repairs it
   local fleet, garage = require('cargoEarth/fleet'), require('cargoEarth/garage')
   local parkedCar = { fleetId = 99, name = 'Broken Pigeon', model = 'pigeon', km = 0,

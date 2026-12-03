@@ -5246,7 +5246,7 @@ function M.breakdownRoll(g)
     -- each wheel left has its own chance: ignored, more of them go (Jan)
     local one = upkeep.itemChance(car, b.id, km)
     local went = 0
-    for _ = #upkeep.wheelsOf(b) + 1, upkeep.MAX_WHEELS do
+    for _ = #upkeep.wheelsOf(b) + 1, upkeep.maxWheels(car) do
       if one > 0 and M.random() < one and upkeep.moreWheel(car, b) then went = went + 1 end
     end
     if went > 0 then
@@ -5394,7 +5394,12 @@ function M.onCargoEarthCarCheck(id, json)
   local own = M.G.ownedVehicle and M.G.ownedVehicle()
   if not own or own.id ~= id or type(json) ~= 'string' then return end
   local ok, data = pcall(jsonDecode, json)
-  if ok and type(data) == 'table' then S.carCheck = { car = S.career.garage.car, data = data, at = S.clock } end
+  if ok and type(data) == 'table' then
+    S.carCheck = { car = S.career.garage.car, data = data, at = S.clock }
+    -- how many wheels a worn tyre or brake can take (cargoEarth/upkeep.maxWheels)
+    local car = S.career.garage.car
+    if car and type(data.wheels) == 'table' and #data.wheels > 0 then car.wheelCount = #data.wheels end
+  end
 end
 -- The report for the car you drive (nil while it is not read yet); a stale one is asked for again.
 function M.carReport()

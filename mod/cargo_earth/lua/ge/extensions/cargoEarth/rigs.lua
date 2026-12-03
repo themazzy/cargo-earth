@@ -313,7 +313,7 @@ function M.tick(core, dt)
                 local b = upkeep.normalize(t.breakdown)
                 local one = b and upkeep.itemChance(t, b.id, wornKm) or 0
                 local went = 0
-                for _ = #upkeep.wheelsOf(b) + 1, upkeep.MAX_WHEELS do
+                for _ = #upkeep.wheelsOf(b) + 1, upkeep.maxWheels(t) do
                   if one > 0 and core.random() < one and upkeep.moreWheel(t, b) then went = went + 1 end
                 end
                 if went > 0 then

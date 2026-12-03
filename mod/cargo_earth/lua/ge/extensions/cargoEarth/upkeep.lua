@@ -235,9 +235,15 @@ function M.wheelsOf(b)
 end
 -- One more wheel goes (the next one round from the first, so no wheel twice); each costs another service to put right.
 -- True when it did; false once MAX_WHEELS are gone.
+-- How many wheels can go: the car's own count once its report was read (car.wheelCount), a small trailer's two.
+function M.maxWheels(car)
+  local n = type(car) == 'table' and tonumber(car.wheelCount)
+  if not n and type(car) == 'table' and car.vclass == 'trailer_s' then n = 2 end
+  return math.min(M.MAX_WHEELS, n or M.MAX_WHEELS)
+end
 function M.moreWheel(car, b)
   local list = M.wheelsOf(b)
-  if #list >= M.MAX_WHEELS then return false end
+  if #list >= M.maxWheels(car) then return false end   -- no wheel twice, however few it has (Codex)
   local first = tonumber(b.wheel) or 0
   local copy = {}
   for i, w in ipairs(list) do copy[i] = w end

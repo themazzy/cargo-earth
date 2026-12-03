@@ -151,6 +151,11 @@ function M.problems(car, rep, bill, values, tyreCost)
   local b = type(car) == 'table' and car.breakdown or nil
   local wheels = type(rep) == 'table' and type(rep.wheels) == 'table' and rep.wheels or {}
   local wearIdx = b and (b.id == 'tyres' or b.id == 'brakes') and M.wearWheel(b, wheels) or nil
+  -- every wheel the wear breakdown hit (more go when it is ignored): none of them is a crash (Codex)
+  local worn = {}
+  if wearIdx then
+    for _, n in ipairs(require('cargoEarth/upkeep').wheelsOf(b)) do worn[math.floor(n) % #wheels + 1] = true end
+  end
   if type(b) == 'table' then
     local where = wearIdx and wheels[wearIdx] and (' (' .. wheelLabel(wheels[wearIdx]) .. ')') or ''
     local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed',
@@ -167,7 +172,7 @@ function M.problems(car, rep, bill, values, tyreCost)
   end
   local flats = {}
   for i, w in ipairs(wheels) do
-    local wornFlat = wearIdx == i and b and b.id == 'tyres'
+    local wornFlat = worn[i] and b and b.id == 'tyres'
     if w.flat then flats[#flats + 1] = i end
     if w.flat and not wornFlat then
       rows[#rows + 1] = { id = 'flat:' .. i, cause = 'crash', drive = true, name = 'Flat tyre (' .. wheelLabel(w) .. ')',
@@ -176,7 +181,7 @@ function M.problems(car, rep, bill, values, tyreCost)
     if w.broken then
       rows[#rows + 1] = { id = 'wheel:' .. i, cause = 'crash', drive = true, name = 'Broken wheel (' .. wheelLabel(w) .. ')',
         text = 'Bent', wheel = i, cost = M.WHEEL_COST, small = true }
-    elseif w.brake and not (wearIdx == i and b and b.id == 'brakes') then
+    elseif w.brake and not (worn[i] and b and b.id == 'brakes') then
       rows[#rows + 1] = { id = 'brake:' .. i, cause = 'crash', drive = true, name = 'Broken brake (' .. wheelLabel(w) .. ')',
         text = 'Pulls when braking', wheel = i, cost = M.BRAKE_COST, small = true }
     end
