@@ -419,14 +419,18 @@ end
 -- A trailer just spawned, reset or mended: once it is on the hitch (or after a while anyway) its saved dents go back
 -- on (but for the parts just mended), then its breakdown. Called every frame while l.fresh.
 function M.settle(core, t, vid, l, on)
-  if l.busy then return end
+  if l.busy or (l.retryAt and clock < l.retryAt) then return end
   if on then l.on = l.on or clock end
   local ready = (l.on and clock - l.on >= M.SETTLE_S) or clock - l.seen >= M.SETTLE_MAX_S
   if not ready then return end
-  local function done()
+  local function done(ok)
     if live[t.id] ~= l then return end
+    if ok == false then   -- the dents did not go back on: try again, never keep this undented shape (Codex)
+      l.busy, l.retryAt = nil, clock + M.STOW_RETRY_S
+      return
+    end
     local skipped = l.skip
-    l.fresh, l.busy, l.skip, l.on, l.quiet = false, nil, nil, nil, clock + M.QUIET_S
+    l.fresh, l.busy, l.skip, l.on, l.quiet, l.retryAt = false, nil, nil, nil, clock + M.QUIET_S, nil
     -- the mended parts stay new from now on: the trailer as it is now becomes its kept shape (Codex)
     if skipped then l.snapAt = clock + M.QUIET_S end
     M.applyBreakdown(core, t, vid)
@@ -439,7 +443,8 @@ function M.settle(core, t, vid, l, on)
     l.busy = true
     l.skip = l.skip or t.restoreSkip
     if damage.restoreTrailer(core.G, vid, t, done, l.skip) then return end
-    l.busy = nil
+    done(false)
+    return
   end
   done()
 end

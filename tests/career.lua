@@ -7067,7 +7067,7 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   core.G.vehicleState = nil
 end)
 
-local failTrailer, deferTrailer = false, nil
+local failTrailer, deferTrailer, failRestore = false, nil, false
 test('trailers like cars: a breakdown on the trailer, its fixes, dents kept until repaired, tow with it', function()
   local core, s = fresh()
   local c = s.career
@@ -7097,6 +7097,7 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
   core.G.vehicleState = function(action, path, token, vid)
     states[#states + 1] = { action = action, vid = vid, data = disk[path] }
     if action == 'capture' and vid == 77 and failTrailer then snapshots.complete(token, vid, false) return true end
+    if action == 'restore' and vid == 77 and failRestore then snapshots.complete(token, vid, false) return true end
     if action == 'capture' and vid == 77 and deferTrailer then
       disk[path] = { format = 'v2', dents = true }
       deferTrailer[#deferTrailer + 1] = token
@@ -7142,9 +7143,14 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     core.phoneAction('trailerRoadside')
     assert(not t.breakdown and c.money < money and (c.activeSeconds or 0) > played, 'roadside fixed it')
     assert(#repaired == mended and t.tyreMendDue, 'mended only once the dents are kept')
-    failTrailer = false
+    failTrailer, failRestore = false, true
     advance(core, 6)
     assert(repaired[#repaired] == 77 and not t.tyreMendDue, 'trailer mended in place')
+    -- its dents cannot go back on yet: the undented shape is never kept (Codex)
+    local mark = #states
+    advance(core, 12)
+    for i = mark + 1, #states do assert(not (states[i].action == 'capture' and states[i].vid == 77), 'no capture of the undented trailer') end
+    failRestore = false
     advance(core, 6)
     local last = states[#states]
     assert(last.action == 'restore' and last.vid == 77, 'dents back on')
