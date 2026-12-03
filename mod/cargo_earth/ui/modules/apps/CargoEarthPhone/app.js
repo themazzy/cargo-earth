@@ -3754,7 +3754,8 @@ angular.module('beamng.apps')
         lua('dealersState', [scope.nc.id], function (r) {
           newBusy = false
           takeNew(r)
-          if (r && r.dealer && r.dealer.trailers && !scope.tp) scope.loadTrailers()
+          // trailer prices and Buy eligibility change with money and yard spots: refresh with the dealer
+          if (r && r.dealer && r.dealer.trailers && (!scope.tp || Date.now() - trailerPollAt >= 2000)) scope.loadTrailers()
         })
       }
       scope.openNew = function () { scope.gview = 'new'; scope.loadNew() }
