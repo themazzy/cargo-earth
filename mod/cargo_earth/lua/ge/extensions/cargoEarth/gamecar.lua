@@ -676,7 +676,7 @@ end
 -- several devices never goes below the highest floor among them, so a clutch fault never seizes the gearbox next to
 -- it. A device not listed keeps the part at full integrity.
 local FAULT_VLUA = [==[
-local want, odo, vis, brakes = %s, %d, %.2f, %s
+local want, odo, vis, brakes, rings, knock = %s, %d, %.2f, %s, %s, %s
 local FLOORS = { combustionEngine = 0.4, frictionClutch = 0.5, centrifugalClutch = 0.5, torqueConverter = 0.5,
   dctGearbox = 0.5, manualGearbox = 0.88, automaticGearbox = 0.88, cvtGearbox = 0.88, sequentialGearbox = 0.88,
   rangeBox = 0.88, differential = 0.85, splitShaft = 0.85, shaft = 0.95, supercharger = 0.6,
@@ -721,6 +721,18 @@ end
 if partCondition.deleteConditionSnapshots then partCondition.deleteConditionSnapshots() end
 if partCondition.reset then partCondition.reset() end
 partCondition.initConditions(parts, odo, 1, vis)
+-- old oil's lasting damage (cargoEarth/upkeep OIL_DAMAGE): the engine's own worn piston rings (less torque, burns oil)
+-- and rod knock. Set by name: a plain integrity number would blow the head gasket too. Once each: they stack.
+if (rings or knock) and powertrain and powertrain.getDevices then
+  for _, d in pairs(powertrain.getDevices()) do
+    local th = type(d) == 'table' and d.type == 'combustionEngine' and d.thermals
+    if th and th.setPartConditionThermals then
+      pcall(th.setPartConditionThermals, odo, {
+        pistonRingsDamaged = rings and not th.pistonRingsDamaged or nil,
+        connectingRodBearingsDamaged = knock and not th.connectingRodBearingsDamaged or nil })
+    end
+  end
+end
 if wheels and wheels.wheels then   -- worn brakes, or as new again once serviced
   for _, wd in pairs(wheels.wheels) do
     if wd.initialBrakeTorque and wd.brakeTorque then wd.brakeTorque = wd.initialBrakeTorque * brakes end
@@ -742,7 +754,8 @@ function M.applyCondition(km, condition, faults)
   local brakes = luaNum(type(faults) == 'table' and faults.brakes or 1)
   M.applyChassis(faults)
   v:queueLuaCommand(string.format(FAULT_VLUA, want, math.floor((km or 0) * 1000),
-    math.max(0, math.min(1, condition or 1)), brakes))
+    math.max(0, math.min(1, condition or 1)), brakes, type(faults) == 'table' and faults.rings and 'true' or 'false',
+    type(faults) == 'table' and faults.knock and 'true' or 'false'))
 end
 
 -- Worn shocks and steering (cargoEarth/upkeep wear): the dampers (found the way the game's partCondition finds them:

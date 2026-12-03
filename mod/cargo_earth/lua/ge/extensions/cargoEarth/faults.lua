@@ -131,6 +131,12 @@ function M.native(car)
   if type(b) == 'table' and b.id == 'oil' and b.v == 2 then
     out = { engine = require('cargoEarth/upkeep').OIL_ENGINE }
   end
+  -- what old oil did to the engine for good, until its overhaul (cargoEarth/upkeep.oilDamage): the game's own failures
+  local od = type(car.oilDamage) == 'table' and car.oilDamage
+  if od and (od.rings or od.knock) then
+    out = out or {}
+    out.rings, out.knock = od.rings or nil, od.knock or nil
+  end
   -- worn clutch, gearbox and engine with the km (cargoEarth/upkeep wear), and an overheating engine
   for id, level in pairs(require('cargoEarth/upkeep').nativeWear(car) or {}) do
     out = out or {}

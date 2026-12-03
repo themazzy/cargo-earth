@@ -3023,7 +3023,8 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   g.debt = 0
   local stalls, engines = {}, {}
   core.G.stall = function(on) stalls[#stalls + 1] = on return true end
-  core.G.applyCondition = function(_, _, native) engines[#engines + 1] = native and native.engine or 1 end
+  local lastNative
+  core.G.applyCondition = function(_, _, native) engines[#engines + 1] = native and native.engine or 1 lastNative = native end
   upkeep.ensure(g.car).oil = 14100
   core.random = function(a, b) if a then return b and a or 1 end return 0 end   -- every roll fails
   pose.speed = 40
@@ -3031,7 +3032,13 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   -- overdue oil: first the engine runs hot and rough (less power), it is not switched off for good
   assert(g.car.breakdown and g.car.breakdown.id == 'oil' and not g.car.breakdown.seized, 'a hot engine first')
   assert(engines[#engines] == upkeep.OIL_ENGINE and #stalls == 0 and not core.phoneState().breakdown.stops)
-  -- driven on, it seizes: only then does it stay off
+  -- and it wears the piston rings (the game's own failure), so the engine overhaul is due (Jan)
+  assert(g.car.oilDamage.rings and lastNative.rings and not lastNative.knock, 'worn piston rings')
+  assert(g.car.service.engine >= upkeep.every(g.car, 'engine'), 'the overhaul is due')
+  -- driven on, the rod bearings knock first
+  advance(core, 70)
+  assert(g.car.oilDamage.knock and lastNative.knock and not g.car.breakdown.seized, 'rod knock')
+  -- then it seizes: only then does it stay off
   advance(core, 70)
   pose.speed = 0
   assert(g.car.breakdown.seized and stalls[1] == true and core.phoneState().breakdown.stops, 'the engine seizes')
@@ -3051,7 +3058,11 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   assert(not phone.breakdown, 'roadside help from the phone')
   state = core.garageState()
   assert(not g.car.breakdown and stalls[#stalls] == false and s.career.money == 5000 - cost and g.car.service.oil == 0)
-  assert(engines[#engines] == 1, 'the engine runs as before')
+  assert(engines[#engines] == upkeep.WORN.engine.worn and lastNative.rings and lastNative.knock,
+    'no longer hot, but the rings and bearings stay worn: an oil change does not mend them')
+  -- the engine overhaul does
+  upkeep.service(s.career, g.car, { 'engine' })
+  assert(not g.car.oilDamage and g.car.service.engine == 0, 'overhauled')
   -- a parked car keeps its breakdown: no driver for it until the headquarters repairs it
   local fleet, garage = require('cargoEarth/fleet'), require('cargoEarth/garage')
   local parkedCar = { fleetId = 99, name = 'Broken Pigeon', model = 'pigeon', km = 0,
@@ -6569,6 +6580,22 @@ test('worn components go on the car through the game\'s own part condition, at d
     assert(p['/car_tank/'] == nil, 'a part with a fuel tank is left alone')
     assert(p['/car_diff/'] == nil and p['/'] == nil, 'other parts are as new')
     assert(env.wheels.wheels[0].brakeTorque == 800 and env.wheels.wheels[0].parkingTorque == 400, 'worn brakes')
+    -- old oil's lasting damage: the engine's own piston ring and rod bearing failures, by name, once each (Jan)
+    local thermal = {}
+    local th = { setPartConditionThermals = function(odo, state)
+      thermal[#thermal + 1] = state
+      if state.pistonRingsDamaged then thermal.rings = true end
+    end }
+    env.powertrain = { getDevices = function() return { mainEngine = { type = 'combustionEngine', thermals = th },
+      gearbox = { type = 'manualGearbox' } } end }
+    gamecar.applyCondition(1000, 0.9, { rings = true, knock = true })
+    assert(load(sent, 'vlua', 't', env))()
+    assert(#thermal == 1 and thermal[1].pistonRingsDamaged and thermal[1].connectingRodBearingsDamaged
+      and thermal[1].headGasketBlown == nil, 'rings and knock, not the head gasket')
+    th.pistonRingsDamaged, th.connectingRodBearingsDamaged = true, true
+    assert(load(sent, 'vlua', 't', env))()
+    assert(not thermal[2].pistonRingsDamaged and not thermal[2].connectingRodBearingsDamaged, 'not twice: they stack')
+    env.powertrain = nil
     -- no faults: the plain condition, as before
     gamecar.applyCondition(1000, 0.9)
     inited = nil

@@ -4481,7 +4481,8 @@ local function garageTick(dt)
   if S.chassisAt and S.clock >= S.chassisAt then
     S.chassisAt = nil
     local n = require('cargoEarth/faults').native(g.car)
-    if n and (n.suspension or n.steering or n.steeringPull) and M.G.applyChassis then pcall(M.G.applyChassis, n) end
+    if n and (n.rings or n.knock) then M.reapplyFaults()   -- the engine's old-oil damage too (the whole condition)
+    elseif n and (n.suspension or n.steering or n.steeringPull) and M.G.applyChassis then pcall(M.G.applyChassis, n) end
   end
   if not g.car.value and not S.parts and S.clock >= (S.valueAt or 0) then   -- caps the repair (older saves, new cars)
     S.valueAt = S.clock + 5
@@ -5223,6 +5224,7 @@ function M.breakdownRoll(g)
     local failure = chance > 0 and M.random() < chance and upkeep.breakdown(car, M.random) or nil
     if failure then
       car.breakdown, S.breakdownSaid = failure, failure   -- kept with the car: saved, and it stays broken when parked
+      if failure.id == 'oil' then upkeep.oilDamage(car, 'rings') end   -- the hot engine wears its piston rings
       phoneSound('cancelled')
       say(failure.text, 10)
       if failure.id == 'tyres' or failure.id == 'brakes' then M.applyBreakdown() else M.reapplyFaults() end
@@ -5234,9 +5236,16 @@ function M.breakdownRoll(g)
     S.wearSig = sig
   elseif b.id == 'oil' and not b.seized then
     if chance > 0 and M.random() < chance then
-      b.seized, b.text, S.stallAt, S.breakdownSaid = true, upkeep.SEIZED, 0, b
-      phoneSound('cancelled')
-      say(upkeep.SEIZED .. string.format(' Roadside help: %d CZK (on the phone).', b.cost or 0), 10)
+      -- old oil, step by step (Jan): worn piston rings came with the breakdown, then the rod bearings knock, then it seizes
+      if upkeep.oilDamage(car, 'knock') then
+        phoneSound('cancelled')
+        say(upkeep.KNOCK, 10)
+        M.reapplyFaults()
+      else
+        b.seized, b.text, S.stallAt, S.breakdownSaid = true, upkeep.SEIZED, 0, b
+        phoneSound('cancelled')
+        say(upkeep.SEIZED .. string.format(' Roadside help: %d CZK (on the phone).', b.cost or 0), 10)
+      end
       saveCareer()
     elseif M.random() < math.min(1, upkeep.STALL_PER_KM * km) and M.G.stall then
       pcall(M.G.stall, true)   -- once: the ignition is off, the player starts it again
@@ -6068,7 +6077,8 @@ local function buyParts(revision)
     for k, v in pairs(t) do o[k] = dup(v) end
     return o
   end
-  local wearWas = { service = dup(car.service), faults = dup(car.faults), breakdown = car.breakdown, spare = dup(g.spareWear) }
+  local wearWas = { service = dup(car.service), faults = dup(car.faults), breakdown = car.breakdown, spare = dup(g.spareWear),
+    oil = dup(car.oilDamage) }
   local bought = {}
   for _, it in ipairs(quote.items or {}) do if (it.buy or 0) > 0 then bought[it.part] = it.buy end end
   for _, w in ipairs(garage.wearSwaps(parts, g.car.parts)) do
@@ -6099,6 +6109,7 @@ local function buyParts(revision)
     g.car.partsPaid = partsPaid
     g.damageBaseline, g.carriedRepair, g.lastDamage, car.partsRestore = damageWas[1], damageWas[2], damageWas[3], damageWas[4]
     car.service, car.faults, car.breakdown, g.spareWear = wearWas.service, wearWas.faults, wearWas.breakdown, wearWas.spare
+    car.oilDamage = wearWas.oil
     economy.reconcile(c, 'parts', 'Purchase not saved, refunded')
     return false, 'The purchase could not be saved. Try again.'
   end
