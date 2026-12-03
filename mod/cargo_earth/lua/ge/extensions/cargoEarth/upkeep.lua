@@ -230,6 +230,12 @@ end
 function M.partWear(car, kind)
   local s, out = M.ensure(car), {}
   for _, id in ipairs(M.RENEWS[kind] or {}) do if byId[id] then out[id] = s[id] or 0 end end
+  -- its fault (a used car's misfire) and its breakdown go with it too, so a swap away and back mends nothing (Codex)
+  if type(car.faults) == 'table' and car.faults[kind] then out._fault = car.faults[kind] end
+  local b = car.breakdown
+  if type(b) == 'table' then
+    for _, id in ipairs(M.RENEWS[kind] or {}) do if b.id == id then out._breakdown = b end end
+  end
   return out
 end
 
@@ -246,6 +252,9 @@ function M.fitPart(car, kind, wear)
       if type(b) == 'table' and b.id == id then car.breakdown = nil end
     end
   end
+  -- a used one brings its own fault and breakdown back
+  if wear and wear._fault then car.faults = car.faults or {} car.faults[kind] = wear._fault end
+  if wear and type(wear._breakdown) == 'table' and not car.breakdown then car.breakdown = wear._breakdown end
 end
 
 -- A breakdown of the most overdue item: { id, text, cost (what the roadside help costs), wheel, v }.

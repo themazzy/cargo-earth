@@ -995,6 +995,7 @@ test('a new engine or gearbox from the parts shop is as new, never cheaper than 
   checkout = core.garageState().parts
   core.garageDo('buyParts', checkout.revision)
   assert(s.career.money == money and w.engine == 60000 and w.oil == 3000, 'no free rebuild by swapping spares')
+  assert(g.car.faults.engine == 0.6 and g.car.breakdown and g.car.breakdown.id == 'engine', 'its misfire and breakdown come back too')
   assert(g.spareWear.new_engine[1].engine == 0 and not g.spareWear.old_engine)
 end)
 
