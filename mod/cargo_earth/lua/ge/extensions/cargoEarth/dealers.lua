@@ -17,6 +17,7 @@ M.LIST_KM = 40             -- dealers shown within this distance
 M.LIST_MAX = 8
 M.PER_MODEL = 3            -- configs of one model in a dealer's stock: cheapest, middle, dearest
 M.STOCK_MAX = 30
+M.ORDER_MARKUP = 1.10      -- another make, ordered from the factory through this dealer
 
 -- Real brand words (lower case, in the dealer's brand or name) -> the BeamNG makes that stand in for them.
 local ASIA = { 'Ibishu', 'Hirochi' }
@@ -164,11 +165,29 @@ function M.stock(G, place)
     out[#out + 1] = { model = c.model, key = c.key, kind = p.kind, brand = c.brand,
       name = (c.brand and (c.brand .. ' ') or '') .. (c.name or c.key), price = M.price(c, p.kind) }
   end
-  table.sort(out, function(a, b)
+  local function byPrice(a, b)
     if a.price ~= b.price then return a.price < b.price end
     return (a.model .. a.key) < (b.model .. b.key)
-  end)
+  end
+  table.sort(out, byPrice)
   while #out > M.STOCK_MAX do table.remove(out) end
+  -- other makes as factory orders (Jan, 2026-12-03: a town without, say, an Italian dealer still gets every make):
+  -- ORDER_MARKUP dearer, the same way of getting it (on the lot or delivered)
+  if not all then
+    local own, orders = {}, {}
+    for _, o in ipairs(out) do own[o.model] = true end
+    for _, p in ipairs(collect(nil)) do   -- (cheapest first within a model: one entry per model, its cheapest)
+      local c = p.c
+      if not own[c.model] then
+        own[c.model] = true
+        orders[#orders + 1] = { model = c.model, key = c.key, kind = p.kind, brand = c.brand, order = true,
+          name = (c.brand and (c.brand .. ' ') or '') .. (c.name or c.key),
+          price = math.floor(M.price(c, p.kind) * M.ORDER_MARKUP / 5 + 0.5) * 5 }
+      end
+    end
+    table.sort(orders, byPrice)
+    for _, o in ipairs(orders) do out[#out + 1] = o end
+  end
   return out, (not all) and makes or nil
 end
 

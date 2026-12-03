@@ -22,3 +22,6 @@ Real car and truck dealerships sell new cars: 0 km, no wear, no faults, a full t
   used-car lots, parts shops and rentals as car dealers too; 50-80 % have no brand. So only branded car dealers and
   truck dealers are listed, unless there is none within 40 km. Brand names in Japanese, Russian and Chinese count.
   With that, every place had a dealer within 4.2 km and 3-6 of the 6 make groups within 20 km.
+- **Factory orders (Jan):** a branded dealer also lists every other installed make as a factory order (the cheapest
+  config of each model) at `ORDER_MARKUP` 1.10 x its new price, bought on the lot or delivered like the rest, so every
+  make is reachable everywhere.

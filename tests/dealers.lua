@@ -28,8 +28,12 @@ local configs = {
 local G = { configs = function() return configs end }
 
 local etk = dealers.stock(G, { n = 'Škoda Auto Praha', dealer = 'car', brand = '' })
+local orders = {}
+for i = #etk, 1, -1 do if etk[i].order then table.insert(orders, 1, table.remove(etk, i)) end end
 assert(#etk == 3, 'three configs of one model: cheapest, middle, dearest, got ' .. #etk)
 for _, o in ipairs(etk) do assert(o.model == 'etk800' and o.kind == 'car') end
+assert(#orders == 2 and orders[1].model == 'van' and orders[2].model == 'covet', 'other makes: one factory order per model')
+assert(orders[2].price == 5280, 'covet: 4800 x 1.10, got ' .. orders[2].price)
 assert(etk[1].key == 'a' and etk[3].key == 'd', 'cheapest first, dearest kept')
 assert(etk[1].price == 30000 * 0.2 * dealers.NEW_MARKUP, 'new price: value x rate x markup ' .. etk[1].price)
 local used = garage.newPrice(G, 'etk800', 'a')
@@ -42,6 +46,7 @@ assert(models.etk800 and models.covet and models.van and not models.us_semi and 
   'a car dealer: cars, SUVs and vans of every make')
 local fiat = dealers.stock(G, { n = 'Fiat Centrum', dealer = 'car', brand = 'Fiat' })
 assert(#fiat == #all, 'no Autobello/Civetta installed: the dealer sells every make')
+for _, o in ipairs(all) do assert(not o.order, 'an all-makes dealer has everything in stock') end
 
 local trucks = dealers.stock(G, { n = 'Truck Centre', dealer = 'truck', brand = '' })
 local tm = {}

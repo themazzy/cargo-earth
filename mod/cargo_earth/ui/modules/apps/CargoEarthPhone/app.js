@@ -2092,6 +2092,8 @@ angular.module('beamng.apps')
           '<div class="cep-sub" ng-if="nc.d.tradeIn > 0 && !purchase.keep">Trade-in: {{ fmt.money(nc.d.tradeIn) }}</div>' +
           '<div class="cep-sub" ng-if="nc.d.debt > 0" style="color:var(--tomato)">Pay your debt first ({{ fmt.money(nc.d.debt) }}).</div>' +
           '<div class="cep-chips" role="group" aria-label="Vehicle type" ng-if="nc.d.dealer.cars.length">' +
+            '<button class="cep-chip" ng-class="{on: !nc.order}" ng-click="nc.order = false">In stock</button>' +
+            '<button class="cep-chip" ng-if="hasOrders()" ng-class="{on: nc.order}" ng-click="nc.order = true">Order other makes</button>' +
             '<button class="cep-chip" ng-class="{on: !nc.kind}" ng-click="nc.kind = null">All</button>' +
             '<button class="cep-chip" ng-repeat="k in newKinds() track by k.id" ng-class="{on: nc.kind === k.id}" ' +
               'ng-click="nc.kind = (nc.kind === k.id ? null : k.id)">{{ k.name }}</button></div>' +
@@ -2099,6 +2101,7 @@ angular.module('beamng.apps')
             '<div class="cep-cartop"><button class="cep-thumb" ng-click="nc.detail = (nc.detail === c.key ? null : c.key)" ' +
               'aria-label="Show details" title="Show details"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></button><div>' +
             '<div class="cep-name" style="white-space:normal">{{ c.name }} <span class="cep-adr" style="background:var(--ok)">NEW</span></div>' +
+            '<div class="cep-sub" ng-if="c.order">Factory order +10 %</div>' +
             '<div class="cep-kind" ng-if="kindOf(c)"><b>{{ kindOf(c).name }}</b><span>{{ kindOf(c).fits }}</span></div></div></div>' +
             '<div class="cep-pills"><span>0 km</span><span>No wear</span></div></div>' +
             '<div class="cep-market-actions" style="align-items:stretch">' +
@@ -3742,7 +3745,7 @@ angular.module('beamng.apps')
         lua('dealersState', [scope.nc.id], function (r) { newBusy = false; takeNew(r) })
       }
       scope.openNew = function () { scope.gview = 'new'; scope.loadNew() }
-      scope.pickDealer = function (id) { scope.nc.id = id; scope.nc.kind = null; scope.loadNew() }
+      scope.pickDealer = function (id) { scope.nc.id = id; scope.nc.kind = null; scope.nc.order = false; scope.loadNew() }
       scope.ndo = function (name, id, c) {
         var keep = scope.purchase.keep || !scope.nc.d.tradeIn
         var args = c ? [name, id, c.model, c.key, keep] : [name, id]
@@ -3764,6 +3767,9 @@ angular.module('beamng.apps')
         })
       }
       scope.newPrice = function (c) { return c.price - (scope.purchase.keep ? 0 : (scope.nc.d.tradeIn || 0)) }
+      scope.hasOrders = function () {
+        return ((scope.nc.d.dealer && scope.nc.d.dealer.cars) || []).some(function (c) { return c.order })
+      }
       scope.newKinds = function () {
         var have = {}, out = []
         ;((scope.nc.d.dealer && scope.nc.d.dealer.cars) || []).forEach(function (c) { have[c.kind] = true })
@@ -3773,8 +3779,10 @@ angular.module('beamng.apps')
       var newShown = { src: null, kind: null, list: [] }
       scope.newCars = function () {
         var cars = (scope.nc.d.dealer && scope.nc.d.dealer.cars) || []
-        if (newShown.src === cars && newShown.kind === scope.nc.kind) return newShown.list
-        newShown = { src: cars, kind: scope.nc.kind, list: cars.filter(function (c) { return !scope.nc.kind || c.kind === scope.nc.kind }) }
+        var order = !!scope.nc.order
+        if (newShown.src === cars && newShown.kind === scope.nc.kind && newShown.order === order) return newShown.list
+        newShown = { src: cars, kind: scope.nc.kind, order: order, list: cars.filter(function (c) {
+          return (!scope.nc.kind || c.kind === scope.nc.kind) && !!c.order === order }) }
         return newShown.list
       }
       scope.openFleet = function () { scope.gview = 'fleet'; loadGarage() }
