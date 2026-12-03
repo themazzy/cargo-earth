@@ -2832,20 +2832,20 @@ test('upkeep: wear by km, service at a price, overdue service makes breakdowns l
   local st = upkeep.state(car)
   assert(st.items[1].id == 'oil' and st.items[1].share == 0.6 and not st.items[1].due, 'a starter comes worn')
   assert(upkeep.chance(car, 10) == 0, 'nothing overdue, no breakdowns')
-  upkeep.wear(car, 800)
+  upkeep.wear(car, upkeep.byId.oil.every * 0.5)
   st = upkeep.state(car)
   assert(st.items[1].due and st.items[2].soon == false and st.due >= 1)
   assert(upkeep.chance(car, 100) > 0 and upkeep.chance(car, 100000) == upkeep.MAX_CHANCE)
   assert(upkeep.cost({model = 'us_semi'}, 'oil') == math.floor(upkeep.byId.oil.cost * 3.2 / 5 + 0.5) * 5, 'a tractor costs more')
-  local c = {money = 50}
+  local c = {money = 10}
   local ok, why = upkeep.service(c, car, nil, 1)
   assert(not ok and why:find('Not enough'))
   c.money = 5000
   ok = upkeep.service(c, car, nil, 0.7, 'the headquarters')
-  assert(ok and car.service.oil == 0 and c.money == 5000 - upkeep.cost(car, 'oil', 0.7) - upkeep.cost(car, 'brakes', 0.7))
+  assert(ok and car.service.oil == 0 and c.money == 5000 - upkeep.cost(car, 'oil', 0.7))
   assert(c.accounts.history[1].category == 'upkeep')
   -- a breakdown: the most overdue item fails; what the wallet cannot pay is owed
-  upkeep.wear(car, 5000)
+  upkeep.wear(car, upkeep.byId.oil.every * 1.4)
   local failure = upkeep.breakdown(car)
   assert(failure.id == 'oil' and failure.cost > 0 and failure.text:find('oil'))
   local g = {debt = 0}
@@ -2916,7 +2916,7 @@ test('worn tyres and brakes break down on one wheel; a reset does not mend them,
   core.G.stall = function(on) stalls[#stalls + 1] = on return true end
   core.G.repair = function() repairs = repairs + 1 end
   core.G.ownedVehicle = function() return { id = vehicle.id } end
-  upkeep.ensure(g.car).tyres = 6000
+  upkeep.ensure(g.car).tyres = 30000
   core.random = function(a, b) if a then return b and a or 1 end return 0 end
   pose.speed = 40
   advance(core, 70)
@@ -2929,7 +2929,7 @@ test('worn tyres and brakes break down on one wheel; a reset does not mend them,
   core.phoneAction('roadside')
   assert(not g.car.breakdown and repairs == 1, 'roadside help: a new tyre (the car repaired in place)')
   -- brakes: one wheel loses its brake; a service at a station puts it right
-  upkeep.ensure(g.car).brakes = 4000
+  upkeep.ensure(g.car).brakes = 25000
   pose.speed = 40
   advance(core, 70)
   pose.speed = 0
@@ -2964,7 +2964,7 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   local stalls, engines = {}, {}
   core.G.stall = function(on) stalls[#stalls + 1] = on return true end
   core.G.applyCondition = function(_, _, native) engines[#engines + 1] = native and native.engine or 1 end
-  upkeep.ensure(g.car).oil = 3000
+  upkeep.ensure(g.car).oil = 14100
   core.random = function(a, b) if a then return b and a or 1 end return 0 end   -- every roll fails
   pose.speed = 40
   advance(core, 70)   -- 35 s: over a km
@@ -3006,9 +3006,9 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   for i, c in ipairs(g.parked) do if c == parkedCar then table.remove(g.parked, i) break end end
   -- a service needs the headquarters or a fuel station
   core.random = function(a, b) if a then return b and a or 1 end return 0.99 end
-  upkeep.ensure(g.car).tyres = 2400
+  upkeep.ensure(g.car).tyres = 12000
   state = core.garageDo('service')
-  assert(state.msg:find('fuel station') and g.car.service.tyres == 2400)
+  assert(state.msg:find('fuel station') and g.car.service.tyres == 12000)
   withStation(s, 50, 14)
   pose.lat, pose.lon = 50, 14
   advance(core, 2)
@@ -3073,7 +3073,7 @@ test('the firm buys trucks and trailers; skilled drivers work them and wait for 
   hq = core.hqDo('repairParked', truck.fleetId)
   assert(truck.parkedRepair == 0 and not truck.driver.waiting and c.money < money, tostring(hq.msg))
   -- service of a parked vehicle at the headquarters
-  upkeep.ensure(truck).oil = 900
+  upkeep.ensure(truck).oil = 4300
   hq = core.hqDo('service', truck.fleetId)
   assert(truck.service.oil == 0, tostring(hq.msg))
   -- a trailer sells back by its value
@@ -7090,7 +7090,7 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     local cap = #states
     assert(states[cap].action == 'capture' and states[cap].vid == 77, 'the trailer, not the car')
     -- a breakdown: a worn tyre bursts on the trailer itself
-    upkeep.ensure(t).tyres = 5000
+    upkeep.ensure(t).tyres = 25000
     core.random = function(a, b) if a then return b and a or 1 end return 0 end
     pose.speed, s.trailerWearKm = 20, 5
     advance(core, 1)
@@ -7188,7 +7188,7 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     t.breakdown, t.physicalDamage, t.restoreSkip = { id = 'tyres', v = 2, wheel = 0, cost = 100, text = 'x' }, { format = 'v2' }, nil
     local svc = t.place
     t.place = 'home'
-    upkeep.ensure(t).tyres = 5000
+    upkeep.ensure(t).tyres = 25000
     rigsMod.act(core, 'service', t.id)
     assert(not t.breakdown and t.restoreSkip, 'tyre exclusions kept while parked')
     t.place, out = svc, held
@@ -7233,23 +7233,24 @@ end)
 test('more car wear: coolant, clutch, gearbox and engine, at the same cost per km, big jobs at a workshop', function()
   local upkeep = require('cargoEarth/upkeep')
   local car = { model = 'pigeon' }
-  -- Jan's rule: the average upkeep cost per km does not go up (0.304 CZK/km with oil, tyres and brakes before)
+  -- Jan's rule: the average upkeep cost per km does not go up (0.304 CZK/km with oil, tyres and brakes before); since
+  -- the intervals went to 1/4 of real ones with the same prices (Jan), it is far lower
   local perKm = upkeep.costPerKm(car)
-  assert(perKm <= 0.304 and perKm >= 0.29, 'cost per km ' .. perKm)
+  assert(perKm <= 0.304 and perKm >= 0.05, 'cost per km ' .. perKm)
   -- electric cars and trailers: tyres and brakes only
   local ev = { model = 'x', fuel = { tanks = { main = { kind = 'electric' } } } }
   assert(#upkeep.items(ev) == 2 and #upkeep.items({ isTrailer = true }) == 2 and #upkeep.items(car) == 7)
   -- an old save's car gets the new items, as worn as the car
   local old = { model = 'pigeon', condition = 0.5, service = { oil = 10, tyres = 20, brakes = 30 } }
   local s = upkeep.ensure(old)
-  assert(s.oil == 10 and s.clutch == 0.5 * 15000 and s.engine == 0.5 * 40000, 'new items start worn')
+  assert(s.oil == 10 and s.clutch == 0.5 * 37500 and s.engine == 0.5 * 62500, 'new items start worn')
   -- wear in the car: as new until 70 % of the interval, then down to worn; failed after its breakdown
-  local w = { model = 'pigeon', service = { clutch = 0.5 * 15000, gearbox = 0, engine = 0 } }
+  local w = { model = 'pigeon', service = { clutch = 0.5 * 37500, gearbox = 0, engine = 0 } }
   assert(upkeep.nativeWear(w) == nil, 'as new')
-  w.service.clutch = 0.85 * 15000
+  w.service.clutch = 0.85 * 37500
   local lvl = upkeep.nativeWear(w).clutch
   assert(lvl < 1 and lvl > upkeep.WORN.clutch.worn, 'weakening ' .. lvl)
-  w.service.clutch = 1.2 * 15000
+  w.service.clutch = 1.2 * 37500
   assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.worn, 'worn')
   w.breakdown = { id = 'clutch', v = 2 }
   assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.fail and upkeep.big(w.breakdown), 'failed')
@@ -7262,7 +7263,7 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   local g = st.career.garage
   st.career.money, g.debt = 5000, 0
   upkeep.ensure(g.car)
-  g.car.service.clutch = 16000
+  g.car.service.clutch = 40000
   g.car.breakdown = { id = 'clutch', v = 2, text = 'Clutch worn out. It slips.', cost = 0, wheel = 0 }
   local out = core.garageDo('roadside')
   assert(g.car.breakdown and out.msg == 'Go to a workshop, home or HQ.', tostring(out.msg))

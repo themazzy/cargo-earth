@@ -10,21 +10,24 @@ local M = {}
 -- (halved 2026-11-12: a used car often needs all three at once, which cost over two hours of deliveries)
 -- 2026-12-03 (Jan): coolant, clutch, gearbox and engine wear were added (no random faults, Jan), and every price was cut
 -- so the average cost per km stayed the same (M.costPerKm; it was 0.304 CZK/km for a car with oil, tyres and brakes).
+-- 2026-12-03 (Jan): the world and the cars' mileage are real, so every interval is 1/4 of a real car's (oil 15,000 km,
+-- tyres 50,000, brake pads 40,000, coolant 120,000, clutch 150,000, gearbox oil 80,000, engine 250,000); only the
+-- prices stay low for the game (the same as before, so upkeep per km went down).
 -- big: a repair shop's job (cargoEarth/repairs places), not a fuel station's. engine: only cars with an engine.
 M.ITEMS = {
-  { id = 'oil', name = 'Oil change', every = 800, cost = 45, engine = true,
+  { id = 'oil', name = 'Oil change', every = 3750, cost = 45, engine = true,
     breakdown = 'Old oil. May stall or seize.' },
-  { id = 'tyres', name = 'Tyres', every = 2500, cost = 225,
+  { id = 'tyres', name = 'Tyres', every = 12500, cost = 225,
     breakdown = 'Worn tyre burst.' },
-  { id = 'brakes', name = 'Brakes', every = 1600, cost = 125,
+  { id = 'brakes', name = 'Brakes', every = 10000, cost = 125,
     breakdown = 'Worn brake failed.' },
-  { id = 'coolant', name = 'Coolant', every = 3000, cost = 45, engine = true,
+  { id = 'coolant', name = 'Coolant', every = 30000, cost = 45, engine = true,
     breakdown = 'Old coolant. Overheating.' },
-  { id = 'clutch', name = 'Clutch', every = 15000, cost = 445, engine = true, big = true,
+  { id = 'clutch', name = 'Clutch', every = 37500, cost = 445, engine = true, big = true,
     breakdown = 'Clutch worn out. It slips.' },
-  { id = 'gearbox', name = 'Gearbox', every = 30000, cost = 445, engine = true, big = true,
+  { id = 'gearbox', name = 'Gearbox', every = 20000, cost = 445, engine = true, big = true,
     breakdown = 'Gearbox worn out.' },
-  { id = 'engine', name = 'Engine overhaul', every = 40000, cost = 665, engine = true, big = true,
+  { id = 'engine', name = 'Engine overhaul', every = 62500, cost = 665, engine = true, big = true,
     breakdown = 'Engine worn out. Low power.' },
 }
 -- What wear does in the car (cargoEarth/faults.native, the game's part condition): from WEAR_FROM of the interval the
