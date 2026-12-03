@@ -6277,13 +6277,37 @@ end
 function M.garageDealer(filter)
   local g = S.career.garage
   garage.marketTick(M.G, g, 0)
+  local p = M.dealerPose()
+  local usedsale = require('cargoEarth/usedsale')
+  if p and g.market then
+    usedsale.assign(g.market, p.lat, p.lon, function() return food.addressesNear(S.fidx, p.lat, p.lon, usedsale.SPOT_KM[2]) end,
+      M.random)
+  end
   local cars = garage.market(g, filter)
+  local drops = {}
+  for _, to in ipairs({ 'home', 'hq' }) do
+    if M.dealerDropAt(to) then drops[#drops + 1] = { to = to, name = to == 'hq' and 'HQ' or 'Home' } end
+  end
   -- picture + numbers for each listing, read from the game's vehicle list (no spawn); a missing one stays nil
-  for _, c in ipairs(cars) do c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil end
+  for _, c in ipairs(cars) do
+    c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil
+    -- the seller (drive there to buy it) and delivery home or to the HQ (cargoEarth/usedsale)
+    local at = c.at
+    if at then
+      local k = p and usedsale.away(c, p.lat, p.lon)
+      c.at = { n = at.n, town = at.town ~= '' and at.town or nil, km = k and math.floor(k * 10 + 0.5) / 10 or nil }
+      c.here = k and k * 1000 <= usedsale.BUY_M or nil
+    else
+      c.here = true   -- (no addresses known here: bought anywhere)
+    end
+    if #drops > 0 then c.deliver, c.deliverPrice = drops, usedsale.deliveryPrice(c) end
+  end
   local inCar = g.car and not g.car.loaner and garage.inOwnCar(M.G, g)
   local credit, gross = 0, 0
   if inCar then credit, gross = garage.tradeInQuote(M.G, g) end
+  -- keeping your car sends it home: only with a free spot there (Jan, 2026-12-03)
   return { cars = cars, tradeIn = credit, tradeGross = gross, repair = g.repair or 0,
+    full = home.count(g) >= firm.capacity(S.career) or nil,
     money = S.career.money or 0, debt = g.debt or 0, kinds = M.vehicleKinds() }
 end
 
@@ -6323,6 +6347,12 @@ end
 function M.garageBuyListing(id, keepCar, captured)
   if S.job then return false, 'Finish the order first' end
   local g = S.career.garage
+  local l = garage.findListing(g, tonumber(id))
+  if l and not g.preview then
+    local p = M.dealerPose()
+    local okHere, whyNot = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon)
+    if not okHere then return garageSay(false, whyNot) end
+  end
   local keeping = keepCar == true
   if g.preview then keeping = g.preview.keepCar == true end
   if keeping and home.count(g) >= firm.capacity(S.career) then
@@ -6333,8 +6363,16 @@ function M.garageBuyListing(id, keepCar, captured)
     local waiting, why = M.captureOutgoing(function() return M.garageBuyListing(id, keepCar, true) end)
     if waiting then return false, why end
   end
+  local previewing = g.preview ~= nil
   local ok, msg = garage.buyListing(M.G, S.career.garage, S.career, tonumber(id), keepCar == true)
   if ok then
+    -- bought where it stood by the road: your car became it, and is moved to that spot
+    local usedshow = require('cargoEarth/usedshow')
+    if usedshow.id() == tonumber(id) then
+      local pose = usedshow.pose()
+      usedshow.remove()
+      if pose and not previewing then S.usedMove = { pose = pose, at = S.clock + 0.5 } end
+    end
     local bought = S.career.garage.car
     if bought and not bought.fuel then bought.fuel = { start = fuel.usedStart() } end   -- what the last owner left in it
     previewAt = nil
@@ -6391,6 +6429,7 @@ function M.dealersState(id)
   out.tradeIn = 0
   if inCar then out.tradeIn, out.tradeGross = garage.tradeInQuote(M.G, g) end
   out.repair = g.repair or 0
+  out.full = home.count(g) >= firm.capacity(S.career) or nil   -- keeping your car sends it home: a free spot needed
   return out
 end
 -- Buys a new car at dealer `id` (you must be on its lot). keepCar parks the current car in My cars.
@@ -6478,6 +6517,64 @@ function M.dealersDo(name, id, model, key, keepCar)
   out.ok, out.msg = ok, msg
   return out
 end
+-- Used cars at their sellers (cargoEarth/usedsale): Route there (the listing is kept for you a while), or delivered.
+function M.usedRoute(id)
+  local usedsale = require('cargoEarth/usedsale')
+  local g = S.career.garage
+  local l = garage.findListing(g, tonumber(id))
+  if not l then return garageSay(false, 'That car has been sold to someone else') end
+  if not l.at then return garageSay(false, 'No seller address here: buy it from the list.') end
+  if S.job then return garageSay(false, 'Follow the current delivery GPS first.') end
+  g.market.visit, g.market.visitUntil = l.id, (g.market.t or 0) + usedsale.HOLD_MIN
+  local okGps, err = earth.gps(l.at.g[1], l.at.g[2], l.at.n)
+  if not okGps then return garageSay(false, 'GPS not set: ' .. tostring(err)) end
+  return garageSay(true, string.format('GPS set to the seller of %s. Kept for you for %d min.', l.name, usedsale.HOLD_MIN))
+end
+function M.usedDeliver(id, to)
+  local g = S.career.garage
+  if S.career.employment then return garageSay(false, 'End company work first.') end
+  local l = garage.findListing(g, tonumber(id))
+  if not l then return garageSay(false, 'That car has been sold to someone else') end
+  if not M.dealerDropAt(to) then return garageSay(false, to == 'hq' and 'No HQ yet.' or 'No home yet.') end
+  local ok, msg = require('cargoEarth/usedsale').deliver(g, S.career, l, to, firm.capacity(S.career), fuel.usedStart())
+  if ok then garage.marketTick(M.G, g, 0) end
+  return garageSay(ok, msg)
+end
+-- The seller's car by the road: put there when you come close, taken away when you leave, teleport, or it is gone
+-- (sold, bought, expired) or you look at it. Also the ring at the seller you set the route to, and moving your car
+-- to the spot after buying it there.
+function M.usedSellerTick(pose)
+  local usedsale, usedshow = require('cargoEarth/usedsale'), require('cargoEarth/usedshow')
+  local g = S.career.garage
+  if S.usedMove and S.clock >= S.usedMove.at then
+    usedshow.moveInto(S.usedMove.pose)
+    S.usedMove = nil
+  end
+  local m = g.market
+  if not (m and pose and pose.lat and not pose.camera) then return end
+  local visit = m.visit and usedsale.held(m, { id = m.visit }) and garage.findListing(g, m.visit)
+  if visit and visit.at then marker.drawArea(pose, 'usedSeller', visit.at.g, usedsale.RING_M, visit.name, S.clock) end
+  if S.clock < (S.usedShowAt or 0) then return end
+  S.usedShowAt = S.clock + 0.5
+  if usedshow.alive() then
+    local l = garage.findListing(g, usedshow.id())
+    local k = l and usedsale.away(l, pose.lat, pose.lon)
+    if not k or k * 1000 > usedsale.HIDE_M or g.preview then usedshow.remove() else return end
+  end
+  if S.job or S.career.employment or g.preview or g.pendingUsed then return end
+  local best, bestK, bestKey
+  for _, l in ipairs(m.list or {}) do
+    local k = usedsale.away(l, pose.lat, pose.lon)
+    local key = k and (l.id == m.visit and -1 or k)   -- the one you set the route to first, else the nearest
+    if k and k * 1000 <= usedsale.SHOW_M and (not bestKey or key < bestKey) then best, bestK, bestKey = l, k, key end
+  end
+  if not best then return end
+  -- close, or slow (Earth loads more when you are slow), like a tow job's car
+  if bestK * 1000 > 120 and (pose.speed or 0) > 8.5 then return end
+  local x, y = earth.worldXY(pose, best.at.g)
+  local dx, dy = earth.worldXY(pose, best.at.d)
+  if x and pose.z then usedshow.place(best, x, y, pose.z, dx, dy, S.clock) end
+end
 -- The lot's ring: the nearest dealer within ring range (looked up once a second).
 function M.dealerRingTick(pose)
   if not (S.autoIdx and pose and pose.lat) then return end
@@ -6511,6 +6608,11 @@ function M.garagePreview(id, keepCar, captured)
     local waiting, why = M.captureOutgoing(function() return M.garagePreview(id, keepCar, true) end)
     if waiting then return false, why end
   end
+  local l = garage.findListing(S.career.garage, tonumber(id))
+  local p = M.dealerPose()
+  local okHere, whyNot = true, nil
+  if l then okHere, whyNot = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon) end
+  if not okHere then return garageSay(false, whyNot) end
   local ok, msg = garage.previewStart(M.G, S.career.garage, tonumber(id), keepCar == true)
   if ok then previewAt = S.clock + 2 end
   return garageSay(ok, msg)
@@ -6543,7 +6645,7 @@ function M.garageDo(name, a, b)
     towTo = function(id) return garageSay(M.towTo(id)) end,
     trailerRoadside = function() return garageSay(M.trailerFix('roadside')) end,
     trailerRepair = function() return garageSay(M.trailerFix('repair')) end, paydebt = M.garagePayDebt, sellCar = M.garageSellCar,
-    buyListing = M.garageBuyListing, preview = M.garagePreview, back = M.garagePreviewEnd, bring = M.garageBringCar,
+    buyListing = M.garageBuyListing, usedRoute = M.usedRoute, usedDeliver = M.usedDeliver, preview = M.garagePreview, back = M.garagePreviewEnd, bring = M.garageBringCar,
     switchCar = garageSwitchCar, hireDriver = garageHireDriver, releaseDriver = garageReleaseDriver,
     roadside = garageRoadside, drivable = M.repairDrivable, spare = M.fitSpare, buySpare = M.buySpare,
     topUp = M.topUpOil, service = garageService, fixFault = M.garageFixFault, repairParked = garageRepairParked,
@@ -7975,6 +8077,10 @@ function M.onUpdate(dtReal, dtSim)
       local hq = S.career.firm and S.career.firm.hq
       if hq and hq.g then marker.drawArea(pose, 'hq', hq.g, firm.HQ_RADIUS, 'Headquarters', S.clock) end
       if S.career.garage.started and not S.job and not S.career.employment then M.dealerRingTick(pose) end
+      if S.career.garage.started then
+        local okU, errU = pcall(M.usedSellerTick, pose)
+        if not okU and not S.usedErr then S.usedErr = tostring(errU) problem('W', 'used car seller: ' .. S.usedErr) end
+      end
       local depot = S.busDepot
       if depot and S.mode == 'bus' and not S.career.employment then
         marker.drawArea(pose, 'busDepot', depot.offer.yard.g, require('cargoEarth/bus').depotRadius(depot.offer),

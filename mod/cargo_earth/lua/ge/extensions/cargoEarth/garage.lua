@@ -879,6 +879,8 @@ function M.switchCar(G, g, id)
   table.remove(g.parked, index)
   if not (g.car and g.car.loaner) then parkCurrent(g) end   -- an old loaner goes back to its company
   g.car, g.repair, g.lastDamage, g.fixUntil = car, car.parkedRepair or 0, 0, nil
+  -- a used car delivered (cargoEarth/usedsale): its missing parts are worked out now it is spawned
+  if type(car.pendingUsed) == 'table' then g.pendingUsed, car.pendingUsed = car.pendingUsed, nil end
   g.damageBaseline, g.restoringDamage = nil, nil
   g.carriedRepair, car.parkedRepair = g.repair, nil
   return true, 'Now driving ' .. car.name .. '.'
@@ -1073,6 +1075,9 @@ local function newListing(G, m, rnd, kind, band)
   return l
 end
 
+-- A listing you set the route to (cargoEarth/usedsale): kept for you a while
+local function visiting(m, l) return m.visit == l.id and (m.visitUntil or 0) > (m.t or 0) end
+
 -- Eight slots per available category, with price variety and a protected test-drive selection.
 local function topUp(G, g, rnd)
   local m, byKind = g.market, kindPools(G)
@@ -1089,7 +1094,8 @@ local function topUp(G, g, rnd)
     local l = m.list[i]
     local pool = byKind[l.kind]
     local surplusBand = pool and #pool >= 3 and l.band and bands[l.kind][l.band] > math.ceil(M.MIN_PER_KIND / 3)
-    if (not pool or count[l.kind] > M.MIN_PER_KIND or surplusBand) and not (g.preview and g.preview.id == l.id) then
+    if (not pool or count[l.kind] > M.MIN_PER_KIND or surplusBand) and not (g.preview and g.preview.id == l.id)
+      and not visiting(m, l) then
       table.remove(m.list, i)
       if l.kind then
         count[l.kind] = count[l.kind] - 1
@@ -1136,7 +1142,7 @@ function M.marketTick(G, g, dtMin, rnd)
       end
     end
     l.gone = math.min(l.gone, l.listedAt + M.MARKET_LIFE_MIN[2])
-    if l.gone <= m.t and not (g.preview and g.preview.id == l.id) then table.remove(m.list, i) end
+    if l.gone <= m.t and not (g.preview and g.preview.id == l.id) and not visiting(m, l) then table.remove(m.list, i) end
   end
   m.v = M.MARKET_V
   topUp(G, g, rnd)
@@ -1154,6 +1160,7 @@ function M.market(g, filter)
         missing = l.wearVersion == WEAR_VERSION and l.missing and #l.missing or nil, kind = l.kind,
         faults = M.listingFaults(l),
         price = l.price, isNew = (m.t - l.listedAt) < 15, held = g.preview and g.preview.id == l.id or nil,
+        reserved = visiting(m, l) or nil, at = l.at,
         leftS = math.max(0, math.ceil((l.gone - m.t) * 60)), leftMin = math.max(0, math.floor(l.gone - m.t + 0.5)) }
     end
   end
