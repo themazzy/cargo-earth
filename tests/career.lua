@@ -107,7 +107,7 @@ test('home is set where the car is parked and named from the nearest address', f
   assert(c.home.name == '50.30000, 14.50000' and c.home.town == nil and home.near(c, {lat = 50.3, lon = 14.5}))
 end)
 
-test('moving home costs half an hour of pay and then waits an hour of play', function()
+test('moving home costs half an hour of pay and then waits two hours of play', function()
   local c = { money = 1000 }
   assert(home.moveFee(430) == 220 and home.moveFee(nil) == 220 and home.moveFee(0/0) == 220)
   assert(home.claim(c, { lat = 50, lon = 14, speed = 0 }, nil, 220) and c.money == 1000, 'the first home is free')
@@ -119,9 +119,9 @@ test('moving home costs half an hour of pay and then waits an hour of play', fun
   assert(c.accounts.history[1].amount == -220 and c.accounts.history[1].detail == 'Home moved')
   assert(home.moveWait(c) == home.MOVE_WAIT_S)
   local st = home.state(c, { lat = 50.2, lon = 14 }, 0, 430)
-  assert(st.moveWait == 60 and not st.canMove and st.moveFee == 220)
+  assert(st.moveWait == 120 and not st.canMove and st.moveFee == 220)
   ok, why = home.claim(c, { lat = 50.2, lon = 14, speed = 0 }, nil, 220)
-  assert(not ok and why:find('60 min') and c.home.g[1] == 50.1 and c.money == 780)
+  assert(not ok and why:find('120 min') and c.home.g[1] == 50.1 and c.money == 780)
   home.restTick(c, false, home.MOVE_WAIT_S - 30)
   assert(home.state(c, { lat = 50.2, lon = 14 }, 0, 430).moveWait == 1)
   home.restTick(c, false, 30)

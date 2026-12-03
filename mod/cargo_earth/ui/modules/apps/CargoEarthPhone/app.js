@@ -3610,7 +3610,7 @@ angular.module('beamng.apps')
         return true
       }
       // one press sets a first home; moving an existing one asks for a second press
-      // moving the home costs about half an hour of deliveries, then waits an hour of play
+      // moving the home costs about half an hour of deliveries, then waits two hours of play
       scope.moveHomeLabel = function () {
         var h = scope.places && scope.places.homeInfo
         if (!h) return 'Move home here'
@@ -3622,7 +3622,7 @@ angular.module('beamng.apps')
         var h = scope.places && scope.places.homeInfo
         if (!h) return ''
         return 'Moving keeps your garage and rooms. It costs ' + scope.fmt.money(h.moveFee) +
-          ' and then you have to wait an hour of play before moving again.'
+          ' and then you have to wait two hours of play before moving again.'
       }
       scope.claimHome = function () {
         if (!(scope.places && scope.places.home) || scope.homeAsk) { scope.homeAsk = false; scope.pdo('claimHome'); return }

@@ -31,7 +31,7 @@ M.RESTED_BONUS = 0.10   -- share of pay added while Rested
 -- Moving the home (Jan, 2026-12-03: otherwise you move it to where you are and refuel or repair there cheaply).
 -- The first home is free; moving it costs about half an hour of deliveries and then waits MOVE_WAIT_S of play time.
 M.MOVE_HOURS = 0.5
-M.MOVE_WAIT_S = 3600
+M.MOVE_WAIT_S = 7200
 
 -- The fee for moving the home: MOVE_HOURS of typical courier pay (garage.INCOME_PER_HOUR), rounded to 10.
 function M.moveFee(incomePerHour)
