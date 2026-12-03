@@ -6259,6 +6259,9 @@ function M.garageState()
         tradeIn = g.preview.tradeIn, keepCar = g.preview.keepCar, ready = g.preview.ready, error = g.preview.error,
         paint = g.preview.ready and l.finish and l.finish.name or nil, missing = names,
         faults = garage.listingFaults(l) }
+      -- a test drive works anywhere (Jan), buying only at the seller
+      local p = M.dealerPose()
+      out.preview.here = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon) == true
     end
   end
   out.damage = g.lastDamage or 0
@@ -6349,7 +6352,7 @@ function M.garageBuyListing(id, keepCar, captured)
   if S.job then return false, 'Finish the order first' end
   local g = S.career.garage
   local l = garage.findListing(g, tonumber(id))
-  if l and not g.preview then
+  if l then
     local p = M.dealerPose()
     local okHere, whyNot = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon)
     if not okHere then return garageSay(false, whyNot) end
@@ -6647,11 +6650,6 @@ function M.garagePreview(id, keepCar, captured)
     local waiting, why = M.captureOutgoing(function() return M.garagePreview(id, keepCar, true) end)
     if waiting then return false, why end
   end
-  local l = garage.findListing(S.career.garage, tonumber(id))
-  local p = M.dealerPose()
-  local okHere, whyNot = true, nil
-  if l then okHere, whyNot = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon) end
-  if not okHere then return garageSay(false, whyNot) end
   local ok, msg = garage.previewStart(M.G, S.career.garage, tonumber(id), keepCar == true)
   if ok then previewAt = S.clock + 2 end
   return garageSay(ok, msg)

@@ -2181,7 +2181,7 @@ angular.module('beamng.apps')
             '<button class="cep-sm" ng-if="c.at && !c.here" ng-click="gdo(\'usedRoute\', c.id)">Route</button>' +
             '<button class="cep-sm" ng-class="{ghost: !c.here || carPrice(c) > market.money}" ng-disabled="!c.here" ng-click="buyCar(c.id)">' +
               'Buy {{ fmt.money(carPrice(c)) }}</button>' +
-            '<button class="cep-sm ghost" ng-disabled="!c.here" ng-click="look(c.id)">Look at it</button>' +
+            '<button class="cep-sm ghost" ng-click="look(c.id)">Look at it</button>' +
             '<button class="cep-sm ghost" ng-repeat="t in c.deliver track by t.to" ng-click="gdo(\'usedDeliver\', c.id, t.to)" ' +
               'title="Delivered, +15 %">Deliver {{ t.name }} {{ fmt.money(c.deliverPrice) }}</button></div>' +
             '<button class="cep-sm ghost" style="flex:0 0 100%;min-height:26px;padding:4px" ng-if="cf.detail !== c.id" ' +
@@ -2216,7 +2216,8 @@ angular.module('beamng.apps')
           '</div>' +
           '</div>' +
         '<div ng-if="g && g.started && g.preview && !g.parts" class="cep-actionbar" aria-label="Vehicle preview actions">' +
-          '<button class="cep-btn go" ng-disabled="!g.preview.ready" ng-click="gdo(\'buyListing\', g.preview.id)">Buy {{ g.preview.name }}</button>' +
+          '<button class="cep-btn go" ng-disabled="!g.preview.ready || g.preview.here === false" ng-click="gdo(\'buyListing\', g.preview.id)">Buy {{ g.preview.name }}</button>' +
+          '<div class="cep-sub" ng-if="g.preview.here === false">Test drive only: buy it at the seller.</div>' +
           '<div class="cep-row"><button class="cep-sm ghost" ng-if="gview === \'home\'" ng-click="openCars()">Other cars</button>' +
             '<button class="cep-sm ghost" ng-if="gview === \'cars\'" ng-click="goHome()">Details</button>' +
             '<button class="cep-sm ghost" ng-click="gdo(\'back\')">Back to my car</button></div></div>' +
