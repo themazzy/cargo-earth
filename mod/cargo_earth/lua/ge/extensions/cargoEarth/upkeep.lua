@@ -13,26 +13,28 @@ local M = {}
 -- 2026-12-03 (Jan): the world and the cars' mileage are real, so every interval is 1/4 of a real car's (oil 15,000 km,
 -- tyres 50,000, brake pads 40,000, coolant 120,000, clutch 150,000, gearbox oil 80,000, engine 250,000); only the
 -- prices stay low for the game (the same as before, so upkeep per km went down).
+-- 2026-12-03 (Jan): services came too rarely to matter in play, so every interval was cut to a quarter again (1/16 of
+-- a real car's; oil 940 km), prices kept: upkeep per km is four times what it was.
 -- big: a repair shop's job (cargoEarth/repairs places), not a fuel station's. engine: only cars with an engine.
 M.ITEMS = {
-  { id = 'oil', name = 'Oil change', every = 3750, cost = 45, engine = true,
+  { id = 'oil', name = 'Oil change', every = 940, cost = 45, engine = true,
     breakdown = 'Old oil. May stall or seize.' },
-  { id = 'tyres', name = 'Tyres', every = 12500, cost = 225,
+  { id = 'tyres', name = 'Tyres', every = 3125, cost = 225,
     breakdown = 'Worn tyre burst.' },
-  { id = 'brakes', name = 'Brakes', every = 10000, cost = 125,
+  { id = 'brakes', name = 'Brakes', every = 2500, cost = 125,
     breakdown = 'Worn brake failed.' },
-  { id = 'coolant', name = 'Coolant', every = 30000, cost = 45, engine = true,
+  { id = 'coolant', name = 'Coolant', every = 7500, cost = 45, engine = true,
     breakdown = 'Old coolant. Overheating.' },
-  { id = 'clutch', name = 'Clutch', every = 37500, cost = 445, engine = true, big = true,
+  { id = 'clutch', name = 'Clutch', every = 9375, cost = 445, engine = true, big = true,
     breakdown = 'Clutch worn out. It slips.' },
-  { id = 'gearbox', name = 'Gearbox', every = 20000, cost = 445, engine = true, big = true,
+  { id = 'gearbox', name = 'Gearbox', every = 5000, cost = 445, engine = true, big = true,
     breakdown = 'Gearbox worn out.' },
-  { id = 'engine', name = 'Engine overhaul', every = 62500, cost = 665, engine = true, big = true,
+  { id = 'engine', name = 'Engine overhaul', every = 15625, cost = 665, engine = true, big = true,
     breakdown = 'Engine worn out. Low power.' },
   -- 2026-12-03 (Jan): suspension (shocks, real ~100,000 km) and steering (tie rods and joints, ~120,000 km)
-  { id = 'suspension', name = 'Suspension', every = 25000, cost = 335, chassis = true, big = true,
+  { id = 'suspension', name = 'Suspension', every = 6250, cost = 335, chassis = true, big = true,
     breakdown = 'Shocks worn out. It bounces.' },
-  { id = 'steering', name = 'Steering', every = 30000, cost = 225, chassis = true, big = true,
+  { id = 'steering', name = 'Steering', every = 7500, cost = 225, chassis = true, big = true,
     breakdown = 'Steering worn out. It pulls.' },
 }
 -- What wear does in the car (cargoEarth/faults.native, the game's part condition): from WEAR_FROM of the interval the
@@ -137,9 +139,21 @@ local function usedKm(car, it)
 end
 
 -- km since each service, created on first use. A starter car comes worn, a used car as M.usedShare says.
+-- SERVICE_SCALE: the intervals' version. A car saved under the longer ones keeps its share of each interval (a car half
+-- way to its oil change is still half way), so no older save finds everything overdue at once.
+M.SERVICE_SCALE = 2
+local QUARTER = 0.25
+local function rescale(car)
+  if type(car.service) == 'table' and car.serviceScale ~= M.SERVICE_SCALE then
+    for id, v in pairs(car.service) do if tonumber(v) then car.service[id] = tonumber(v) * QUARTER end end
+    car.serviceScale = M.SERVICE_SCALE
+  end
+end
 function M.ensure(car)
+  rescale(car)
   if type(car.service) ~= 'table' then
     car.service = {}
+    car.serviceScale = M.SERVICE_SCALE
     for _, it in ipairs(items(car)) do
       car.service[it.id] = car.starter and M.STARTER_WEAR[it.id] and M.STARTER_WEAR[it.id] * M.every(car, it) or usedKm(car, it)
     end
@@ -250,6 +264,7 @@ end
 function M.partWear(car, kind)
   local s, out = M.ensure(car), {}
   for _, id in ipairs(M.RENEWS[kind] or {}) do if byId[id] then out[id] = s[id] or 0 end end
+  out._scale = M.SERVICE_SCALE
   -- its fault (a used car's misfire) and its breakdown go with it too, so a swap away and back mends nothing (Codex)
   if type(car.faults) == 'table' and car.faults[kind] then out._fault = car.faults[kind] end
   local b = car.breakdown
@@ -267,7 +282,9 @@ function M.fitPart(car, kind, wear)
   if type(car.faults) == 'table' then car.faults[kind] = nil end   -- a used car's engine or gearbox fault goes with it (Codex)
   for _, id in ipairs(ids) do
     if byId[id] and s[id] ~= nil then
-      s[id] = wear and (tonumber(wear[id]) or s[id]) or 0
+      local kept = wear and tonumber(wear[id])
+      if kept and wear._scale ~= M.SERVICE_SCALE then kept = kept * QUARTER end   -- taken off under the longer intervals
+      s[id] = wear and (kept or s[id]) or 0
       faults.serviced(car, id)
       if type(b) == 'table' and b.id == id then car.breakdown = nil end
     end
@@ -313,6 +330,7 @@ end
 -- (nil when all as new).
 function M.nativeWear(car)
   if type(car) ~= 'table' or type(car.service) ~= 'table' then return nil end
+  rescale(car)
   local out
   local b = type(car.breakdown) == 'table' and car.breakdown or nil
   for id, w in pairs(M.WORN) do
