@@ -18,6 +18,11 @@ M.LIST_MAX = 8
 M.PER_MODEL = 3            -- configs of one model in a dealer's stock: cheapest, middle, dearest
 M.STOCK_MAX = 30
 M.ORDER_MARKUP = 1.10      -- another make, ordered from the factory through this dealer
+-- The factory (Jan, 2026-12-03: with delivery, no dealer nearby is needed): always on the list, every car, van and
+-- truck of every make at ORDER_MARKUP, delivered home or to the HQ only, from FACTORY_KM away.
+M.FACTORY_ID = 'factory'
+M.FACTORY_KM = 50
+M.FACTORY = { id = M.FACTORY_ID, n = 'Factory order', dealer = 'factory', brand = '', town = '' }
 
 -- Real brand words (lower case, in the dealer's brand or name) -> the BeamNG makes that stand in for them, brand by
 -- brand by what each BeamNG make is modelled on (Jan, 2026-12-03: match all major car makers):
@@ -134,7 +139,13 @@ end
 -- When the dealer's makes have nothing installed, it sells every make (a brand's stand-ins could be a removed mod).
 function M.stock(G, place)
   if place.dealer == 'trailer' then return {} end   -- trailers only (Garage > Trailers' new ones)
+  local factory = place.dealer == 'factory'
   local kinds = place.dealer == 'truck' and M.TRUCK_KINDS or M.CAR_KINDS
+  if factory then
+    kinds = {}
+    for k in pairs(M.CAR_KINDS) do kinds[k] = true end
+    for k in pairs(M.TRUCK_KINDS) do kinds[k] = true end
+  end
   local makes = M.makes(place.n, place.brand, place.dealer)
   local function collect(makeSet)
     local byModel, order = {}, {}
@@ -176,14 +187,17 @@ function M.stock(G, place)
   local out = {}
   for _, p in ipairs(picks) do
     local c = p.c
+    local price = M.price(c, p.kind)
+    if factory then price = math.floor(price * M.ORDER_MARKUP / 5 + 0.5) * 5 end
     out[#out + 1] = { model = c.model, key = c.key, kind = p.kind, brand = c.brand,
-      name = (c.brand and (c.brand .. ' ') or '') .. (c.name or c.key), price = M.price(c, p.kind) }
+      name = (c.brand and (c.brand .. ' ') or '') .. (c.name or c.key), price = price }
   end
   local function byPrice(a, b)
     if a.price ~= b.price then return a.price < b.price end
     return (a.model .. a.key) < (b.model .. b.key)
   end
   table.sort(out, byPrice)
+  if factory then return out end   -- (the whole catalogue: the phone filters it by kind)
   while #out > M.STOCK_MAX do table.remove(out) end
   -- other makes as factory orders (Jan, 2026-12-03: a town without, say, an Italian dealer still gets every make):
   -- ORDER_MARKUP dearer, the same way of getting it (on the lot or delivered)
@@ -213,6 +227,9 @@ end
 
 -- A dealer for the phone's list.
 function M.row(s, km)
+  if s.dealer == 'factory' then
+    return { id = s.id, name = s.n, makes = M.makesText(s), factory = true, trailers = true }
+  end
   return { id = s.id, name = s.n, town = s.town ~= '' and s.town or nil, km = math.floor(km * 10 + 0.5) / 10,
     makes = M.makesText(s), truck = s.dealer == 'truck' or nil, here = km <= M.BUY_RADIUS_KM or nil,
     trailers = (s.dealer == 'truck' or s.dealer == 'trailer') or nil }
@@ -229,6 +246,7 @@ end
 function M.makesText(place)
   if place.dealer == 'truck' then return 'Vans, trucks, trailers' end
   if place.dealer == 'trailer' then return 'Trailers' end
+  if place.dealer == 'factory' then return 'Every make, delivered' end
   local makes = M.makes(place.n, place.brand, place.dealer)
   return makes and table.concat(makes, ', ') or 'All makes'
 end

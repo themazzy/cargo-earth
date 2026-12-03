@@ -28,3 +28,11 @@ Real car and truck dealerships sell new cars: 0 km, no wear, no faults, a full t
   make is reachable everywhere.
 - **Trailers (Jan):** truck dealers and Overture `trailer_dealer` places (a third dealer kind, `"trailer"`) list the new
   trailers of Garage > Trailers at the same prices, delivered home or to the HQ yard. Trailer dealers sell no cars.
+
+## Factory orders from anywhere
+
+Jan (2026-12-03): with delivery, a dealer nearby is not needed. The dealer list always ends with **Factory order**
+(`dealers.FACTORY`, id `factory`). It sells every car, SUV, van, box truck and tractor of every make, with up to three
+configs per model, at the new price +10 % (`ORDER_MARKUP`). It's delivered only, to home or the HQ, and the fee is
+counted as from `FACTORY_KM` (50 km, about 1,500 CZK). New trailers are shown there too. When no dealer is near, the
+page opens on the factory.

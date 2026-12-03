@@ -6356,14 +6356,18 @@ function M.dealersState(id)
   local p = M.dealerPose()
   local out = { list = {}, money = S.career.money or 0, debt = g.debt or 0, kinds = M.vehicleKinds(),
     helper = S.autoIdx ~= nil and S.autoIdx.count > 0 }
-  if not p then out.noPos = true return out end
+  out.noPos = not p or nil
   local pick
-  for i, row in ipairs(dealers.listable(S.autoIdx and fuel.dealers(S.autoIdx, p.lat, p.lon, dealers.LIST_KM) or {})) do
+  local near = p and S.autoIdx and fuel.dealers(S.autoIdx, p.lat, p.lon, dealers.LIST_KM) or {}
+  for i, row in ipairs(dealers.listable(near)) do
     if i > dealers.LIST_MAX then break end
     out.list[#out.list + 1] = dealers.row(row.station, row.km)
     if row.station.id == id or (not id and i == 1) then pick = row end
   end
-  if not pick and id and S.autoIdx then
+  -- the factory: always last on the list, and the pick when there is no dealer near
+  out.list[#out.list + 1] = dealers.row(dealers.FACTORY)
+  if id == dealers.FACTORY_ID or (not pick and not id) then pick = { station = dealers.FACTORY, km = dealers.FACTORY_KM } end
+  if not pick and id and p and S.autoIdx then
     local s = fuel.byId(S.autoIdx, id)
     if s and s.dealer then pick = { station = s, km = fuel.km(p.lat, p.lon, s.g[1], s.g[2]) } end
   end
@@ -6378,7 +6382,7 @@ function M.dealersState(id)
       if at then
         d.deliver = d.deliver or {}
         d.deliver[#d.deliver + 1] = { to = to, name = to == 'hq' and 'HQ' or 'Home',
-          fee = dealers.deliveryFee(fuel.km(s.g[1], s.g[2], at[1], at[2])) }
+          fee = dealers.deliveryFee(s.g and fuel.km(s.g[1], s.g[2], at[1], at[2]) or dealers.FACTORY_KM) }
       end
     end
     out.dealer = d
@@ -6402,6 +6406,7 @@ function M.dealerBuyTry(id, model, key, keepCar, captured)
   local g = S.career.garage
   if not g.started then return false, 'Start a career first.' end
   if g.preview then return false, 'Go back to your car first' end
+  if id == dealers.FACTORY_ID then return false, 'Factory orders are delivered only.' end
   local s = S.autoIdx and fuel.byId(S.autoIdx, id)
   if not s or not s.dealer then return false, 'Dealer not found.' end
   local p = M.dealerPose()
@@ -6436,13 +6441,14 @@ function M.dealerDeliver(id, model, key, to)
   local dealers = require('cargoEarth/dealers')
   local g = S.career.garage
   if not g.started then return false, 'Start a career first.' end
-  local s = S.autoIdx and fuel.byId(S.autoIdx, id)
+  local s = id == dealers.FACTORY_ID and dealers.FACTORY or S.autoIdx and fuel.byId(S.autoIdx, id)
   if not s or not s.dealer then return false, 'Dealer not found.' end
   local at = M.dealerDropAt(to)
   if not at then return false, to == 'hq' and 'No HQ yet.' or 'No home yet.' end
   local offer = dealers.find(M.G, s, model, key)
   if not offer then return false, 'Not sold here.' end
-  return dealers.deliver(g, S.career, offer, to, fuel.km(s.g[1], s.g[2], at[1], at[2]), firm.capacity(S.career))
+  local km = s.g and fuel.km(s.g[1], s.g[2], at[1], at[2]) or dealers.FACTORY_KM
+  return dealers.deliver(g, S.career, offer, to, km, firm.capacity(S.career))
 end
 function M.dealersDo(name, id, model, key, keepCar)
   local ok, msg = false, 'Unknown action'

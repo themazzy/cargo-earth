@@ -121,4 +121,14 @@ assert(#dealers.stock(G, { n = 'Schmitz Cargobull', dealer = 'trailer', brand = 
 assert(dealers.makesText({ n = 'X', dealer = 'trailer' }) == 'Trailers')
 assert(dealers.row({ id = 't', n = 'X', dealer = 'trailer', town = '' }, 1).trailers)
 assert(#dealers.listable({ { station = { n = 'Trailer Centre', dealer = 'trailer' }, km = 1 }, rows[1] }) == 1)
-print('Dealers: other scripts, branded listing and delivery checked')
+-- the factory: every car, van and truck, +10 %, delivered only
+local fac = dealers.stock(G, dealers.FACTORY)
+local fk = {}
+for _, o in ipairs(fac) do fk[o.model] = true; assert(not o.order) end
+assert(fk.etk800 and fk.covet and fk.van and fk.us_semi and not fk.barrels, 'the factory has every car and truck')
+for _, o in ipairs(fac) do
+  if o.model == 'covet' then assert(o.price == 5280, 'factory price +10 %, got ' .. o.price) end
+end
+local fr = dealers.row(dealers.FACTORY)
+assert(fr.factory and fr.trailers and not fr.here and dealers.find(G, dealers.FACTORY, 'us_semi', 'tc'))
+print('Dealers: other scripts, branded listing, delivery and the factory checked')
