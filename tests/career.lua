@@ -7034,3 +7034,110 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   jsonDecode = oldDecode
   core.G.vehicleState = nil
 end)
+
+test('trailers like cars: a breakdown on the trailer, its fixes, dents kept until repaired, tow with it', function()
+  local core, s = fresh()
+  local c = s.career
+  c.garage.debt, c.money = 0, 50000
+  local homeRules = require('cargoEarth/home')
+  local upkeep = require('cargoEarth/upkeep')
+  local rigs = require('cargoEarth/rigs')
+  assert(homeRules.claim(c, { lat = pose.lat, lon = pose.lon, speed = 0 }))
+  vehicle.slotPartMap = { body = 'pigeon', hitch = 'pigeon_tow_hitch' }
+  local tr = require('cargoEarth/trailers')
+  local names = { 'takePool', 'poolCoupled', 'poolVid', 'parkPool', 'poolDistance', 'poolDamage', 'hitchPool', 'coupledIds' }
+  local saved = {}
+  for _, n in ipairs(names) do saved[n] = tr[n] end
+  local out, dmg, parked = nil, 0, 0
+  tr.takePool = function(id) out = id return true end
+  tr.poolCoupled = function(id) return out == id end
+  tr.poolVid = function(id) return out == id and 77 or nil end
+  tr.parkPool = function() out = nil parked = parked + 1 end
+  tr.poolDistance = function() return 5 end
+  tr.poolDamage = function(id) return out == id and dmg or nil end
+  tr.hitchPool = function() return true end
+  tr.coupledIds = function(_, vid) return vid == 77 and out ~= nil end
+  local applied, repaired, states = {}, {}, {}
+  core.G.breakdownApply = function(kind, wheel, left, vid) applied[#applied + 1] = { kind = kind, vid = vid } return true end
+  core.G.repair = function(vid) repaired[#repaired + 1] = vid end
+  local snapshots = require('cargoEarth/damage')
+  core.G.vehicleState = function(action, path, token, vid)
+    states[#states + 1] = { action = action, vid = vid }
+    if action == 'capture' then disk[path] = { format = 'v2', dents = true } end
+    snapshots.complete(token, vid or 1, true)
+    return true
+  end
+  local realPlace = core.repairPlace
+  local ok, err = pcall(function()
+    local tp = core.trailerDo('buyNew', 'smalltrailer')
+    local t = c.trailers.list[1]
+    tp = core.trailerDo('takeOut', t.id)
+    assert(t.place == 'out', tostring(tp.msg))
+    advance(core, 12)
+    -- a crash: repairs owed, and the dents kept a few seconds later
+    dmg = 2000
+    advance(core, 2)
+    dmg = 6000
+    advance(core, 10)
+    assert(t.repair > 0 and t.physicalDamage and t.physicalDamage.dents, 'dents kept: ' .. tostring(t.repair))
+    local cap = #states
+    assert(states[cap].action == 'capture' and states[cap].vid == 77, 'the trailer, not the car')
+    -- a breakdown: a worn tyre bursts on the trailer itself
+    upkeep.ensure(t).tyres = 5000
+    core.random = function(a, b) if a then return b and a or 1 end return 0 end
+    pose.speed, s.trailerWearKm = 20, 5
+    advance(core, 1)
+    pose.speed = 0
+    core.random = function(a, b) if a then return b and a or 1 end return 0.99 end
+    assert(t.breakdown and t.breakdown.id == 'tyres', 'trailer broke down')
+    assert(applied[#applied].kind == 'tyres' and applied[#applied].vid == 77, 'flat tyre on the trailer')
+    local ph = core.phoneState()
+    assert(ph.trailerBroke and ph.trailerBroke.text == 'Trailer tyre flat', 'phone card')
+    local st = core.garageState()
+    assert(st.fix and st.fix.trailer and #st.fix.trailer.rows == 2 and st.fix.trailer.roadside, 'What\'s wrong lists the trailer')
+    assert(st.fix.tow and st.fix.tow.trailer and st.fix.tow.need == 'big', 'tow takes the trailer, body work is big')
+    -- roadside help: paid, time passes, the trailer is mended in place and its dents go back on but for the tyres
+    local money, played = c.money, c.activeSeconds or 0
+    core.phoneAction('trailerRoadside')
+    assert(not t.breakdown and c.money < money and (c.activeSeconds or 0) > played, 'roadside fixed it')
+    assert(repaired[#repaired] == 77, 'trailer mended in place')
+    advance(core, 6)
+    local last = states[#states]
+    assert(last.action == 'restore' and last.vid == 77, 'dents back on')
+    assert(t.repair > 0, 'the bill stays')
+    -- a reset does not mend it
+    local before = #states
+    core.onVehicleResetted(77)
+    advance(core, 6)
+    assert(#states > before and states[#states].action == 'restore', 'dents back after a reset')
+    -- body repair: not at the pumps, yes at a repair shop
+    core.repairPlace = function() return 'station', 'Pumps' end
+    st = core.garageState()
+    assert(st.fix.trailer.repair.away, 'no body work at the pumps')
+    st = core.garageDo('trailerRepair')
+    assert(t.repair > 0, tostring(st.msg))
+    core.repairPlace = function() return 'shop', 'Test shop' end
+    money = c.money
+    st = core.garageDo('trailerRepair')
+    assert(t.repair == 0 and not t.physicalDamage and c.money < money, tostring(st.msg))
+    assert(repaired[#repaired] == 77, 'the real trailer is repaired')
+    -- tow with the trailer along: it costs more, the trailer stands at the place and goes on the hitch there
+    c.garage.repair = 500
+    pose.lat = pose.lat + 0.05
+    st = core.garageState()
+    local pick = st.fix.tow.list[1]
+    assert(pick and pick.id == 'home' and pick.trailer and pick.trailer > 0, 'tow with trailer costs more')
+    local earth = require('cargoEarth/earth')
+    local tele = earth.teleport
+    earth.teleport = function(lat, lon) pose.lat, pose.lon = lat, lon return true end
+    st = core.garageDo('towTo', 'home')
+    earth.teleport = tele
+    assert(parked > 0 and t.place == 'left' and t.at.n == 'Home', 'trailer came along: ' .. tostring(st.msg))
+    advance(core, 12)
+    assert(t.place == 'out' and out == t.id, 'and is on the hitch again')
+  end)
+  core.repairPlace = realPlace
+  core.G.vehicleState, core.G.breakdownApply, core.G.repair = nil, nil, nil
+  for _, n in ipairs(names) do tr[n] = saved[n] end
+  assert(ok, err)
+end)

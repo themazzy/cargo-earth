@@ -32,8 +32,10 @@ function M.playerId()
   return v and v:getID() or nil
 end
 
-function M.vehicleState(action, path, token)
-  local car = playerVeh()
+-- vid: another vehicle (your own trailer, cargoEarth/rigs); nil for the player's car.
+function M.vehicleState(action, path, token, vid)
+  local car
+  if vid then car = getObjectByID and getObjectByID(vid) else car = playerVeh() end
   if not car then return false end
   car:queueLuaCommand(string.format(
     'extensions.load("cargoEarth_vehicleState"); extensions.cargoEarth_vehicleState.run(%q, %q, %d)', action, path, token))
@@ -659,9 +661,11 @@ function M.spawn(model, key, config, vehicleId, position)
   M.watchSeat()
 end
 
-function M.repair()
-  local v = playerVeh()
-  if not v then error('no player vehicle') end
+-- vid: another vehicle (your own trailer); nil for the player's car.
+function M.repair(vid)
+  local v
+  if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end
+  if not v then error('no vehicle') end
   if v.resetBroken then v:resetBroken() else v:queueLuaCommand('recovery.startRecovering() recovery.stopRecovering()') end
 end
 
@@ -804,10 +808,17 @@ if kind == 'tyres' and beamstate and type(beamstate.deflateTire) == 'function' t
 elseif kind == 'brakes' and wd and wd.initialBrakeTorque and wd.brakeTorque then
   wd.brakeTorque = wd.initialBrakeTorque * left
   if wd.initialParkingTorque and wd.parkingTorque then wd.parkingTorque = wd.initialParkingTorque * left end
+elseif kind == 'brakesOk' then
+  for _, w in pairs(wheels.wheels) do
+    if w.initialBrakeTorque and w.brakeTorque then w.brakeTorque = w.initialBrakeTorque end
+    if w.initialParkingTorque and w.parkingTorque then w.parkingTorque = w.initialParkingTorque end
+  end
 end
 ]==]
-function M.breakdownApply(kind, wheel, left)
-  local v = playerVeh()
+-- vid: another vehicle (your own trailer); kind 'brakesOk' gives every wheel its full brake back.
+function M.breakdownApply(kind, wheel, left, vid)
+  local v
+  if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end
   if not v or not v.queueLuaCommand then return false end
   v:queueLuaCommand(string.format(WHEEL_VLUA, tostring(kind), math.floor(tonumber(wheel) or 0), luaNum(left)))
   return true

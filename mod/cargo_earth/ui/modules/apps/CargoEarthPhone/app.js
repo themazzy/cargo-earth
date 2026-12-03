@@ -1945,13 +1945,17 @@ angular.module('beamng.apps')
             '</div>' +
           '</div>' +
           // what is wrong with the car, wear and crashes in one list, and the fixes (cargoEarth/repairs, issue #241)
-          '<div class="cep-card cep-fix" ng-if="g.own && g.fix && (g.fix.rows.length || g.fix.spareUsed)" role="region" aria-label="What is wrong with the car" ' +
-              'ng-class="{alert: g.fix.rows.length}">' +
+          '<div class="cep-card cep-fix" ng-if="g.own && g.fix && (g.fix.rows.length || g.fix.spareUsed || g.fix.trailer)" role="region" aria-label="What is wrong with the car" ' +
+              'ng-class="{alert: g.fix.rows.length || g.fix.trailer}">' +
             '<div class="cep-label">What\'s wrong</div>' +
             '<div class="cep-fix-row" ng-repeat="r in g.fix.rows track by r.id"><div class="cep-fix-head"><span class="cep-name">{{ r.name }}</span>' +
               '<span class="cep-cause" ng-class="r.cause">{{ r.cause === "wear" ? "Wear" : "Crash" }}</span></div>' +
               '<small>{{ fmt.text(r.text) }}</small></div>' +
             '<div class="cep-sub" ng-if="!g.fix.rows.length && g.fix.spareUsed">Spare on.</div>' +
+            // the trailer on your hitch (cargoEarth/rigs)
+            '<div class="cep-fix-row" ng-repeat="r in g.fix.trailer.rows track by r.id"><div class="cep-fix-head"><span class="cep-name">{{ r.name }}</span>' +
+              '<span class="cep-cause" ng-class="r.cause">{{ r.cause === "wear" ? "Wear" : "Crash" }}</span></div></div>' +
+            '<small class="cep-fix-note" ng-if="g.fix.trailer.repair && g.fix.trailer.repair.away">Trailer: {{ g.fix.trailer.repair.away }}</small>' +
             '<small class="cep-fix-note" ng-if="g.fix.rows.length && g.fix.roadside && g.fix.roadside.freeIn">Free roadside in {{ g.fix.roadside.freeIn }} min</small>' +
             '<small class="cep-fix-note" ng-if="(g.fix.drivable && g.fix.drivable.away) || (g.fix.full && g.fix.full.away)">{{ (g.fix.drivable && g.fix.drivable.away) || g.fix.full.away }}</small>' +
             '<small class="cep-fix-note" ng-if="g.fix.spareUsed && !g.fix.spareWhere">No spare. Buy one at a fuel station.</small>' +
@@ -2035,7 +2039,9 @@ angular.module('beamng.apps')
             '<div class="cep-sub" ng-if="t.carries">{{ t.carries }}</div>' +
             '<div class="cep-sub" ng-if="t.loaded">Loaded: {{ t.loaded }}</div>' +
             '<div class="cep-sub" ng-if="t.needs">{{ t.needs }}</div>' +
-            '<div class="cep-sub" ng-if="t.repair > 0" style="color:var(--tomato)">Damage: {{ fmt.money(t.repair) }} of repairs</div>' +
+            '<div class="cep-sub" ng-if="t.broken" style="color:var(--tomato)">{{ t.broken }}</div>' +
+            '<div class="cep-sub" ng-if="t.repair > 0" style="color:var(--tomato)">Body damage · {{ fmt.money(t.repair) }}</div>' +
+            '<div class="cep-sub" ng-if="t.repairAway">{{ t.repairAway }}</div>' +
             '<div class="cep-sub" ng-if="t.upkeep && t.upkeep.due > 0" style="color:var(--tomato)">Service due ({{ fmt.money(t.serviceCost || t.upkeep.dueCost) }})</div>' +
             '<div class="cep-row" style="margin-top:6px;flex-wrap:wrap">' +
               '<button class="cep-sm go" ng-if="t.place !== \'out\'" ng-disabled="!t.canTake" ng-click="tdo(\'takeOut\', t.id)">Take out</button>' +
@@ -2044,7 +2050,8 @@ angular.module('beamng.apps')
               '<button class="cep-sm" ng-if="t.place === \'out\' && !t.hitched" ng-click="tdo(\'hitch\', t.id)">Hitch</button>' +
               '<button class="cep-sm" ng-if="t.place === \'left\' && t.fetch" ng-click="tdo(\'fetch\', t.id)">Bring it home · {{ fmt.money(t.fetch) }}</button>' +
               '<button class="cep-sm" ng-if="t.canService" ng-click="tdo(\'service\', t.id)">Service · {{ fmt.money(t.serviceCost) }}</button>' +
-              '<button class="cep-sm" ng-if="t.repair > 0 && t.repairCost" ng-click="tdo(\'repair\', t.id)">Repair · {{ fmt.money(t.repairCost) }}</button>' +
+              '<button class="cep-sm" ng-if="t.roadsideCost !== undefined" ng-click="tdo(\'roadside\', t.id)">Roadside help · {{ fmt.money(t.roadsideCost) }}</button>' +
+              '<button class="cep-sm" ng-if="t.repair > 0 && t.repairCost" ng-disabled="t.repairAway" ng-click="tdo(\'repair\', t.id)">Repair · {{ fmt.money(t.repairCost) }}</button>' +
               '<button class="cep-sm ghost" ng-if="t.place === \'home\' || t.place === \'hq\'" ng-click="tdo(\'sell\', t.id)">Sell · {{ fmt.money(t.sellFor) }}</button></div>' +
           '</div>' +
           '<div class="cep-label" ng-if="tp.used.length">Used trailers</div>' +
@@ -2129,7 +2136,7 @@ angular.module('beamng.apps')
           '<div class="cep-row" ng-if="g.own"><button class="cep-btn" ng-if="!g.loaner" ng-click="gdo(\'openParts\')">Parts shop</button>' +
             '<button class="cep-btn go" ng-disabled="!(g.repair > 0 || (g.fix && g.fix.full)) || (g.fix && g.fix.full && g.fix.full.away)" ng-click="gdo(\'repair\')">{{ g.repair > 0 ? (g.fix && g.fix.drivable ? "Full repair" : (g.repairInsured ? "Repair with insurance" : "Repair")) + ": " + fmt.money(g.repairInsured ? g.repairCost - g.repairInsured : g.repair) + (g.fix && g.fix.full ? " · " + fmt.mins(g.fix.full.min) : "") : (g.fix && g.fix.full ? "Repair: " + fmt.money(g.fix.full.cost) + " · " + fmt.mins(g.fix.full.min) : "No damage") }}</button></div>' +
           '<button class="cep-sm ghost" ng-if="g.own && g.repairInsured" style="width:100%;margin-top:6px" title="No claim: your insurance rate stays as it is" ng-disabled="g.fix && g.fix.full && g.fix.full.away" ng-click="gdo(\'repairOwn\')">Pay it all yourself · {{ fmt.money(g.repairCost) }}</button>' +
-          '<div class="cep-fix-acts" ng-if="g.own && g.fix && (g.fix.rows.length || (g.fix.spareUsed && g.fix.spareWhere) || (g.fix.tow && g.fix.tow.list.length))" aria-label="Fixes">' +
+          '<div class="cep-fix-acts" ng-if="g.own && g.fix && (g.fix.rows.length || g.fix.trailer || (g.fix.spareUsed && g.fix.spareWhere) || (g.fix.tow && g.fix.tow.list.length))" aria-label="Fixes">' +
             '<button class="cep-sm go" ng-if="g.fix.canSpare" ng-click="gdo(\'spare\')">Fit spare tyre<small>{{ g.fix.spareMin }} min</small></button>' +
             '<button class="cep-sm" ng-if="g.fix.canTopUp" ng-disabled="g.money < g.fix.topUpCost" ng-click="gdo(\'topUp\')">Top up oil · {{ fmt.money(g.fix.topUpCost) }}<small>{{ g.fix.topUpMin }} min</small></button>' +
             '<button class="cep-sm" ng-if="g.fix.roadside" ng-click="gdo(\'roadside\')">' +
@@ -2137,11 +2144,13 @@ angular.module('beamng.apps')
             '<button class="cep-sm" ng-if="g.fix.drivable" ng-disabled="g.fix.drivable.away || g.money < g.fix.drivable.cost - g.fix.drivable.insured" ng-click="gdo(\'drivable\')" title="Engine, wheels, brakes. Body stays dented.">' +
               'Patch up · {{ fmt.money(g.fix.drivable.cost - g.fix.drivable.insured) }}<small>{{ fmt.mins(g.fix.drivable.min) }}</small></button>' +
             '<button class="cep-sm ghost" ng-if="g.fix.spareUsed && g.fix.spareWhere" ng-disabled="g.money < g.fix.spareCost" ng-click="gdo(\'buySpare\')">Buy spare · {{ fmt.money(g.fix.spareCost) }}</button>' +
+            '<button class="cep-sm" ng-if="g.fix.trailer.roadside" ng-click="gdo(\'trailerRoadside\')">Trailer roadside · {{ fmt.money(g.fix.trailer.roadside.cost) }}<small>{{ g.fix.trailer.roadside.min }} min</small></button>' +
+            '<button class="cep-sm" ng-if="g.fix.trailer.repair" ng-disabled="g.fix.trailer.repair.away || g.money < g.fix.trailer.repair.cost" ng-click="gdo(\'trailerRepair\')">Repair trailer · {{ fmt.money(g.fix.trailer.repair.cost) }}<small>{{ fmt.mins(g.fix.trailer.repair.min) }}</small></button>' +
             // the tow chooser (part B): nearest places that can do the repair, home and HQ always
             '<button class="cep-sm" ng-if="g.fix.tow && g.fix.tow.list.length" ng-click="gtow.open = !gtow.open">Tow{{ g.fix.tow.free ? " · free call" : "" }} {{ gtow.open ? "▴" : "▾" }}</button>' +
             '<div class="cep-tow" ng-if="gtow.open && g.fix.tow" aria-label="Tow to">' +
               '<button class="cep-sm" ng-repeat="t in g.fix.tow.list track by t.id" ng-click="gtow.open = false; gdo(\'towTo\', t.id)">' +
-                '{{ t.name }}<span ng-if="t.town">, {{ t.town }}</span> · {{ t.km }} km · {{ t.cost ? fmt.money(t.cost) : "free" }}<small>{{ fmt.mins(t.min) }}</small></button></div>' +
+                '{{ t.name }}<span ng-if="t.town">, {{ t.town }}</span> · {{ t.km }} km · {{ t.cost ? fmt.money(t.cost) : "free" }}<small>{{ fmt.mins(t.min) }}{{ t.trailer ? " · with trailer" : "" }}</small></button></div>' +
           '</div>' +
           '</div>' +
         '<div ng-if="g && g.started && g.preview && !g.parts" class="cep-actionbar" aria-label="Vehicle preview actions">' +
@@ -2831,8 +2840,17 @@ angular.module('beamng.apps')
           '<button class="cep-sm" ng-click="act(\'roadside\')">Roadside help<small>{{ s.breakdown.free ? "free" : fmt.money(s.breakdown.cost) }}{{ s.breakdown.roadsideMin ? " · " + s.breakdown.roadsideMin + " min" : "" }}</small></button>' +
           '<button class="cep-sm" ng-click="openPanel(\'garage\', \'tow\')">Tow</button>' +
           '<button class="cep-sm ghost" ng-click="act(\'breakdownLater\')">Later</button></div></div>' +
+      // the trailer on your hitch broke down (cargoEarth/rigs)
+      '<div class="cep-pump cep-wreck" role="alertdialog" aria-label="Trailer broken down" ng-if="s.trailerBroke && !s.breakdown && !s.wreck">' +
+        '<div class="cep-pump-head"><span>Trailer</span></div>' +
+        '<div class="cep-pump-msg">{{ s.trailerBroke.text }}</div>' +
+        '<div class="cep-pump-msg" ng-if="s.trailerBroke.msg">{{ s.trailerBroke.msg }}</div>' +
+        '<div class="cep-pump-row">' +
+          '<button class="cep-sm" ng-click="act(\'trailerRoadside\')">Roadside help<small>{{ fmt.money(s.trailerBroke.cost) }} · {{ s.trailerBroke.min }} min</small></button>' +
+          '<button class="cep-sm" ng-click="openPanel(\'garage\', \'tow\')">Tow</button>' +
+          '<button class="cep-sm ghost" ng-click="act(\'trailerLater\')">Later</button></div></div>' +
       // after a crash that broke what the car needs to drive (cargoEarth/repairs): tow it, or carry on
-      '<div class="cep-pump cep-wreck" role="alertdialog" aria-label="Crash damage" ng-if="s.crash && !s.wreck && !s.breakdown">' +
+      '<div class="cep-pump cep-wreck" role="alertdialog" aria-label="Crash damage" ng-if="s.crash && !s.wreck && !s.breakdown && !s.trailerBroke">' +
         '<div class="cep-pump-head"><span>Crash damage</span></div>' +
         '<div class="cep-pump-msg">{{ s.crash.first }}{{ s.crash.more ? " +" + s.crash.more : "" }}</div>' +
         '<div class="cep-pump-row">' +

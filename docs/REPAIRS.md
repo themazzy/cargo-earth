@@ -68,6 +68,27 @@ Selling or trading in already takes the unpaid bill off the car's value. Passeng
 star while 400 CZK or more of body work is left (crash damage since you bought the car; wear and age don't count).
 Deliveries never care.
 
+## Trailers (2026-12-03)
+
+Your own trailers now break down and get repaired like cars (Jan picked this on 2026-12-03):
+
+- **Breakdowns happen on the trailer.** Skipped tyre or brake service gives a flat tyre or a failed brake on one
+  trailer wheel (`gamecar.breakdownApply` with the trailer's vehicle id). Before, the money was just taken. It stays
+  broken until it's fixed, and a reset doesn't fix it.
+- **Fixes.** *Roadside help* (the phone's Trailer card, Garage › My car, or Garage › Trailers) costs the same as a
+  car's and takes 30 min. A service of that item at a fuel station also fixes it. A brake gets its torque back. For a
+  new tyre, the trailer is repaired in place and its dents put back on, except for the tyres.
+- **Dents are kept.** A few seconds after new damage, the trailer's shape is saved (`damage.captureTrailer`, on its
+  pool row, in its own file beside the save like a car's). When the trailer is taken out again, reset or towed, the
+  dents go back on once it's on the hitch (`rigs.settle`).
+- **Body repair is big work.** It can be done on your hitch at a repair shop, home or HQ (time passes:
+  20 min + 1 min per 60 CZK, at most 2 h), or parked at home or HQ, as before. The real trailer is repaired and its
+  saved dents dropped.
+- **What's wrong** lists the hitched trailer's rows (*Trailer tyre flat*, *Trailer brake failed*, *Trailer body*),
+  with *Trailer roadside* and *Repair trailer* buttons.
+- **Tow.** Your own empty trailer comes along: +50 % of the paid tow (the free call never covers the trailer). It's
+  stored at the place and put back on the hitch there. A job's or the company's trailer must still be unhitched first.
+
 ## Untested in game
 
 Check these in game:
