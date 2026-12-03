@@ -3023,7 +3023,8 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   g.debt = 0
   local stalls, engines = {}, {}
   core.G.stall = function(on) stalls[#stalls + 1] = on return true end
-  core.G.applyCondition = function(_, _, native) engines[#engines + 1] = native and native.engine or 1 end
+  local lastNative
+  core.G.applyCondition = function(_, _, native) engines[#engines + 1] = native and native.engine or 1 lastNative = native end
   upkeep.ensure(g.car).oil = 14100
   core.random = function(a, b) if a then return b and a or 1 end return 0 end   -- every roll fails
   pose.speed = 40
@@ -3031,7 +3032,13 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   -- overdue oil: first the engine runs hot and rough (less power), it is not switched off for good
   assert(g.car.breakdown and g.car.breakdown.id == 'oil' and not g.car.breakdown.seized, 'a hot engine first')
   assert(engines[#engines] == upkeep.OIL_ENGINE and #stalls == 0 and not core.phoneState().breakdown.stops)
-  -- driven on, it seizes: only then does it stay off
+  -- and it wears the piston rings (the game's own failure), so the engine overhaul is due (Jan)
+  assert(g.car.engineDamage.rings and lastNative.rings and not lastNative.knock, 'worn piston rings')
+  assert(g.car.service.engine >= upkeep.every(g.car, 'engine'), 'the overhaul is due')
+  -- driven on, the rod bearings knock first
+  advance(core, 70)
+  assert(g.car.engineDamage.knock and lastNative.knock and not g.car.breakdown.seized, 'rod knock')
+  -- then it seizes: only then does it stay off
   advance(core, 70)
   pose.speed = 0
   assert(g.car.breakdown.seized and stalls[1] == true and core.phoneState().breakdown.stops, 'the engine seizes')
@@ -3051,7 +3058,35 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   assert(not phone.breakdown, 'roadside help from the phone')
   state = core.garageState()
   assert(not g.car.breakdown and stalls[#stalls] == false and s.career.money == 5000 - cost and g.car.service.oil == 0)
-  assert(engines[#engines] == 1, 'the engine runs as before')
+  assert(engines[#engines] == upkeep.WORN.engine.worn and lastNative.rings and lastNative.knock,
+    'no longer hot, but the rings and bearings stay worn: an oil change does not mend them')
+  -- the engine overhaul does
+  upkeep.service(s.career, g.car, { 'engine' })
+  assert(not g.car.engineDamage and g.car.service.engine == 0, 'overhauled')
+  -- old coolant: a radiator leak, then (driven on) the head gasket; a coolant service mends only the leak
+  core.random = function(a, b) if a then return b and a or 1 end return 0 end
+  upkeep.ensure(g.car).coolant = upkeep.every(g.car, 'coolant') * 12
+  pose.speed = 40
+  advance(core, 70)
+  assert(g.car.breakdown and g.car.breakdown.id == 'coolant' and g.car.engineDamage.leak and lastNative.leak, 'a leak')
+  assert(not g.car.engineDamage.gasket and g.car.service.engine < upkeep.every(g.car, 'engine'), 'no overhaul for a leak')
+  advance(core, 70)
+  pose.speed = 0
+  assert(g.car.engineDamage.gasket and lastNative.gasket and g.car.service.engine >= upkeep.every(g.car, 'engine'), 'gasket')
+  s.career.money = 5000
+  upkeep.service(s.career, g.car, { 'coolant' })
+  assert(not g.car.engineDamage.leak and g.car.engineDamage.gasket, 'the gasket waits for the overhaul')
+  upkeep.service(s.career, g.car, { 'engine' })
+  assert(not g.car.engineDamage, 'overhauled')
+  g.car.breakdown = nil
+  -- an overhaul long put off: worn piston rings
+  upkeep.ensure(g.car).engine = upkeep.every(g.car, 'engine') + 1
+  upkeep.ensure(g.car).coolant = 0
+  core.random = function(a, b) if a then return b and a or 1 end return 0.99 end
+  pose.speed = 40
+  advance(core, 70)
+  pose.speed = 0
+  assert(g.car.engineDamage and g.car.engineDamage.rings and lastNative.rings, 'it burns oil')
   -- a parked car keeps its breakdown: no driver for it until the headquarters repairs it
   local fleet, garage = require('cargoEarth/fleet'), require('cargoEarth/garage')
   local parkedCar = { fleetId = 99, name = 'Broken Pigeon', model = 'pigeon', km = 0,
@@ -6569,6 +6604,28 @@ test('worn components go on the car through the game\'s own part condition, at d
     assert(p['/car_tank/'] == nil, 'a part with a fuel tank is left alone')
     assert(p['/car_diff/'] == nil and p['/'] == nil, 'other parts are as new')
     assert(env.wheels.wheels[0].brakeTorque == 800 and env.wheels.wheels[0].parkingTorque == 400, 'worn brakes')
+    -- old oil's lasting damage: the engine's own piston ring and rod bearing failures, by name, once each (Jan)
+    local thermal = {}
+    local th = { setPartConditionThermals = function(odo, state)
+      thermal[#thermal + 1] = state
+      if state.pistonRingsDamaged then thermal.rings = true end
+    end }
+    env.powertrain = { getDevices = function() return { mainEngine = { type = 'combustionEngine', thermals = th },
+      gearbox = { type = 'manualGearbox' } } end }
+    gamecar.applyCondition(1000, 0.9, { rings = true, knock = true })
+    assert(load(sent, 'vlua', 't', env))()
+    assert(#thermal == 1 and thermal[1].pistonRingsDamaged and thermal[1].connectingRodBearingsDamaged
+      and thermal[1].headGasketBlown == nil, 'rings and knock, not the head gasket')
+    th.pistonRingsDamaged, th.connectingRodBearingsDamaged = true, true
+    assert(load(sent, 'vlua', 't', env))()
+    assert(not thermal[2].pistonRingsDamaged and not thermal[2].connectingRodBearingsDamaged, 'not twice: they stack')
+    -- old coolant: a leaking radiator, then the head gasket
+    local radiator
+    th.setPartConditionRadiator = function(_, integ) radiator = integ end
+    gamecar.applyCondition(1000, 0.9, { leak = true, gasket = true })
+    assert(load(sent, 'vlua', 't', env))()
+    assert(radiator == 0.6 and thermal[3].headGasketBlown and not thermal[3].pistonRingsDamaged, 'leak and gasket')
+    env.powertrain = nil
     -- no faults: the plain condition, as before
     gamecar.applyCondition(1000, 0.9)
     inited = nil
@@ -7382,10 +7439,9 @@ end)
 test('more car wear: coolant, clutch, gearbox and engine, at the same cost per km, big jobs at a workshop', function()
   local upkeep = require('cargoEarth/upkeep')
   local car = { model = 'pigeon' }
-  -- Jan's rule: the average upkeep cost per km does not go up (0.304 CZK/km with oil, tyres and brakes before); since
-  -- the intervals went to 1/4 of real ones with the same prices (Jan), it is far lower
+  -- the intervals are 1/16 of real ones with the old prices (Jan, 2026-12-03): then a quarter longer (Jan): about 0.35 CZK/km for a car
   local perKm = upkeep.costPerKm(car)
-  assert(perKm <= 0.304 and perKm >= 0.05, 'cost per km ' .. perKm)
+  assert(perKm <= 0.4 and perKm >= 0.3, 'cost per km ' .. perKm)
   -- electric cars and trailers: tyres and brakes only
   local ev = { model = 'x', fuel = { tanks = { main = { kind = 'electric' } } } }
   assert(#upkeep.items(ev) == 4 and #upkeep.items({ isTrailer = true }) == 2 and #upkeep.items(car) == 9)
@@ -7405,14 +7461,17 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   -- an old save's car gets the new items, as worn as the car
   local old = { model = 'pigeon', condition = 0.5, service = { oil = 10, tyres = 20, brakes = 30 } }
   local s = upkeep.ensure(old)
-  assert(s.oil == 10 and s.clutch > 0 and s.clutch <= 0.6 * 37500 and s.engine > 0 and s.engine <= 0.6 * 62500, 'new items start worn')
+  -- (saved under the longer intervals: each keeps its share, a quarter of the km since the service)
+  assert(s.oil == 3.125 and s.tyres == 6.25 and old.serviceScale == upkeep.SERVICE_SCALE and s.clutch > 0 and s.clutch <= 0.6 * 11720 and s.engine > 0 and s.engine <= 0.6 * 19530, 'new items start worn')
+  local v2 = { model = 'pigeon', serviceScale = 2, service = { oil = 100 } }
+  assert(upkeep.ensure(v2).oil == 125, 'a car from the 940 km intervals keeps its share too')
   -- wear in the car: as new until 70 % of the interval, then down to worn; failed after its breakdown
-  local w = { model = 'pigeon', service = { clutch = 0.5 * 37500, gearbox = 0, engine = 0 } }
+  local w = { model = 'pigeon', service = { clutch = 0.5 * 11720, gearbox = 0, engine = 0 } }
   assert(upkeep.nativeWear(w) == nil, 'as new')
-  w.service.clutch = 0.85 * 37500
+  w.service.clutch = 0.85 * 11720
   local lvl = upkeep.nativeWear(w).clutch
   assert(lvl < 1 and lvl > upkeep.WORN.clutch.worn, 'weakening ' .. lvl)
-  w.service.clutch = 1.2 * 37500
+  w.service.clutch = 1.2 * 11720
   assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.worn, 'worn')
   w.breakdown = { id = 'clutch', v = 2 }
   assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.fail and upkeep.big(w.breakdown), 'failed')

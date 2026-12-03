@@ -13,26 +13,29 @@ local M = {}
 -- 2026-12-03 (Jan): the world and the cars' mileage are real, so every interval is 1/4 of a real car's (oil 15,000 km,
 -- tyres 50,000, brake pads 40,000, coolant 120,000, clutch 150,000, gearbox oil 80,000, engine 250,000); only the
 -- prices stay low for the game (the same as before, so upkeep per km went down).
+-- 2026-12-03 (Jan): services came too rarely to matter in play, so every interval was cut to a quarter again (1/16 of
+-- a real car's), prices kept; then Jan found that a bit often and made each a quarter longer (oil 1,175 km), so upkeep
+-- per km is about 3.2 times what it was.
 -- big: a repair shop's job (cargoEarth/repairs places), not a fuel station's. engine: only cars with an engine.
 M.ITEMS = {
-  { id = 'oil', name = 'Oil change', every = 3750, cost = 45, engine = true,
-    breakdown = 'Old oil. May stall or seize.' },
-  { id = 'tyres', name = 'Tyres', every = 12500, cost = 225,
+  { id = 'oil', name = 'Oil change', every = 1175, cost = 45, engine = true,
+    breakdown = 'Old oil: the hot engine wore its piston rings. May stall or seize.' },
+  { id = 'tyres', name = 'Tyres', every = 3905, cost = 225,
     breakdown = 'Worn tyre burst.' },
-  { id = 'brakes', name = 'Brakes', every = 10000, cost = 125,
+  { id = 'brakes', name = 'Brakes', every = 3125, cost = 125,
     breakdown = 'Worn brake failed.' },
-  { id = 'coolant', name = 'Coolant', every = 30000, cost = 45, engine = true,
+  { id = 'coolant', name = 'Coolant', every = 9375, cost = 45, engine = true,
     breakdown = 'Old coolant. Overheating.' },
-  { id = 'clutch', name = 'Clutch', every = 37500, cost = 445, engine = true, big = true,
+  { id = 'clutch', name = 'Clutch', every = 11720, cost = 445, engine = true, big = true,
     breakdown = 'Clutch worn out. It slips.' },
-  { id = 'gearbox', name = 'Gearbox', every = 20000, cost = 445, engine = true, big = true,
+  { id = 'gearbox', name = 'Gearbox', every = 6250, cost = 445, engine = true, big = true,
     breakdown = 'Gearbox worn out.' },
-  { id = 'engine', name = 'Engine overhaul', every = 62500, cost = 665, engine = true, big = true,
+  { id = 'engine', name = 'Engine overhaul', every = 19530, cost = 665, engine = true, big = true,
     breakdown = 'Engine worn out. Low power.' },
   -- 2026-12-03 (Jan): suspension (shocks, real ~100,000 km) and steering (tie rods and joints, ~120,000 km)
-  { id = 'suspension', name = 'Suspension', every = 25000, cost = 335, chassis = true, big = true,
+  { id = 'suspension', name = 'Suspension', every = 7815, cost = 335, chassis = true, big = true,
     breakdown = 'Shocks worn out. It bounces.' },
-  { id = 'steering', name = 'Steering', every = 30000, cost = 225, chassis = true, big = true,
+  { id = 'steering', name = 'Steering', every = 9375, cost = 225, chassis = true, big = true,
     breakdown = 'Steering worn out. It pulls.' },
 }
 -- What wear does in the car (cargoEarth/faults.native, the game's part condition): from WEAR_FROM of the interval the
@@ -64,6 +67,29 @@ M.ROADSIDE_FEE = 75
 M.BRAKE_LEFT = 0.1
 M.OIL_ENGINE = 0.45
 M.STALL_PER_KM = 0.08
+-- Lasting engine damage, the game's own failures (Jan, 2026-12-03), on top of what each breakdown already does:
+--   old oil:      the breakdown (hot, rough, stalls) also wears the piston rings (80 % torque, burns oil); the next
+--                 breakdown roll makes the rod bearings knock, and the one after seizes the engine;
+--   old coolant:  the breakdown (overheating, low power) is a radiator leak, so the engine really runs hot; the next
+--                 roll blows the head gasket (coolant pours out: it overheats fast);
+--   overhaul overdue: the piston rings wear (it burns oil).
+-- A coolant service mends the leak; the rest stays until the engine overhaul (due from then on) or a new engine.
+M.KNOCK = 'Rod knock: the old oil wore the bearings. Change the oil now, and get the engine overhauled.'
+M.GASKET = 'Head gasket blown: the engine ran too hot. Stop soon, and get the engine overhauled.'
+M.RINGS = 'The engine burns oil: worn piston rings. It is due an overhaul.'
+-- Marks engine damage on the car: 'rings', 'knock', 'gasket' (the overhaul is due then) or 'leak'. True when it is new.
+function M.engineDamage(car, step)
+  if type(car) ~= 'table' or M.electric(car) or car.isTrailer then return false end
+  car.engineDamage = type(car.engineDamage) == 'table' and car.engineDamage or {}
+  if car.engineDamage[step] then return false end
+  car.engineDamage[step] = true
+  if step ~= 'leak' then
+    local s = M.ensure(car)
+    local every = M.every(car, 'engine')
+    if s.engine and s.engine < every then s.engine = every end   -- the overhaul is due now
+  end
+  return true
+end
 M.SEIZED = 'The engine seized: the oil change was long overdue. It will not start until roadside help comes.'
 M.STARTER_WEAR = { oil = 0.6, tyres = 0.5, brakes = 0.4, coolant = 0.5, clutch = 0.5, gearbox = 0.4, engine = 0.5,
   suspension = 0.6, steering = 0.5 }   -- a beat-up starter car starts with this much used
@@ -137,9 +163,25 @@ local function usedKm(car, it)
 end
 
 -- km since each service, created on first use. A starter car comes worn, a used car as M.usedShare says.
+-- SERVICE_SCALE: the intervals' version. A car saved under the longer ones keeps its share of each interval (a car half
+-- way to its oil change is still half way), so no older save finds everything overdue at once.
+M.SERVICE_SCALE = 3
+-- what km since a service are multiplied by, saved under each older version (none = the 1/4-of-real intervals)
+local FROM = { [2] = 1.25 }
+local OLDEST = 0.25 * 1.25
+local function factor(scale) return FROM[scale] or OLDEST end
+local function rescale(car)
+  if type(car.service) == 'table' and car.serviceScale ~= M.SERVICE_SCALE then
+    local f = factor(car.serviceScale)
+    for id, v in pairs(car.service) do if tonumber(v) then car.service[id] = tonumber(v) * f end end
+    car.serviceScale = M.SERVICE_SCALE
+  end
+end
 function M.ensure(car)
+  rescale(car)
   if type(car.service) ~= 'table' then
     car.service = {}
+    car.serviceScale = M.SERVICE_SCALE
     for _, it in ipairs(items(car)) do
       car.service[it.id] = car.starter and M.STARTER_WEAR[it.id] and M.STARTER_WEAR[it.id] * M.every(car, it) or usedKm(car, it)
     end
@@ -219,7 +261,15 @@ function M.service(c, car, ids, factor, where)
   local label = string.format('%s: %s%s', car.name or 'Car', table.concat(names, ', '), where and (' at ' .. where) or '')
   if not economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), label) then return false, 'The payment failed.' end
   local s = M.ensure(car)
-  for _, id in ipairs(list) do s[id] = 0 faults.serviced(car, id) end
+  for _, id in ipairs(list) do
+    s[id] = 0
+    faults.serviced(car, id)
+    if id == 'engine' then car.engineDamage = nil end   -- the overhaul puts in new rings, bearings and gasket
+    if id == 'coolant' and type(car.engineDamage) == 'table' then
+      car.engineDamage.leak = nil   -- the radiator is mended
+      if not next(car.engineDamage) then car.engineDamage = nil end
+    end
+  end
   -- the service puts right a breakdown of that item (not a seized engine: that takes roadside help)
   local b = car.breakdown
   if type(b) == 'table' and not M.stops(b) then
@@ -250,6 +300,8 @@ end
 function M.partWear(car, kind)
   local s, out = M.ensure(car), {}
   for _, id in ipairs(M.RENEWS[kind] or {}) do if byId[id] then out[id] = s[id] or 0 end end
+  out._scale = M.SERVICE_SCALE
+  if kind == 'engine' and type(car.engineDamage) == 'table' then out._oil = car.engineDamage end
   -- its fault (a used car's misfire) and its breakdown go with it too, so a swap away and back mends nothing (Codex)
   if type(car.faults) == 'table' and car.faults[kind] then out._fault = car.faults[kind] end
   local b = car.breakdown
@@ -265,9 +317,12 @@ function M.fitPart(car, kind, wear)
   local s, ids = M.ensure(car), M.RENEWS[kind] or {}
   local b = car.breakdown
   if type(car.faults) == 'table' then car.faults[kind] = nil end   -- a used car's engine or gearbox fault goes with it (Codex)
+  if kind == 'engine' then car.engineDamage = wear and type(wear._oil) == 'table' and wear._oil or nil end
   for _, id in ipairs(ids) do
     if byId[id] and s[id] ~= nil then
-      s[id] = wear and (tonumber(wear[id]) or s[id]) or 0
+      local kept = wear and tonumber(wear[id])
+      if kept and wear._scale ~= M.SERVICE_SCALE then kept = kept * factor(wear._scale) end   -- taken off under the longer intervals
+      s[id] = wear and (kept or s[id]) or 0
       faults.serviced(car, id)
       if type(b) == 'table' and b.id == id then car.breakdown = nil end
     end
@@ -313,6 +368,7 @@ end
 -- (nil when all as new).
 function M.nativeWear(car)
   if type(car) ~= 'table' or type(car.service) ~= 'table' then return nil end
+  rescale(car)
   local out
   local b = type(car.breakdown) == 'table' and car.breakdown or nil
   for id, w in pairs(M.WORN) do

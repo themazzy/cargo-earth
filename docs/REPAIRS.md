@@ -93,19 +93,23 @@ Your own trailers now break down and get repaired like cars (Jan picked this on 
 
 Jan picked more wear: coolant, clutch, gearbox and engine. No random faults (Jan). Prices were first cut so the
 average upkeep cost per km stayed at 0.304 CZK/km. Then Jan set every interval to 1/4 of a real car's (the world and
-the cars' mileage are real), keeping the low prices, so upkeep is now about 0.11 CZK/km with shocks and steering (`upkeep.costPerKm`).
+the cars' mileage are real), keeping the low prices. Services still came too rarely to matter, so Jan cut every interval to a quarter again (1/16 of
+a real car's), then made each a quarter longer, with the same prices: upkeep is now about 0.35 CZK/km with shocks and
+steering (`upkeep.costPerKm`).
+A car saved under the longer intervals keeps its share of each (`upkeep.SERVICE_SCALE`): half way to an oil change
+stays half way, so nothing comes due all at once.
 
 | Item | Every (real) | Price (car) | Breakdown | Where |
 | --- | --- | --- | --- | --- |
-| Oil change | 3,750 km (15,000) | 45 | hot engine, stalls, seizes | station, shop, home, HQ |
-| Tyres | 12,500 km (50,000) | 225 | one tyre bursts | station, shop, home, HQ |
-| Brakes | 10,000 km (40,000) | 125 | one brake fails | station, shop, home, HQ |
-| Coolant | 30,000 km (120,000) | 45 | overheating, low power | station, shop, home, HQ |
-| Clutch | 37,500 km (150,000) | 445 | slips (90 min job) | shop, home, HQ |
-| Gearbox | 20,000 km (80,000) | 445 | drags (2 h job) | shop, home, HQ |
-| Engine overhaul | 62,500 km (250,000) | 665 | low power, misfires (3 h job) | shop, home, HQ |
-| Suspension | 25,000 km (100,000) | 335 | shocks soften, it bounces (2 h job) | shop, home, HQ |
-| Steering | 30,000 km (120,000) | 225 | slower steering, pulls to one side (1 h job) | shop, home, HQ |
+| Oil change | 1,175 km (15,000) | 45 | hot engine, stalls, seizes | station, shop, home, HQ |
+| Tyres | 3,905 km (50,000) | 225 | one tyre bursts | station, shop, home, HQ |
+| Brakes | 3,125 km (40,000) | 125 | one brake fails | station, shop, home, HQ |
+| Coolant | 9,375 km (120,000) | 45 | overheating, low power | station, shop, home, HQ |
+| Clutch | 11,720 km (150,000) | 445 | slips (90 min job) | shop, home, HQ |
+| Gearbox | 6,250 km (80,000) | 445 | drags (2 h job) | shop, home, HQ |
+| Engine overhaul | 19,530 km (250,000) | 665 | low power, misfires (3 h job) | shop, home, HQ |
+| Suspension | 7,815 km (100,000) | 335 | shocks soften, it bounces (2 h job) | shop, home, HQ |
+| Steering | 9,375 km (120,000) | 225 | slower steering, pulls to one side (1 h job) | shop, home, HQ |
 
 - Trucks go longer between services (`upkeep.TIER_EVERY`): van x1.3, box truck x2.5, semi x3 (trailers: medium
   x2.5, large x3). Their services cost more each (`TIER_COST`), so per km they cost about what a car does.
@@ -113,6 +117,15 @@ the cars' mileage are real), keeping the low prices, so upkeep is now about 0.11
   own interval, never past 60 % of it, and never past the car's odometer. A worse car tends to be further along, and the
   same car always gets the same numbers. The listing's own faults (oil, tyres or brakes overdue) are in the ad and come
   on top.
+- Engine damage uses the game's own failures, step by step (Jan), on top of what each breakdown did before:
+  - old oil: hot, rough and stalling, plus worn piston rings (80 % torque, burns oil); the next breakdown roll makes the
+    rod bearings knock, the one after seizes it;
+  - old coolant: overheating and low power, plus a leaking radiator (the game's radiator condition: some coolant gone,
+    a slow leak); the next roll blows the head gasket (coolant pours out, it overheats fast);
+  - engine overhaul overdue: the piston rings wear.
+  Rings, knock and gasket are set by name through the engine's thermals (a plain integrity number blows them all) and
+  make the overhaul due. A coolant service mends the leak; the rest stays until the overhaul or a new engine
+  (`car.engineDamage`, carried with a spare engine). Applied again after a reset.
 - Shocks and steering (`gamecar.applyChassis`): the dampers (found like the game's partCondition finds them) lose
   damping down to 60 % when due, 30 % after the breakdown; the steering racks move slower (75 %, 50 %), and a steering
   breakdown sets the wheels 6 % of lock off centre so the car pulls. Put back after every reset. Electric cars have
