@@ -12,6 +12,7 @@ Real car and truck dealerships sell new cars: 0 km, no wear, no faults, a full t
   Bruckell, Soliad and Burnside. No known brand, or none of its makes installed: every make. Car dealers sell cars,
   SUVs and vans; truck dealers sell vans, box trucks and tractors. Up to 3 configs per model (cheapest, middle,
   dearest), 30 at most.
-- **Price:** `NEW_MARKUP` 1.25 x the base price (the firm's factory price; a mint used car is about 0.85 x).
+- **Price:** `NEW_MARKUP` 2 x the base price (the firm's factory price; Jan's pick: used prices unchanged, a used car
+  with 100 000 km is about 0.63 x and with 200 000 km about 0.5 x, so new is about 3-4 x those).
 - **Buying:** Garage > New cars lists dealers within 40 km, the picked one's stock and a Route button. Buy only on
   the lot (150 m; a blue ring of 60 m shows the lot when you are within 400 m). Trade-in or keep the old car, as with used cars.

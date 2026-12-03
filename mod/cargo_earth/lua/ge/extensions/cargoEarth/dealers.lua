@@ -8,7 +8,9 @@ local M = {}
 
 local garage = require('cargoEarth/garage')
 
-M.NEW_MARKUP = 1.25        -- a dealer's new car costs this many times its base price (a mint used one: about 0.85)
+-- A dealer's new car costs this many times its base price (Jan, 2026-12-03: used prices stay; new is about 3x a car
+-- with 100 000 km and 4x one with 200 000 km, so no maintenance for a while is not a free win). A mint used one: ~0.85.
+M.NEW_MARKUP = 2.0
 M.BUY_RADIUS_KM = 0.15     -- buy only on the lot (the ring)
 M.RING_M = 60              -- the lot's ring on the ground
 M.LIST_KM = 40             -- dealers shown within this distance
