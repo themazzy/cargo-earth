@@ -7207,6 +7207,12 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     assert(t.repair > 0, tostring(st.msg))
     core.repairPlace = function() return 'shop', 'Test shop' end
     money = c.money
+    -- the game refuses the repair: nothing paid, the damage and its bill stay (Codex)
+    local okRepair, bill = core.G.repair, t.repair
+    core.G.repair = function() error('refused') end
+    st = core.garageDo('trailerRepair')
+    assert(t.repair == bill and c.money == money and t.physicalDamage, 'a refused trailer repair costs nothing')
+    core.G.repair = okRepair
     st = core.garageDo('trailerRepair')
     assert(t.repair == 0 and not t.physicalDamage and c.money < money, tostring(st.msg))
     assert(repaired[#repaired] == 77, 'the real trailer is repaired')

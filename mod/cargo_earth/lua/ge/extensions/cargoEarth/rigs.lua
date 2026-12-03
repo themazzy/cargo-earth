@@ -559,14 +559,15 @@ local function repair(core, t)
     return false, 'Hitch it, or park it at home.'
   end
   if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK needed).', cost) end
-  economy.post(c, -cost, 'trailer', economy.nextId(c, 'trailer'), 'Repair of ' .. t.name:lower())
-  t.repair, t.damageOwed, t.restoreSkip = 0, nil, nil
-  damage.clear(t)
-  if vid and core.G.repair and pcall(core.G.repair, vid) then
+  if minutes then   -- on the hitch: the trailer itself must be mended before anything is paid or cleared (Codex)
+    if not (vid and core.G.repair and pcall(core.G.repair, vid)) then return false, 'The repair failed. Try again.' end
     local l = live[t.id] or { vid = vid }
     live[t.id] = l
     l.fresh, l.seen, l.on, l.busy, l.skip, l.snapAt = true, clock, nil, nil, nil, nil   -- the breakdown goes back on
   end
+  economy.post(c, -cost, 'trailer', economy.nextId(c, 'trailer'), 'Repair of ' .. t.name:lower())
+  t.repair, t.damageOwed, t.restoreSkip = 0, nil, nil
+  damage.clear(t)
   if minutes then core.passTime(minutes, 'Repair') end
   return true, string.format('%s repaired −%d CZK', t.name, cost)
 end
