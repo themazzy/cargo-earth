@@ -7233,7 +7233,12 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     assert(not s.pendingCareer, 'the pause waits for the parked trailer')
     local waiting = deferTrailer
     deferTrailer = nil
+    assert(#waiting == 1, 'one capture on its way')
+    local sent = #states
     for _, token in ipairs(waiting) do snapshots.complete(token, 77, true) end
+    local again = false
+    for i = sent + 1, #states do again = again or (states[i].action == 'capture' and states[i].vid == 77) end
+    assert(again, 'a fresh capture after the one on its way (it may predate the last knock)')
     assert(not out, 'parked once kept')
     assert(s.pendingCareer, 'then the pause goes on')
     s.pendingCareer = nil
@@ -7249,6 +7254,8 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     core.trailerDo('park', t.id)
     advance(core, 6)
     assert(out, 'kept in the world while its capture fails')
+    local early = core.trailerDo('takeOut', t.id)
+    assert(t.place ~= 'out' and tostring(early and early.msg):find('putting it away'), 'not taken out again before it is put away')
     failTrailer = false
     advance(core, 6)
     assert(not out, 'removed once kept')

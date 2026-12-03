@@ -148,6 +148,8 @@ local function takeOut(core, t, bulk)
   end
   if t.place == 'driver' then return false, 'A hired driver has it.' end
   if t.place == 'out' then return false, 'It is already out.' end
+  -- still being put away (its dents are being kept): taking it out now would lose them (Codex)
+  if stowing[t.id] then return false, 'Still putting it away. Try again in a moment.' end
   local rig = rigOf(core)
   if not garage.inOwnCar(core.G, S.career.garage) then return false, 'Sit in your own vehicle first.' end
   if not canPull(rig, e) then return false, 'This trailer ' .. needsText(e):lower() .. '.' end
@@ -176,6 +178,7 @@ function M.stow(core, t, after)
   local l = live[t.id]
   if t.dropPending then t.load, t.dropPending = nil, nil end   -- it comes out empty next time
   local function gone()
+    stowing[t.id] = nil
     if l and l.vid == vid then l.capturing = nil end
     if vid == nil or trailers.poolVid(t.id) == vid then trailers.parkPool(t.id) end
     if after then after() end
@@ -189,8 +192,9 @@ function M.stow(core, t, after)
         l.capturing, l.snapAt = nil, clock   -- pending, so a pause tries it too
         stowing[t.id] = { vid = vid, at = clock + M.STOW_RETRY_S, retry = try, gone = gone }
       end
-      if not damage.captureTrailer(core.G, vid, t, done) then done(false) end
+      if not damage.captureTrailerFresh(core.G, vid, t, done) then done(false) end
     end
+    stowing[t.id] = { busy = true }
     try()
     return
   end
@@ -212,6 +216,8 @@ function M.flush(core, done)
   for _, x in ipairs(list) do
     x.l.snapAt = nil
     local function one(ok)
+      -- put away meanwhile (its stow kept the dents first): nothing left to keep
+      if not ok and trailers.poolVid(x.t.id) ~= x.vid then ok = true end
       if not ok then
         allOk = false
         if live[x.t.id] == x.l then x.l.snapAt = clock end   -- keep it pending, try again later
@@ -219,7 +225,7 @@ function M.flush(core, done)
       left = left - 1
       if left == 0 and not called then called = true done(allOk) end
     end
-    if not damage.captureTrailer(core.G, x.vid, x.t, one) then one(false) end
+    if not damage.captureTrailerFresh(core.G, x.vid, x.t, one) then one(false) end
   end
   return true
 end
@@ -266,8 +272,9 @@ function M.tick(core, dt)
   M.retakeTick(core)
   -- a parked, left or towed trailer whose dents could not be kept yet: try again (gone already: nothing to keep)
   for id, w in pairs(stowing) do
-    if trailers.poolVid(id) ~= w.vid then stowing[id] = nil w.gone()
-    elseif clock >= w.at then stowing[id] = nil w.retry() end
+    if w.busy then   -- its capture is on its way
+    elseif trailers.poolVid(id) ~= w.vid then stowing[id] = nil w.gone()
+    elseif clock >= w.at then w.busy = true w.retry() end
   end
   local p = pose()
   local pid = playerId(core)
@@ -561,7 +568,7 @@ end
 function M.retakeTick(core)
   local S = core.state()
   local r = S.trailerRetake
-  if not r or clock < r.at or (r.wait and clock < r.at + 10) then return end
+  if not r or clock < r.at or r.wait then return end   -- not before the stow is done: it would lose the dents (Codex)
   local t = pool.find(S.career, r.id)
   if not t or t.place ~= 'left' then S.trailerRetake = nil return end
   local ok = takeOut(core, t, t.bulk)

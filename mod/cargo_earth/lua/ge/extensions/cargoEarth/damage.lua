@@ -125,6 +125,17 @@ function M.captureTrailer(G, vid, t, done)
   return sent
 end
 
+-- Before the trailer goes (parked, towed, a pause): a capture taken now. One already on its way may have been taken
+-- before the latest knock, so this one waits for it and then takes another (Codex; like the car's fresh capture).
+function M.captureTrailerFresh(G, vid, t, done)
+  local waiting = capturing[t]
+  if not waiting then return M.captureTrailer(G, vid, t, done) end
+  table.insert(waiting, function()
+    if not M.captureTrailer(G, vid, t, done) then done(false) end
+  end)
+  return true
+end
+
 -- skipWords: parts whose name has one of these words stay as new (a new tyre on the trailer).
 function M.restoreTrailer(G, vid, t, done, skipWords)
   local data = t.physicalDamage
