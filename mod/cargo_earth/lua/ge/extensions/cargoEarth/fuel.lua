@@ -248,6 +248,10 @@ local function add(idx, row, area)
   if type(id) ~= 'string' or not finite(lat) or not finite(lon) or math.abs(lat) > 90 or math.abs(lon) > 180
     or type(name) ~= 'string' or idx.ids[id] then return false end
   local s = { id = id, g = { lat, lon }, n = name, kind = M.PLACE_KINDS[kind] or 'fuel', town = town or '', area = area }
+  -- a repair workshop that is also a new-car dealership (helper rows 7 and 8: 'car' | 'truck', the brand)
+  if s.kind == 'garage' and (row[7] == 'car' or row[7] == 'truck') then
+    s.dealer, s.brand = row[7], type(row[8]) == 'string' and row[8] or ''
+  end
   local key = cell(lat, lon)
   idx.cells[key] = idx.cells[key] or {}
   table.insert(idx.cells[key], s)
@@ -353,6 +357,23 @@ function M.within(idx, lat, lon, kind, minKm, maxKm)
   end
   table.sort(out, function(a, b) return a.km == b.km and a.station.id < b.station.id or a.km < b.km end)
   return out
+end
+
+-- New-car dealerships within maxKm, nearest first ({ station, km }).
+function M.dealers(idx, lat, lon, maxKm)
+  local out = {}
+  for _, row in ipairs(M.within(idx, lat, lon, 'garage', 0, maxKm)) do
+    if row.station.dealer then out[#out + 1] = row end
+  end
+  return out
+end
+
+-- One place by id, or nil.
+function M.byId(idx, id)
+  if not idx or not idx.ids[id] then return nil end
+  for _, list in pairs(idx.cells) do
+    for _, s in ipairs(list) do if s.id == id then return s end end
+  end
 end
 
 -- What a station kind sells.

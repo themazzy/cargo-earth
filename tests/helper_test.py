@@ -96,6 +96,11 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(helper.auto_kind("auto_parts_and_supply_store", None, None), "p")
         self.assertEqual(helper.auto_kind("automotive_repair", None, None), "g")
         self.assertEqual(helper.auto_kind(None, "automotive car_dealer", None), "g")
+        self.assertEqual(helper.auto_kind("truck_dealer", None, None), "g")
+        self.assertEqual(helper.dealer_kind("car_dealer", "automotive automotive_dealer car_dealer", None), "car")
+        self.assertEqual(helper.dealer_kind("truck_dealer", None, None), "truck")
+        self.assertIsNone(helper.dealer_kind("used_car_dealer", "automotive automotive_dealer used_car_dealer", None))
+        self.assertIsNone(helper.dealer_kind("automotive_repair", None, None))
         self.assertIsNone(helper.auto_kind("gas_station", "automotive", None))
         # taxi destinations
         self.assertEqual(helper.auto_kind("airport", "travel airport", None), "t")
@@ -107,13 +112,16 @@ class HelperTests(unittest.TestCase):
 
     def test_place_query_keeps_workplaces_out_of_food_orders(self):
         rows = [
-            ("full-warehouse-id-123456789", " Warehouse ", "industrial", "warehouse", "industrial warehouse", 42.65, 23.35, "Sofia", False),
-            ("full-grocery-id", "Grocer", "food_and_beverage_store", "grocery_store", "retail grocery_store", 42.66, 23.35, "Sofia", True),
-            ("full-food-id", "Cafe", "cafe", "cafe", "food cafe", 42.67, 23.35, "Sofia", False),
-            ("full-station-id-0123456789", "Petrol", "gas_station", "gas_station", "automotive gas_station", 42.68, 23.35, None, False),
-            ("full-charger-id-0123456789", None, "ev_charging_station", "ev_charging_station", "automotive", 42.69, 23.35, "Sofia", False),
-            ("full-parts-id-0123456789ab", "Parts", "automotive", "auto_parts_and_supply_store", "retail automotive", 42.70, 23.35, "Sofia", False),
-            ("full-garage-id-0123456789a", "Garage", "automotive", "automotive_repair", "automotive automotive_repair", 42.71, 23.35, "Sofia", False),
+            ("full-warehouse-id-123456789", " Warehouse ", "industrial", "warehouse", "industrial warehouse", 42.65, 23.35, "Sofia", False, None),
+            ("full-grocery-id", "Grocer", "food_and_beverage_store", "grocery_store", "retail grocery_store", 42.66, 23.35, "Sofia", True, None),
+            ("full-food-id", "Cafe", "cafe", "cafe", "food cafe", 42.67, 23.35, "Sofia", False, None),
+            ("full-station-id-0123456789", "Petrol", "gas_station", "gas_station", "automotive gas_station", 42.68, 23.35, None, False, None),
+            ("full-charger-id-0123456789", None, "ev_charging_station", "ev_charging_station", "automotive", 42.69, 23.35, "Sofia", False, None),
+            ("full-parts-id-0123456789ab", "Parts", "automotive", "auto_parts_and_supply_store", "retail automotive", 42.70, 23.35, "Sofia", False, None),
+            ("full-garage-id-0123456789a", "Garage", "automotive", "automotive_repair", "automotive automotive_repair", 42.71, 23.35, "Sofia", False, None),
+            ("full-dealer-id-0123456789a", "Auto Sofia", "automotive", "car_dealer", "automotive automotive_dealer car_dealer", 42.72, 23.35, "Sofia", False, " Toyota "),
+            ("full-usedlot-id-012345678a", "Cheap Cars", "automotive", "used_car_dealer", "automotive automotive_dealer used_car_dealer", 42.73, 23.35, "Sofia", False, None),
+            ("full-trucks-id-0123456789a", "Truck Centre", "automotive", "truck_dealer", "automotive automotive_dealer truck_dealer", 42.74, 23.35, "Sofia", False, None),
         ]
         con = Connection(rows)
         builder = object.__new__(helper.Builder)
@@ -121,7 +129,9 @@ class HelperTests(unittest.TestCase):
         food, depots, stations, autos = builder.places((23.3, 42.6, 23.4, 42.7))
         self.assertEqual(len(food), 2)
         self.assertEqual(len(depots), 3)   # the warehouse, the grocer, the parts shop
-        self.assertEqual([a[3:5] for a in autos], [["Parts", "p"], ["Garage", "g"]])
+        self.assertEqual([a[3:] for a in autos], [["Parts", "p", "Sofia"], ["Garage", "g", "Sofia"],
+                                                  ["Auto Sofia", "g", "Sofia", "car", "Toyota"],
+                                                  ["Cheap Cars", "g", "Sofia"], ["Truck Centre", "g", "Sofia", "truck", ""]])
         self.assertEqual([s[3:5] for s in stations], [["Petrol", "f"], ["Charging station", "e"]])
         self.assertEqual(stations[0][0], "ofull-station-id-")
         self.assertEqual(depots[0]["id"], "overture:full-warehouse-id-123456789")

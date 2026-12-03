@@ -6275,6 +6275,120 @@ function M.garageBuyListing(id, keepCar, captured)
   end
   return garageSay(ok, msg)
 end
+-- New-car dealerships (cargoEarth/dealers): real car and truck dealers near you, their new cars, buying on the lot.
+function M.dealerPose()
+  local p = earth.status() == 'ok' and earth.pose() or nil
+  if p and not p.camera and p.lat and p.lon then return p end
+end
+-- The dealers page: the nearest dealers, and the stock of `id` (the nearest when nil).
+function M.dealersState(id)
+  local dealers = require('cargoEarth/dealers')
+  local g = S.career.garage
+  local p = M.dealerPose()
+  local out = { list = {}, money = S.career.money or 0, debt = g.debt or 0, kinds = M.vehicleKinds(),
+    helper = S.autoIdx ~= nil and S.autoIdx.count > 0 }
+  if not p then out.noPos = true return out end
+  local pick
+  for i, row in ipairs(S.autoIdx and fuel.dealers(S.autoIdx, p.lat, p.lon, dealers.LIST_KM) or {}) do
+    if i > dealers.LIST_MAX then break end
+    out.list[#out.list + 1] = dealers.row(row.station, row.km)
+    if row.station.id == id or (not id and i == 1) then pick = row end
+  end
+  if not pick and id and S.autoIdx then
+    local s = fuel.byId(S.autoIdx, id)
+    if s and s.dealer then pick = { station = s, km = fuel.km(p.lat, p.lon, s.g[1], s.g[2]) } end
+  end
+  if pick then
+    local d = dealers.row(pick.station, pick.km)
+    d.cars = dealers.stock(M.G, pick.station)
+    for _, c in ipairs(d.cars) do c.info = M.G.carInfo and M.G.carInfo(c.model, c.key) or nil end
+    out.dealer = d
+  end
+  local inCar = g.car and not g.car.loaner and garage.inOwnCar(M.G, g)
+  out.tradeIn = 0
+  if inCar then out.tradeIn, out.tradeGross = garage.tradeInQuote(M.G, g) end
+  out.repair = g.repair or 0
+  return out
+end
+-- Buys a new car at dealer `id` (you must be on its lot). keepCar parks the current car in My cars.
+-- (also the callback when the outgoing car's damage is saved first: it says, records and saves the purchase itself)
+function M.dealerBuy(id, model, key, keepCar, captured)
+  local ok, msg = M.dealerBuyTry(id, model, key, keepCar, captured)
+  if msg == nil then return ok, msg end   -- (waiting for the outgoing car's damage: said by captureOutgoing)
+  return garageSay(ok, msg)               -- the money history line, the save and the message
+end
+function M.dealerBuyTry(id, model, key, keepCar, captured)
+  if S.job then return false, 'Finish the order first' end
+  local dealers = require('cargoEarth/dealers')
+  local g = S.career.garage
+  if not g.started then return false, 'Start a career first.' end
+  if g.preview then return false, 'Go back to your car first' end
+  local s = S.autoIdx and fuel.byId(S.autoIdx, id)
+  if not s or not s.dealer then return false, 'Dealer not found.' end
+  local p = M.dealerPose()
+  if not p or fuel.km(p.lat, p.lon, s.g[1], s.g[2]) > dealers.BUY_RADIUS_KM then return false, 'Drive to ' .. s.n .. ' first.' end
+  local offer = dealers.find(M.G, s, model, key)
+  if not offer then return false, 'Not sold here.' end
+  local keeping = keepCar == true
+  if keeping and home.count(g) >= firm.capacity(S.career) then
+    return false, S.career.firm and 'Every bay is taken. Trade in or sell a car first.'
+      or 'Garage full. Trade in or sell a car first.'
+  end
+  if keeping and not captured then
+    local waiting, why = M.captureOutgoing(function() return M.dealerBuy(id, model, key, keepCar, true) end)
+    if waiting then return false, why end
+  end
+  local ok, msg = dealers.buy(M.G, g, S.career, offer, { keepCar = keeping })
+  if ok then
+    local bought = g.car
+    if bought then bought.fuel = { start = 1 } end   -- a full tank from the dealer
+    usedAt, conditionAt = nil, S.clock + 3
+    S.phone.incoming, S.offeredAt = nil, nil
+  end
+  return ok, msg
+end
+function M.dealersDo(name, id, model, key, keepCar)
+  local ok, msg = false, 'Unknown action'
+  if S.career.employment then
+    ok, msg = false, 'End company work first.'
+  elseif name == 'buy' then
+    local okCall, bought, why = pcall(M.dealerBuy, id, model, key, keepCar == true)
+    if okCall then ok, msg = bought, why else ok, msg = garageSay(false, tostring(bought)) end
+  elseif name == 'route' then
+    local s = S.autoIdx and fuel.byId(S.autoIdx, id)
+    if S.job then
+      msg = 'Follow the current delivery GPS first.'
+    elseif s then
+      local okGps, err = earth.gps(s.g[1], s.g[2], s.n)
+      ok, msg = okGps and true or false, okGps and ('GPS set to ' .. s.n .. '.') or ('GPS not set: ' .. tostring(err))
+    else
+      msg = 'Dealer not found.'
+    end
+    say(msg)
+  else
+    say(msg)
+  end
+  local out = M.dealersState(id)
+  out.ok, out.msg = ok, msg
+  return out
+end
+-- The lot's ring: the nearest dealer within ring range (looked up once a second).
+function M.dealerRingTick(pose)
+  if not (S.autoIdx and pose and pose.lat) then return end
+  S.dealerRing = S.dealerRing or { at = -1 }
+  local dealerRing = S.dealerRing
+  if S.clock >= dealerRing.at then
+    dealerRing.at = S.clock + 1
+    local near = fuel.dealers(S.autoIdx, pose.lat, pose.lon, 0.4)[1]
+    dealerRing.s = near and near.station or nil
+  end
+  local s = dealerRing.s
+  if s then
+    local dealers = require('cargoEarth/dealers')
+    marker.drawArea(pose, 'dealer', s.g, dealers.RING_M, s.n, S.clock)
+  end
+end
+
 function M.garagePreview(id, keepCar, captured)
   if S.job then return false, 'Finish the order first' end
   if not captured then
@@ -7744,6 +7858,7 @@ function M.onUpdate(dtReal, dtSim)
       if myHome and myHome.g then marker.drawArea(pose, 'home', myHome.g, home.RADIUS, 'Home', S.clock) end
       local hq = S.career.firm and S.career.firm.hq
       if hq and hq.g then marker.drawArea(pose, 'hq', hq.g, firm.HQ_RADIUS, 'Headquarters', S.clock) end
+      if S.career.garage.started and not S.job and not S.career.employment then M.dealerRingTick(pose) end
       local depot = S.busDepot
       if depot and S.mode == 'bus' and not S.career.employment then
         marker.drawArea(pose, 'busDepot', depot.offer.yard.g, require('cargoEarth/bus').depotRadius(depot.offer),
