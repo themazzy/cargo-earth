@@ -7146,6 +7146,13 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     assert(states[before + 1] and states[before + 1].action == 'capture', 'saved before it was towed')
     advance(core, 12)
     assert(t.place == 'out' and out == t.id, 'and is on the hitch again')
+    -- a load swap right after new damage keeps it too (Codex)
+    advance(core, 12)
+    dmg = dmg + 3000
+    advance(core, 1)
+    before = #states
+    local swapOk = require('cargoEarth/rigs').swapLoad(core, t, nil, nil)
+    assert(swapOk and states[before + 1] and states[before + 1].action == 'capture', 'saved before the load swap')
     -- a flat fixed by a service while it stands parked: the tyres stay new when it comes out (Codex)
     local rigsMod = require('cargoEarth/rigs')
     local held = out

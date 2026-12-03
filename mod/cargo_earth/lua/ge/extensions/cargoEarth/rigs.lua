@@ -95,6 +95,13 @@ end
 -- Put the stock load on the trailer on your hitch, or take it off (n nil): the trailer is spawned again in its loaded
 -- (or empty) stock config and coupled. True, or false and why. The job waits until it is on the hitch again.
 function M.swapLoad(core, t, cargoId, n)
+  -- dents not kept yet are saved first: the trailer is replaced (Codex). 'wait' until they are.
+  local l, old = live[t.id], trailers.poolVid(t.id)
+  if old and l and l.vid == old and not l.fresh and (l.snapAt or l.capturing) then
+    l.snapAt, l.capturing = nil, true
+    if damage.captureTrailer(core.G, old, t, function() l.capturing = nil end) and l.capturing then return false, 'wait' end
+    l.capturing = nil
+  end
   local e = pool.entry(t)
   if not e then return false, 'Unknown trailer.' end
   local opt = n and pool.loadOptions(e, cargoId)[n]
@@ -152,6 +159,7 @@ end
 function M.stow(core, t, after)
   local vid = trailers.poolVid(t.id)
   local l = live[t.id]
+  if t.dropPending then t.load, t.dropPending = nil, nil end   -- it comes out empty next time
   local function gone()
     if vid == nil or trailers.poolVid(t.id) == vid then trailers.parkPool(t.id) end
     if after then after() end
@@ -284,6 +292,11 @@ function M.tick(core, dt)
             t.repair = math.min(round5(pool.value(t) * garage.REPAIR_CAP), round5(t.damageOwed))
             l.snapAt = clock + M.SNAP_AFTER_S
           end
+        end
+        -- a load taken off a cancelled job, waiting for the dents to be kept first
+        if t.dropPending and not l.capturing and not l.snapAt then
+          local ok, why = M.swapLoad(core, t, nil, nil)
+          if why ~= 'wait' then t.dropPending = nil if not ok then t.load = nil end end
         end
         -- the dents are kept (a snapshot), so the trailer keeps them when it is taken out again
         if l.snapAt and clock >= l.snapAt and not l.fresh then
@@ -702,6 +715,7 @@ function M.loadWork(core, job, unload)
   -- the load comes on or off only with the trailer on your hitch here (no paid drop with the trailer left behind)
   if not trailers.poolCoupled(t.id, playerId(core)) then S.freightStatus = 'Couple your trailer.' return false end
   local ok, why = M.swapLoad(core, t, job.cargo, want)
+  if why == 'wait' then S.freightStatus = unload and 'Unloading…' or 'Loading…' return false end
   state.command, state.sentAt = command, S.clock
   S.freightStatus = ok and (unload and 'Unloading…' or 'Loading…') or ('The load could not be put on: ' .. why)
   return false
@@ -713,7 +727,9 @@ function M.dropLoad(core, job)
   if not (t and t.load) then return end
   -- on your hitch it is spawned again empty; standing elsewhere, it comes out empty the next time it is taken
   if t.place == 'out' and trailers.poolCoupled(t.id, playerId(core)) then
-    if not M.swapLoad(core, t, nil, nil) then t.load = nil end
+    local ok, why = M.swapLoad(core, t, nil, nil)
+    if why == 'wait' then t.dropPending = true   -- taken off once its dents are kept (M.tick)
+    elseif not ok then t.load = nil end
   else
     t.load = nil
   end
