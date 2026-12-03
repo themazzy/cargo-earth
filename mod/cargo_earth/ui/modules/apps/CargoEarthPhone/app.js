@@ -2089,8 +2089,8 @@ angular.module('beamng.apps')
             '<button class="cep-sm" style="margin-top:6px" ng-if="!nc.d.dealer.here && !nc.d.dealer.factory" ng-click="ndo(\'route\', nc.d.dealer.id)">Route</button>' +
             '<div class="cep-sub" ng-if="nc.d.dealer.factory">{{ nc.d.dealer.deliver ? "+10 %, delivered home or to the HQ." : "Delivered only. Get a home or HQ first." }}</div>' +
             '<div class="cep-sub" ng-if="!nc.d.dealer.here && !nc.d.dealer.factory">{{ nc.d.dealer.deliver ? "Buy on the lot, or have it delivered." : "Buy on the lot." }}</div></div>' +
-          '<label class="cep-sub" ng-if="nc.d.tradeIn > 0 && !nc.d.dealer.factory"><input type="checkbox" ng-model="purchase.keep"> Keep my current car</label>' +
-          '<div class="cep-sub" ng-if="nc.d.tradeIn > 0 && !purchase.keep && !nc.d.dealer.factory">Trade-in: {{ fmt.money(nc.d.tradeIn) }}</div>' +
+          '<label class="cep-sub" ng-if="nc.d.tradeIn > 0 && !nc.d.dealer.factory"><input type="checkbox" ng-model="purchase.keep" ng-disabled="nc.d.full"> Keep my current car (sent home)</label>' +
+          '<div class="cep-sub" ng-if="nc.d.tradeIn > 0 && (!purchase.keep || nc.d.full) && !nc.d.dealer.factory">Trade-in: {{ fmt.money(nc.d.tradeIn) }}</div>' +
           '<div class="cep-sub" ng-if="nc.d.debt > 0" style="color:var(--tomato)">Pay your debt first ({{ fmt.money(nc.d.debt) }}).</div>' +
           '<div class="cep-chips" role="group" aria-label="Vehicle type" ng-if="nc.d.dealer.cars.length">' +
             '<button class="cep-chip" ng-if="!nc.d.dealer.factory" ng-class="{on: !nc.order}" ng-click="nc.order = false">In stock</button>' +
@@ -2138,8 +2138,9 @@ angular.module('beamng.apps')
           '<div class="cep-row"><button class="cep-sm ghost" ng-click="goHome()">‹ Back</button>' +
             '<input class="cep-input" placeholder="Find a car" aria-label="Find a car" ng-model="cf.text">' +
             '<button class="cep-sm" ng-click="loadCars()">Search</button></div>' +
-          '<label class="cep-sub" ng-if="market.tradeIn > 0 && !g.preview"><input type="checkbox" ng-model="purchase.keep"> Keep my current car</label>' +
-          '<div class="cep-sub" ng-if="market.tradeIn > 0 && !purchase.keep && !g.preview"><span ng-if="market.repair">Before repairs {{ fmt.money(market.tradeGross) }}, repair bill {{ fmt.money(market.repair) }}<br></span>Trade-in credit: {{ fmt.money(market.tradeIn) }}</div>' +
+          '<label class="cep-sub" ng-if="market.tradeIn > 0 && !g.preview"><input type="checkbox" ng-model="purchase.keep" ng-disabled="market.full"> Keep my current car (sent home)</label>' +
+          '<div class="cep-sub" ng-if="market.tradeIn > 0 && !g.preview && market.full">No free spot at home: trade it in.</div>' +
+          '<div class="cep-sub" ng-if="market.tradeIn > 0 && (!purchase.keep || market.full) && !g.preview"><span ng-if="market.repair">Before repairs {{ fmt.money(market.tradeGross) }}, repair bill {{ fmt.money(market.repair) }}<br></span>Trade-in credit: {{ fmt.money(market.tradeIn) }}</div>' +
           '<div class="cep-sub" ng-if="market.debt > 0" style="color:var(--tomato)">Pay your debt first ({{ fmt.money(market.debt) }}).</div>' +
           '<div class="cep-sub" ng-if="g.preview">Go back to your car to look at another one.</div>' +
           // filters: tap to pick (no typing needed); counts follow the other filters
@@ -2171,13 +2172,18 @@ angular.module('beamng.apps')
             '<div class="cep-pills"><span>{{ fmt.int(c.km) }} km</span><span>Condition {{ fmt.cond(c.condition) }}</span>' +
               '<span ng-if="c.missing !== undefined && c.missing !== null" ng-class="{warn: c.missing > 0}">{{ c.missing }} parts missing</span>' +
               '<span ng-repeat="f in c.faults track by f.id" class="warn" title="{{ f.text }} Fixing it: about {{ fmt.money(f.cost) }}.">{{ f.name }}</span></div>' +
-            '<div class="cep-sub cep-market-expiry">{{ c.held ? "Reserved during your test drive" : "Expires in " + carExpiry(c) + " of play" }}</div>' +
+            '<div class="cep-sub" ng-if="c.at">Seller: {{ c.at.n }}<span ng-if="c.at.town">, {{ c.at.town }}</span><span ng-if="c.at.km !== undefined && c.at.km !== null"> · {{ c.at.km }} km</span>' +
+              '<b ng-if="c.here && c.at" style="color:var(--ok)"> · You are here</b></div>' +
+            '<div class="cep-sub cep-market-expiry">{{ c.held ? "Reserved during your test drive" : c.reserved ? "Kept for you (Route set)" : "Expires in " + carExpiry(c) + " of play" }}</div>' +
             '<div class="cep-time" style="height:4px;margin-top:5px" ng-class="{warn: c.condition < 0.6, late: c.condition < 0.35}"><i ng-style="{width: (c.condition * 100) + \'%\'}"></i></div></div>' +
             // while looking at a car, only that car can be bought (from the card above) and the deal is fixed
             '<div class="cep-market-actions" style="align-items:stretch" ng-if="!g.preview">' +
-            '<button class="cep-sm" ng-class="{ghost: carPrice(c) > market.money}" ng-click="buyCar(c.id)">' +
-              'Buy {{ fmt.money(carPrice(c)) }}</button>' +
-            '<button class="cep-sm ghost" ng-click="look(c.id)">Look at it</button></div>' +
+            '<button class="cep-sm" ng-if="c.at && !c.here" ng-click="gdo(\'usedRoute\', c.id)">Route to the seller</button>' +
+            '<button class="cep-sm" ng-class="{ghost: !c.here || carPrice(c) > market.money}" ng-disabled="!c.here" ng-click="buyCar(c.id)">' +
+              'Buy {{ fmt.money(carPrice(c)) }}{{ c.here ? "" : " · at the seller" }}</button>' +
+            '<button class="cep-sm ghost" ng-disabled="!c.here" ng-click="look(c.id)">Look at it</button>' +
+            '<button class="cep-sm ghost" ng-repeat="t in c.deliver track by t.to" ng-click="gdo(\'usedDeliver\', c.id, t.to)" ' +
+              'title="Delivered, +15 %">{{ t.name }} {{ fmt.money(c.deliverPrice) }}</button></div>' +
             '<button class="cep-sm ghost" style="flex:0 0 100%;min-height:26px;padding:4px" ng-if="cf.detail !== c.id" ' +
               'ng-click="cf.detail = c.id">Details ▾</button>' +
             '<div class="cep-cardetail" ng-if="cf.detail === c.id">' +
@@ -3679,7 +3685,7 @@ angular.module('beamng.apps')
         var seconds = Math.max(0, car.leftS || 0)
         return Math.floor(seconds / 60) + ':' + ('0' + (seconds % 60)).slice(-2)
       }
-      scope.carPrice = function (car) { return car.price - (scope.purchase.keep ? 0 : (scope.market.tradeIn || 0)) }
+      scope.carPrice = function (car) { return car.price - (scope.purchase.keep && !scope.market.full ? 0 : (scope.market.tradeIn || 0)) }
       // the used-car list: vehicle kinds (type, cargo, jobs for the ?) and the tap filters
       scope.kindOf = function (car) {
         var kinds = scope.market.kinds || (scope.nc && scope.nc.d.kinds) || []
@@ -3736,8 +3742,9 @@ angular.module('beamng.apps')
         car.specRows = { src: i, list: rows }
         return rows
       }
-      scope.buyCar = function (id) { scope.gdo('buyListing', id, scope.purchase.keep || !scope.market.tradeIn) }
-      scope.look = function (id) { scope.gdo('preview', id, scope.purchase.keep || !scope.market.tradeIn) } // stays on the car list
+      var keepIt = function () { return (scope.purchase.keep && !scope.market.full) || !scope.market.tradeIn }
+      scope.buyCar = function (id) { scope.gdo('buyListing', id, keepIt()) }
+      scope.look = function (id) { scope.gdo('preview', id, keepIt()) } // stays on the car list
       scope.openCars = function () { scope.gview = 'cars'; scope.loadCars() }
       // Garage → New cars: dealers near you and the picked one's new cars
       var newPollAt = 0, newBusy = false
@@ -3762,7 +3769,7 @@ angular.module('beamng.apps')
       scope.openNew = function () { scope.gview = 'new'; scope.loadNew() }
       scope.pickDealer = function (id) { scope.nc.id = id; scope.nc.kind = null; scope.nc.order = false; scope.loadNew() }
       scope.ndo = function (name, id, c) {
-        var keep = scope.purchase.keep || !scope.nc.d.tradeIn
+        var keep = (scope.purchase.keep && !scope.nc.d.full) || !scope.nc.d.tradeIn
         var args = c ? [name, id, c.model, c.key, keep] : [name, id]
         scope.nc.busy = true
         lua('dealersDo', args, function (r) {
@@ -3781,7 +3788,7 @@ angular.module('beamng.apps')
           if (r && r.msg) scope.g = angular.extend({}, scope.g, { msg: r.msg })
         })
       }
-      scope.newPrice = function (c) { return c.price - (scope.purchase.keep ? 0 : (scope.nc.d.tradeIn || 0)) }
+      scope.newPrice = function (c) { return c.price - (scope.purchase.keep && !scope.nc.d.full ? 0 : (scope.nc.d.tradeIn || 0)) }
       scope.hasOrders = function () {
         return ((scope.nc.d.dealer && scope.nc.d.dealer.cars) || []).some(function (c) { return c.order })
       }

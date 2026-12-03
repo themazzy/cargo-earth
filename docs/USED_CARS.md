@@ -1,0 +1,24 @@
+# Used cars at real sellers
+
+Jan (2026-12-03): used cars work like the new ones. Code: `cargoEarth/usedsale.lua` (pure) and `cargoEarth/usedshow.lua`
+(the car by the road), wired in core (`garageDealer`, `garageBuyListing`, `garagePreview`, `usedRoute`, `usedDeliver`,
+`usedSellerTick`).
+
+- **Seller:** each listing gets a real address (the courier's address rows) 1-15 km from you. When you've moved more
+  than 30 km away (or teleported), it gets a new one, unless you set the route to it.
+- **Route to the seller:** sets the GPS and keeps the listing for you for 60 min of play, even past its expiry. A ring
+  marks the seller.
+- **On the spot:** within 300 m (and close or slow), the car is put by the road at the address, the way a tow job's car
+  is:
+  - It goes only on a streamed road's curb, on ground near the road's height with headroom (not in or on a building).
+  - No other vehicle can be there, you included. Up to 7 places along the road are tried.
+  - The ground must stay the same for 1 s.
+  - It's watched for 3 s after it is put down.
+  - It's taken away beyond 600 m (driving off or teleporting), when the listing is gone, or during a test drive.
+- **Buy and Look at it** work only within 150 m of the seller. Buying turns your car into it (Jan chose A), then it's
+  moved to where the car stood.
+  - **Keep my current car:** the old one goes home (My cars). It's greyed out when no spot is free; then you trade it in.
+  - The same Keep rule now applies at new-car dealers.
+- **Delivery:** home or HQ at +15 %, with no other fee. It waits in My cars with its km, condition and faults. Its
+  missing parts are worked out when you first drive it.
+- **No addresses known** (no helper data): a listing has no seller and can be bought anywhere, as before.

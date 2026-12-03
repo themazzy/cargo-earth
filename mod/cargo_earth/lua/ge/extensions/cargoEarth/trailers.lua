@@ -1077,6 +1077,8 @@ local function ground(p, refZ)
   return vec3(p.x, p.y, z + 0.5)
 end
 
+M.groundAt, M.vehicleIn, M.PARK_CMD = ground, vehicleIn, PARK_CMD   -- (cargoEarth/usedshow puts a seller's car down)
+
 M.HIDE_UP_M = 500      -- staged cars are spawned this high above the player, out of sight
 M.HIDE_AFTER_S = 2.5   -- and hidden (physics off) this long after, once their crumple is done
 M.PLACE_M = 300        -- they are put by the road when the player is this close to the pickup...
