@@ -1992,7 +1992,7 @@ angular.module('beamng.apps')
           '<div class="cep-li" ng-repeat="p in g.parts.items track by p.part"><div style="min-width:0">' +
             '<div class="cep-name" style="white-space:normal">{{ p.name }}</div><small>' +
               '<span ng-if="p.buy">Buy ×{{ p.buy }} </span><span ng-if="p.fit">Fit spare ×{{ p.fit }} </span>' +
-              '<span ng-if="p.keep">Keep as spare ×{{ p.keep }}</span></small></div>' +
+              '<span ng-if="p.keep">Keep as spare ×{{ p.keep }}</span><span ng-if="p.new"> · New, no wear</span></small></div>' +
             '<b ng-if="p.cost">{{ fmt.money(p.cost) }}</b></div>' +
         '</div>' +
         '<div ng-if="g.parts" class="cep-actionbar" aria-label="Parts checkout actions">' +

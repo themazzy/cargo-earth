@@ -188,6 +188,43 @@ function M.service(c, car, ids, factor, where)
   return true, string.format('Serviced %s (%s) for %d CZK.', car.name or 'the car', table.concat(names, ', '), cost), cost
 end
 
+-- A new engine or gearbox from the parts shop (cargoEarth/garage.wearSwaps): what it renews, and the least such a part
+-- costs (Jan: never cheaper than the rebuild it replaces; a new part costs NEW_PART times the job).
+M.RENEWS = { engine = { 'engine', 'oil', 'coolant' }, gearbox = { 'gearbox', 'clutch' } }
+M.REBUILD = { engine = { 'engine' }, gearbox = { 'gearbox', 'clutch' } }
+M.NEW_PART = 1.5
+function M.newPartFloors(car)
+  if not car or M.electric(car) then return nil end
+  local out = {}
+  for kind, ids in pairs(M.REBUILD) do
+    local sum = 0
+    for _, id in ipairs(ids) do sum = sum + M.cost(car, id) end
+    out[kind] = round5(sum * M.NEW_PART)
+  end
+  return out
+end
+
+-- The wear of what a kind renews: { id = km }, to keep with a part taken off (and put back when it is fitted again).
+function M.partWear(car, kind)
+  local s, out = M.ensure(car), {}
+  for _, id in ipairs(M.RENEWS[kind] or {}) do if byId[id] then out[id] = s[id] or 0 end end
+  return out
+end
+
+-- Fit an engine or gearbox: new (wear nil: as new), or a used one with its kept wear. The old part's faults and
+-- breakdown go with it.
+function M.fitPart(car, kind, wear)
+  local s, ids = M.ensure(car), M.RENEWS[kind] or {}
+  local b = car.breakdown
+  for _, id in ipairs(ids) do
+    if byId[id] and s[id] ~= nil then
+      s[id] = wear and (tonumber(wear[id]) or s[id]) or 0
+      faults.serviced(car, id)
+      if type(b) == 'table' and b.id == id then car.breakdown = nil end
+    end
+  end
+end
+
 -- A breakdown of the most overdue item: { id, text, cost (what the roadside help costs), wheel, v }.
 -- wheel: which wheel fails (tyres, brakes), counted in the car's own wheel list (the game side wraps it round).
 function M.breakdown(car, rnd)

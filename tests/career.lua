@@ -966,6 +966,36 @@ test('native parts edits show a priced checkout and charge only on confirmation'
   assert(s.career.garage.car.parts.engine == 'new_engine' and s.career.garage.inventory.old_engine == 1)
 end)
 
+test('a new engine or gearbox from the parts shop is as new, never cheaper than its rebuild; a refitted spare keeps its wear', function()
+  local core, s = partsFixture()
+  local upkeep = require('cargoEarth/upkeep')
+  local g = s.career.garage
+  vehicle.slotPartMap = {['/'] = 'pigeon', ['/pigeon_engine/'] = 'old_engine', ['/pigeon_engine/pigeon_transmission/'] = 'old_box'}
+  g.car.parts = copy(vehicle.slotPartMap)
+  local w = upkeep.ensure(g.car)
+  w.engine, w.oil, w.gearbox, w.clutch = 60000, 3000, 19000, 30000
+  g.car.breakdown = { id = 'engine', text = 'x', cost = 10 }
+  local floors = upkeep.newPartFloors(g.car)
+  assert(floors.engine == 1000 and floors.gearbox == 1335, floors.engine .. ' ' .. floors.gearbox)
+  core.garageDo('openParts')
+  vehicle.data = {}
+  vehicle.slotPartMap = {['/'] = 'pigeon', ['/pigeon_engine/'] = 'new_engine', ['/pigeon_engine/pigeon_transmission/'] = 'old_box'}
+  local checkout = core.garageState().parts
+  assert(checkout and checkout.canBuy and checkout.cost >= floors.engine, 'a new engine costs at least its rebuild: ' .. tostring(checkout and checkout.cost))
+  core.garageDo('buyParts', checkout.revision)
+  assert(g.car.parts['/pigeon_engine/'] == 'new_engine' and s.career.money == 10000 - checkout.cost)
+  assert(w.engine == 0 and w.oil == 0 and w.gearbox == 19000 and not g.car.breakdown, 'the new engine is as new')
+  assert(g.spareWear.old_engine[1].engine == 60000, 'the old one keeps its wear')
+  -- the old engine fitted again from the spares: free, and as worn as it was
+  core.garageDo('openParts')
+  vehicle.slotPartMap = {['/'] = 'pigeon', ['/pigeon_engine/'] = 'old_engine', ['/pigeon_engine/pigeon_transmission/'] = 'old_box'}
+  local money = s.career.money
+  checkout = core.garageState().parts
+  core.garageDo('buyParts', checkout.revision)
+  assert(s.career.money == money and w.engine == 60000 and w.oil == 3000, 'no free rebuild by swapping spares')
+  assert(g.spareWear.new_engine[1].engine == 0 and not g.spareWear.old_engine)
+end)
+
 test('parts pricing errors preserve checkout and an unpaid configuration can be discarded', function()
   local core, s = partsFixture()
   core.garageDo('openParts')

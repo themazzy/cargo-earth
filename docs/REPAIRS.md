@@ -105,6 +105,10 @@ the cars' mileage are real), keeping the low prices, so upkeep is now about 0.09
 | Gearbox | 20,000 km (80,000) | 445 | drags (2 h job) | shop, home, HQ |
 | Engine overhaul | 62,500 km (250,000) | 665 | low power, misfires (3 h job) | shop, home, HQ |
 
+- A new engine or gearbox bought in the Parts shop is as new (engine: engine, oil, coolant; gearbox: gearbox, clutch)
+  and clears that breakdown. It never costs less than 1.5x its rebuild (`upkeep.newPartFloors`: engine 1,000, gearbox
+  1,335 CZK for a car), so it is no cheap way round an overhaul. The part taken off keeps its wear as a spare
+  (`garage.spareWear`), and fitting it again brings that wear back.
 - The clutch, gearbox and engine weaken in the car from 70 % of their interval, down to *worn* when due. This uses
   the game's own part condition (`upkeep.nativeWear` → `faults.native` → `gamecar.applyCondition`). It's applied again
   whenever the wear moves a step (0.05). The clutch is now its own device group (`FAULT` clutch), separate from the gearbox.

@@ -5964,7 +5964,8 @@ local function quoteParts()
     return garage.partsQuote(M.G, S.career.garage.inventory, S.parts.before, v, S.career.garage.salvage,
       S.career.garage.car and S.career.garage.car.paidParts,
       S.career.garage.car and S.career.garage.car.salvageParts,
-      S.career.garage.car and garage.ownShare(S.career.garage.car))
+      S.career.garage.car and garage.ownShare(S.career.garage.car),
+      S.career.garage.car and require('cargoEarth/upkeep').newPartFloors(S.career.garage.car))
   end)
   if not ok then
     if S.parts.quoteError ~= tostring(quote) then
@@ -6053,6 +6054,34 @@ local function buyParts(revision)
     end
     g.damageBaseline, g.carriedRepair, g.lastDamage, g.restoringDamage = nil, g.repair or 0, 0, nil
   end
+  -- a new engine or gearbox is as new; one taken off keeps its wear with the spare, and brings it back when refitted
+  local upkeep = require('cargoEarth/upkeep')
+  local function dup(t)
+    if type(t) ~= 'table' then return t end
+    local o = {}
+    for k, v in pairs(t) do o[k] = dup(v) end
+    return o
+  end
+  local wearWas = { service = dup(car.service), faults = dup(car.faults), breakdown = car.breakdown, spare = dup(g.spareWear) }
+  local bought = {}
+  for _, it in ipairs(quote.items or {}) do if (it.buy or 0) > 0 then bought[it.part] = it.buy end end
+  for _, w in ipairs(garage.wearSwaps(parts, g.car.parts)) do
+    local kept = upkeep.partWear(car, w.kind)
+    local wear
+    if (bought[w.new] or 0) > 0 then
+      bought[w.new] = bought[w.new] - 1
+    else
+      local list = g.spareWear and g.spareWear[w.new]
+      wear = list and table.remove(list) or upkeep.partWear(car, w.kind)   -- a spare with no wear kept: as worn as now
+      if list and #list == 0 then g.spareWear[w.new] = nil end
+    end
+    upkeep.fitPart(car, w.kind, wear)
+    if w.old then
+      g.spareWear = g.spareWear or {}
+      g.spareWear[w.old] = g.spareWear[w.old] or {}
+      table.insert(g.spareWear[w.old], kept)
+    end
+  end
   c.money, g.spent, g.inventory, g.salvage = (money or 0) - quote.cost, (spent or 0) + quote.cost, quote.inventory, quote.salvage
   g.car.paidParts, g.car.salvageParts = quote.paid, quote.fittedSalvage
   if (quote.invest or 0) ~= 0 then g.car.partsPaid = (partsPaid or 0) + quote.invest end
@@ -6061,6 +6090,7 @@ local function buyParts(revision)
     c.money, g.spent, g.inventory, g.car.config, g.car.parts, g.salvage, g.car.paidParts, g.car.salvageParts = money, spent, inventory, config, parts, salvage, paid, fitted
     g.car.partsPaid = partsPaid
     g.damageBaseline, g.carriedRepair, g.lastDamage, car.partsRestore = damageWas[1], damageWas[2], damageWas[3], damageWas[4]
+    car.service, car.faults, car.breakdown, g.spareWear = wearWas.service, wearWas.faults, wearWas.breakdown, wearWas.spare
     economy.reconcile(c, 'parts', 'Purchase not saved, refunded')
     return false, 'The purchase could not be saved. Try again.'
   end
