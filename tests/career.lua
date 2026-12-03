@@ -7035,7 +7035,7 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   core.G.vehicleState = nil
 end)
 
-local failTrailer = false
+local failTrailer, deferTrailer = false, nil
 test('trailers like cars: a breakdown on the trailer, its fixes, dents kept until repaired, tow with it', function()
   local core, s = fresh()
   local c = s.career
@@ -7065,6 +7065,11 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
   core.G.vehicleState = function(action, path, token, vid)
     states[#states + 1] = { action = action, vid = vid, data = disk[path] }
     if action == 'capture' and vid == 77 and failTrailer then snapshots.complete(token, vid, false) return true end
+    if action == 'capture' and vid == 77 and deferTrailer then
+      disk[path] = { format = 'v2', dents = true }
+      deferTrailer[#deferTrailer + 1] = token
+      return true
+    end
     if action == 'capture' then disk[path] = { format = 'v2', dents = true } end
     snapshots.complete(token, vid or 1, true)
     return true
@@ -7187,11 +7192,29 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     rigsMod.act(core, 'service', t.id)
     assert(not t.breakdown and t.restoreSkip, 'tyre exclusions kept while parked')
     t.place, out = svc, held
-    -- a pause right after new damage keeps it too (Codex); a failed trailer capture stops the pause
+    -- parked while its dents are still being kept: a pause waits for them (Codex)
     advance(core, 12)
+    deferTrailer = {}
     dmg = dmg + 3000
     advance(core, 1)
+    core.trailerDo('park', t.id)
+    assert(t.place ~= 'out' and out, 'still in the world until its dents are kept')
+    core.settingsDo('pause')
+    assert(not s.pendingCareer, 'the pause waits for the parked trailer')
+    local waiting = deferTrailer
+    deferTrailer = nil
+    for _, token in ipairs(waiting) do snapshots.complete(token, 77, true) end
+    assert(not out, 'parked once kept')
+    assert(s.pendingCareer, 'then the pause goes on')
+    s.pendingCareer = nil
+    tp = core.trailerDo('takeOut', t.id)
+    assert(t.place == 'out' and out, tostring(tp and tp.msg))
+    -- a pause right after new damage keeps it too (Codex); a failed trailer capture stops the pause
+    advance(core, 12)
     failTrailer = true
+    dmg = dmg + 3000
+    advance(core, 1)
+    advance(core, 10)   -- the capture at once and the settled one both fail: still pending (Codex)
     core.settingsDo('pause')
     failTrailer = false
     assert(not s.pendingCareer and not s.pauseSaving, 'a failed trailer capture leaves the career running')

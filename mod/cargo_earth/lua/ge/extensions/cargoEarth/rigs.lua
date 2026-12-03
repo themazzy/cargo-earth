@@ -23,6 +23,16 @@ local last = {}     -- [pool id] = last damage number read (this session)
 -- left new), quiet (damage read again from then), snapAt (a snapshot is taken then) }.
 local live = {}
 local clock = 0
+
+-- Keep a trailer's dents now; when it fails (or times out) it stays pending and is tried again a bit later (Codex).
+local function keep(core, vid, t, l)
+  l.capturing = true
+  local function done(ok)
+    l.capturing = nil
+    if not ok and not l.snapAt and live[t.id] == l then l.snapAt = clock + M.SNAP_AFTER_S end
+  end
+  if not damage.captureTrailer(core.G, vid, t, done) then done(false) end
+end
 M.SNAP_AFTER_S = 3        -- a snapshot this long after the last new damage
 M.SETTLE_S = 1            -- after a spawn or reset, the dents go back on this long after the trailer is on the hitch
 M.SETTLE_MAX_S = 5        -- ...or this long after it appeared, hitched or not
@@ -161,11 +171,12 @@ function M.stow(core, t, after)
   local l = live[t.id]
   if t.dropPending then t.load, t.dropPending = nil, nil end   -- it comes out empty next time
   local function gone()
+    if l and l.vid == vid then l.capturing = nil end
     if vid == nil or trailers.poolVid(t.id) == vid then trailers.parkPool(t.id) end
     if after then after() end
   end
   if vid and l and l.vid == vid and not l.fresh and (l.snapAt or l.capturing) then
-    l.snapAt = nil
+    l.snapAt, l.capturing = nil, true   -- a pause meanwhile waits for it (it may already count as parked)
     if damage.captureTrailer(core.G, vid, t, gone) then return end
   end
   gone()
@@ -177,7 +188,8 @@ function M.flush(core, done)
   local S = core.state()
   local list = {}
   for _, t in ipairs(pool.list(S.career)) do
-    local l, vid = live[t.id], t.place == 'out' and trailers.poolVid(t.id) or nil
+    -- not only those out: one just parked or left is still in the world until its dents are kept (Codex)
+    local l, vid = live[t.id], trailers.poolVid(t.id)
     if vid and l and l.vid == vid and not l.fresh and (l.snapAt or l.capturing) then list[#list + 1] = { t = t, vid = vid, l = l } end
   end
   if #list == 0 then return false end
@@ -295,10 +307,7 @@ function M.tick(core, dt)
             t.damageOwed = (tonumber(t.damageOwed) or t.repair or 0) + (dmg - before) * garage.REPAIR_PER_DAMAGE
             t.repair = math.min(round5(pool.value(t) * garage.REPAIR_CAP), round5(t.damageOwed))
             -- kept at once (a reset right after the crash would erase it, Codex), and again once it has settled
-            if not l.capturing then
-              l.capturing = true
-              if not damage.captureTrailer(core.G, vid, t, function() l.capturing = nil end) then l.capturing = nil end
-            end
+            if not l.capturing then keep(core, vid, t, l) end
             l.snapAt = clock + M.SNAP_AFTER_S
           end
         end
@@ -309,8 +318,8 @@ function M.tick(core, dt)
         end
         -- the dents are kept (a snapshot), so the trailer keeps them when it is taken out again
         if l.snapAt and clock >= l.snapAt and not l.fresh then
-          l.snapAt, l.capturing = nil, true
-          if not damage.captureTrailer(core.G, vid, t, function() l.capturing = nil end) then l.capturing = nil end
+          l.snapAt = nil
+          keep(core, vid, t, l)
         end
       end
     end
