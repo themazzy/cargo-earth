@@ -32,8 +32,10 @@ function M.playerId()
   return v and v:getID() or nil
 end
 
-function M.vehicleState(action, path, token)
-  local car = playerVeh()
+-- vid: another vehicle (your own trailer, cargoEarth/rigs); nil for the player's car.
+function M.vehicleState(action, path, token, vid)
+  local car
+  if vid then car = getObjectByID and getObjectByID(vid) else car = playerVeh() end
   if not car then return false end
   car:queueLuaCommand(string.format(
     'extensions.load("cargoEarth_vehicleState"); extensions.cargoEarth_vehicleState.run(%q, %q, %d)', action, path, token))
@@ -659,9 +661,11 @@ function M.spawn(model, key, config, vehicleId, position)
   M.watchSeat()
 end
 
-function M.repair()
-  local v = playerVeh()
-  if not v then error('no player vehicle') end
+-- vid: another vehicle (your own trailer); nil for the player's car.
+function M.repair(vid)
+  local v
+  if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end
+  if not v then error('no vehicle') end
   if v.resetBroken then v:resetBroken() else v:queueLuaCommand('recovery.startRecovering() recovery.stopRecovering()') end
 end
 
@@ -677,8 +681,8 @@ local FLOORS = { combustionEngine = 0.4, frictionClutch = 0.5, centrifugalClutch
   dctGearbox = 0.5, manualGearbox = 0.88, automaticGearbox = 0.88, cvtGearbox = 0.88, sequentialGearbox = 0.88,
   rangeBox = 0.88, differential = 0.85, splitShaft = 0.85, shaft = 0.95, supercharger = 0.6,
   torsionReactor = 0, multiShaft = 0, viscousClutch = 0, genericTorqueProvider = 0, electricMotor = 0 }
-local FAULT = { combustionEngine = 'engine', frictionClutch = 'gearbox', centrifugalClutch = 'gearbox',
-  torqueConverter = 'gearbox', dctGearbox = 'gearbox', manualGearbox = 'gearbox', automaticGearbox = 'gearbox',
+local FAULT = { combustionEngine = 'engine', frictionClutch = 'clutch', centrifugalClutch = 'clutch',
+  torqueConverter = 'clutch', dctGearbox = 'gearbox', manualGearbox = 'gearbox', automaticGearbox = 'gearbox',
   cvtGearbox = 'gearbox', sequentialGearbox = 'gearbox' }
 if not partCondition or not partCondition.initConditions then return end
 local parts
@@ -697,7 +701,10 @@ if want and v and v.data and v.data.activeParts and v.data.activePartsData then
           found[owner] = f
           local floor = FLOORS[row[1]] or 1
           if floor > f.floor then f.floor = floor end
-          local lvl = FAULT[row[1]] and want[FAULT[row[1]]]
+          local kind = FAULT[row[1]]
+          local lvl = kind and want[kind]
+          -- a clutch also wears with a worn "clutch and gearbox" (a used car's fault)
+          if kind == 'clutch' and want.gearbox and (not lvl or want.gearbox < lvl) then lvl = want.gearbox end
           if lvl and lvl < f.level then f.level = lvl end
         end
       end
@@ -728,13 +735,55 @@ function M.applyCondition(km, condition, faults)
   local v = playerVeh()
   if not v or not v.queueLuaCommand then return end
   local want = 'nil'
-  if type(faults) == 'table' and (faults.engine or faults.gearbox) then
-    want = string.format('{ engine = %s, gearbox = %s }', faults.engine and luaNum(faults.engine) or 'nil',
-      faults.gearbox and luaNum(faults.gearbox) or 'nil')
+  if type(faults) == 'table' and (faults.engine or faults.gearbox or faults.clutch) then
+    want = string.format('{ engine = %s, gearbox = %s, clutch = %s }', faults.engine and luaNum(faults.engine) or 'nil',
+      faults.gearbox and luaNum(faults.gearbox) or 'nil', faults.clutch and luaNum(faults.clutch) or 'nil')
   end
   local brakes = luaNum(type(faults) == 'table' and faults.brakes or 1)
+  M.applyChassis(faults)
   v:queueLuaCommand(string.format(FAULT_VLUA, want, math.floor((km or 0) * 1000),
     math.max(0, math.min(1, condition or 1)), brakes))
+end
+
+-- Worn shocks and steering (cargoEarth/upkeep wear): the dampers (found the way the game's partCondition finds them:
+-- velocity-split damping with a rebound) lose damping, the steering racks move slower, and a steering breakdown sets
+-- the wheels a little off centre (`pull`, a share of full lock) so the car pulls. The car's own values are kept the first
+-- time, so 1 puts them back as new. Run again after a reset (the game puts the beams back).
+local CHASSIS_VLUA = [==[
+local susp, steer, pull = %s, %s, %s
+if v and v.data and v.data.beams and obj and obj.setBeamSpringDamp then
+  local keep = cargoEarthShocks
+  if not keep and susp < 1 then
+    keep = {}
+    for _, b in pairs(v.data.beams) do
+      if b.cid and b.beamDampRebound and b.beamDampRebound > 0 and b.beamDampFast and b.beamDampVelocitySplit
+          and b.beamDampVelocitySplit < math.huge and b.beamDampReboundFast and tonumber(b.beamSpring) and tonumber(b.beamDamp) then
+        keep[#keep + 1] = { cid = b.cid, spring = b.beamSpring, damp = b.beamDamp, rebound = b.beamDampRebound }
+      end
+    end
+    cargoEarthShocks = keep
+  end
+  for _, d in ipairs(keep or {}) do obj:setBeamSpringDamp(d.cid, d.spring, d.damp * susp, -1, d.rebound * susp) end
+end
+if hydros and hydros.hydros then
+  for _, h in ipairs(hydros.hydros) do
+    if h.inputSource == 'steering_input' and h.cOut and h.cIn and h.inRate and h.outRate then
+      local o = h.cargoEarthOrig
+      if not o then o = { cOut = h.cOut, cIn = h.cIn, inRate = h.inRate, outRate = h.outRate } h.cargoEarthOrig = o end
+      local shift = pull * ((h.outLimit or 1) - (h.center or 1))
+      h.cOut, h.cIn = o.cOut + shift, o.cIn + shift
+      h.inRate, h.outRate = o.inRate * steer, o.outRate * steer
+    end
+  end
+end
+]==]
+function M.applyChassis(faults, id)
+  local v = id and getObjectByID and getObjectByID(id) or playerVeh()
+  if not v or not v.queueLuaCommand then return false end
+  faults = type(faults) == 'table' and faults or {}
+  v:queueLuaCommand(string.format(CHASSIS_VLUA, luaNum(faults.suspension or 1), luaNum(faults.steering or 1),
+    luaNum(faults.steeringPull or 0)))
+  return true
 end
 
 -- Worn brakes again after a reset (the game puts the wheels' brake torque back to new on every reset; the engine and
@@ -804,10 +853,17 @@ if kind == 'tyres' and beamstate and type(beamstate.deflateTire) == 'function' t
 elseif kind == 'brakes' and wd and wd.initialBrakeTorque and wd.brakeTorque then
   wd.brakeTorque = wd.initialBrakeTorque * left
   if wd.initialParkingTorque and wd.parkingTorque then wd.parkingTorque = wd.initialParkingTorque * left end
+elseif kind == 'brakesOk' then
+  for _, w in pairs(wheels.wheels) do
+    if w.initialBrakeTorque and w.brakeTorque then w.brakeTorque = w.initialBrakeTorque end
+    if w.initialParkingTorque and w.parkingTorque then w.parkingTorque = w.initialParkingTorque end
+  end
 end
 ]==]
-function M.breakdownApply(kind, wheel, left)
-  local v = playerVeh()
+-- vid: another vehicle (your own trailer); kind 'brakesOk' gives every wheel its full brake back.
+function M.breakdownApply(kind, wheel, left, vid)
+  local v
+  if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end
   if not v or not v.queueLuaCommand then return false end
   v:queueLuaCommand(string.format(WHEEL_VLUA, tostring(kind), math.floor(tonumber(wheel) or 0), luaNum(left)))
   return true

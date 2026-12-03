@@ -966,6 +966,45 @@ test('native parts edits show a priced checkout and charge only on confirmation'
   assert(s.career.garage.car.parts.engine == 'new_engine' and s.career.garage.inventory.old_engine == 1)
 end)
 
+test('a new engine or gearbox from the parts shop is as new, never cheaper than its rebuild; a refitted spare keeps its wear', function()
+  local core, s = partsFixture()
+  local upkeep = require('cargoEarth/upkeep')
+  local g = s.career.garage
+  vehicle.slotPartMap = {['/'] = 'pigeon', ['/pigeon_engine/'] = 'old_engine', ['/pigeon_engine/pigeon_transmission/'] = 'old_box'}
+  g.car.parts = copy(vehicle.slotPartMap)
+  local w = upkeep.ensure(g.car)
+  w.engine, w.oil, w.gearbox, w.clutch = 60000, 3000, 19000, 30000
+  g.car.breakdown = { id = 'engine', text = 'x', cost = 10 }
+  g.car.faults = { engine = 0.6, gearbox = 0.9 }
+  local floors = upkeep.newPartFloors(g.car)
+  assert(floors.engine == 1000 and floors.gearbox == 1335, floors.engine .. ' ' .. floors.gearbox)
+  core.garageDo('openParts')
+  vehicle.data = {}
+  vehicle.slotPartMap = {['/'] = 'pigeon', ['/pigeon_engine/'] = 'new_engine', ['/pigeon_engine/pigeon_transmission/'] = 'old_box'}
+  local checkout = core.garageState().parts
+  assert(checkout and checkout.canBuy and checkout.cost >= floors.engine, 'a new engine costs at least its rebuild: ' .. tostring(checkout and checkout.cost))
+  core.garageDo('buyParts', checkout.revision)
+  assert(g.car.parts['/pigeon_engine/'] == 'new_engine' and s.career.money == 10000 - checkout.cost)
+  assert(w.engine == 0 and w.oil == 0 and w.gearbox == 19000 and not g.car.breakdown, 'the new engine is as new')
+  assert(not g.car.faults.engine and g.car.faults.gearbox == 0.9, 'its old fault went with the old engine')
+  assert(g.spareWear.old_engine[1].engine == 60000, 'the old one keeps its wear')
+  -- the old engine fitted again from the spares: free, and as worn as it was
+  core.garageDo('openParts')
+  vehicle.slotPartMap = {['/'] = 'pigeon', ['/pigeon_engine/'] = 'old_engine', ['/pigeon_engine/pigeon_transmission/'] = 'old_box'}
+  local money = s.career.money
+  checkout = core.garageState().parts
+  core.garageDo('buyParts', checkout.revision)
+  assert(s.career.money == money and w.engine == 60000 and w.oil == 3000, 'no free rebuild by swapping spares')
+  assert(g.car.faults.engine == 0.6 and g.car.breakdown and g.car.breakdown.id == 'engine', 'its misfire and breakdown come back too')
+  -- taken off with nothing in its place: it still keeps its wear as a spare (Codex)
+  core.garageDo('openParts')
+  vehicle.slotPartMap = {['/'] = 'pigeon', ['/pigeon_engine/pigeon_transmission/'] = 'old_box'}
+  checkout = core.garageState().parts
+  core.garageDo('buyParts', checkout.revision)
+  assert(g.spareWear.old_engine and g.spareWear.old_engine[1].engine == 60000, 'kept with the spare')
+  assert(g.spareWear.new_engine and g.spareWear.new_engine[1].engine == 0, "the new one on the shelf stays new")
+end)
+
 test('parts pricing errors preserve checkout and an unpaid configuration can be discarded', function()
   local core, s = partsFixture()
   core.garageDo('openParts')
@@ -2832,28 +2871,49 @@ test('upkeep: wear by km, service at a price, overdue service makes breakdowns l
   local st = upkeep.state(car)
   assert(st.items[1].id == 'oil' and st.items[1].share == 0.6 and not st.items[1].due, 'a starter comes worn')
   assert(upkeep.chance(car, 10) == 0, 'nothing overdue, no breakdowns')
-  upkeep.wear(car, 800)
+  upkeep.wear(car, upkeep.byId.oil.every * 0.5)
   st = upkeep.state(car)
   assert(st.items[1].due and st.items[2].soon == false and st.due >= 1)
   assert(upkeep.chance(car, 100) > 0 and upkeep.chance(car, 100000) == upkeep.MAX_CHANCE)
   assert(upkeep.cost({model = 'us_semi'}, 'oil') == math.floor(upkeep.byId.oil.cost * 3.2 / 5 + 0.5) * 5, 'a tractor costs more')
-  local c = {money = 50}
+  local c = {money = 10}
   local ok, why = upkeep.service(c, car, nil, 1)
   assert(not ok and why:find('Not enough'))
   c.money = 5000
   ok = upkeep.service(c, car, nil, 0.7, 'the headquarters')
-  assert(ok and car.service.oil == 0 and c.money == 5000 - upkeep.cost(car, 'oil', 0.7) - upkeep.cost(car, 'brakes', 0.7))
+  assert(ok and car.service.oil == 0 and c.money == 5000 - upkeep.cost(car, 'oil', 0.7))
   assert(c.accounts.history[1].category == 'upkeep')
   -- a breakdown: the most overdue item fails; what the wallet cannot pay is owed
-  upkeep.wear(car, 5000)
+  upkeep.wear(car, upkeep.byId.oil.every * 1.4)
   local failure = upkeep.breakdown(car)
   assert(failure.id == 'oil' and failure.cost > 0 and failure.text:find('oil'))
   local g = {debt = 0}
   c.money = 10
   local paid, owed = upkeep.roadside(c, g, car, failure)
   assert(paid == 10 and owed == failure.cost - 10 and g.debt == owed and car.service.oil == 0)
-  -- a used car is as worn as its condition
-  assert(upkeep.state({model = 'pigeon', condition = 0.5}).items[1].share == 0.5)
+  -- a used car: each part somewhere in its own interval, never past 60 %, never past the odometer (Jan)
+  local spread, sums = {}, { good = 0, bad = 0 }
+  for i = 1, 200 do
+    for _, cond in ipairs({ 0.9, 0.3 }) do
+      local used = { model = 'pigeon', key = 'k' .. i, km = 150000 + i * 100, condition = cond }
+      local sv = upkeep.ensure(used)
+      for _, it in ipairs(upkeep.items(used)) do
+        local share = sv[it.id] / upkeep.every(used, it)
+        assert(share >= 0 and share <= upkeep.USED_MAX + 1e-9, it.id .. ' ' .. share)
+        spread[math.floor(share * 10)] = true
+        sums[cond > 0.5 and 'good' or 'bad'] = sums[cond > 0.5 and 'good' or 'bad'] + share
+      end
+    end
+  end
+  assert(spread[0] and spread[2] and spread[5], 'shares spread over the whole range')
+  assert(sums.bad > sums.good * 1.3, 'a worse car tends to be further along')
+  local young = upkeep.ensure({ model = 'pigeon', key = 'x', km = 900, condition = 0.4 })
+  for id, v in pairs(young) do assert(v <= 900, id .. ' not past the odometer') end
+  local again = upkeep.ensure({ model = 'pigeon', key = 'k7', km = 150700, condition = 0.3 })
+  local first = upkeep.ensure({ model = 'pigeon', key = 'k7', km = 150700, condition = 0.3 })
+  assert(again.engine == first.engine and again.oil == first.oil, 'the same car, the same numbers')
+  local brandNew = upkeep.ensure({ model = 'pigeon', km = 0, condition = 1 })
+  assert(brandNew.engine == 0 and brandNew.oil == 0, 'a new car is new')
 end)
 
 test('the debt lists where it comes from and what paid it off', function()
@@ -2916,7 +2976,7 @@ test('worn tyres and brakes break down on one wheel; a reset does not mend them,
   core.G.stall = function(on) stalls[#stalls + 1] = on return true end
   core.G.repair = function() repairs = repairs + 1 end
   core.G.ownedVehicle = function() return { id = vehicle.id } end
-  upkeep.ensure(g.car).tyres = 6000
+  upkeep.ensure(g.car).tyres = 30000
   core.random = function(a, b) if a then return b and a or 1 end return 0 end
   pose.speed = 40
   advance(core, 70)
@@ -2929,7 +2989,7 @@ test('worn tyres and brakes break down on one wheel; a reset does not mend them,
   core.phoneAction('roadside')
   assert(not g.car.breakdown and repairs == 1, 'roadside help: a new tyre (the car repaired in place)')
   -- brakes: one wheel loses its brake; a service at a station puts it right
-  upkeep.ensure(g.car).brakes = 4000
+  upkeep.ensure(g.car).brakes = 25000
   pose.speed = 40
   advance(core, 70)
   pose.speed = 0
@@ -2964,7 +3024,7 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   local stalls, engines = {}, {}
   core.G.stall = function(on) stalls[#stalls + 1] = on return true end
   core.G.applyCondition = function(_, _, native) engines[#engines + 1] = native and native.engine or 1 end
-  upkeep.ensure(g.car).oil = 3000
+  upkeep.ensure(g.car).oil = 14100
   core.random = function(a, b) if a then return b and a or 1 end return 0 end   -- every roll fails
   pose.speed = 40
   advance(core, 70)   -- 35 s: over a km
@@ -3006,9 +3066,9 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   for i, c in ipairs(g.parked) do if c == parkedCar then table.remove(g.parked, i) break end end
   -- a service needs the headquarters or a fuel station
   core.random = function(a, b) if a then return b and a or 1 end return 0.99 end
-  upkeep.ensure(g.car).tyres = 2400
+  upkeep.ensure(g.car).tyres = 12000
   state = core.garageDo('service')
-  assert(state.msg:find('fuel station') and g.car.service.tyres == 2400)
+  assert(state.msg:find('fuel station') and g.car.service.tyres == 12000)
   withStation(s, 50, 14)
   pose.lat, pose.lon = 50, 14
   advance(core, 2)
@@ -3073,7 +3133,7 @@ test('the firm buys trucks and trailers; skilled drivers work them and wait for 
   hq = core.hqDo('repairParked', truck.fleetId)
   assert(truck.parkedRepair == 0 and not truck.driver.waiting and c.money < money, tostring(hq.msg))
   -- service of a parked vehicle at the headquarters
-  upkeep.ensure(truck).oil = 900
+  upkeep.ensure(truck).oil = upkeep.every(truck, 'oil') * 1.1
   hq = core.hqDo('service', truck.fleetId)
   assert(truck.service.oil == 0, tostring(hq.msg))
   -- a trailer sells back by its value
@@ -6411,7 +6471,7 @@ test('used cars: some come with worn components that lower the price, need fixin
   local l = { model = 'covet', kind = 'car', faults = { { id = 'engine', level = 0.5 }, { id = 'tyres' } } }
   local _, sum = faults.describe(l)
   assert(sum == faults.cost(l, 'engine') + upkeep.cost(l, 'tyres') and sum > 0)
-  assert(faults.price(10000, l) == 10000 - math.floor(sum * faults.PRICE_SHARE / 5 + 0.5) * 5)
+  assert(faults.price(10000, l) == math.floor((10000 - sum * faults.PRICE_SHARE) / 5 + 0.5) * 5)
   assert(faults.price(500, l) == 200, 'never below 40 %')
   assert(faults.cost({ model = 'us_semi', kind = 'semi' }, 'engine') > faults.cost(l, 'engine'), 'a truck engine costs more')
 
@@ -6524,6 +6584,22 @@ test('worn components go on the car through the game\'s own part condition, at d
     gamecar.applyBrakes(0.75, 5)
     assert(load(sent, 'vlua', 't', env))()
     assert(env.wheels.wheels[0].brakeTorque == 750)
+    -- worn shocks lose damping, worn steering is slower and a steering breakdown pulls; 1 puts them back
+    local damp = {}
+    env.obj = { setBeamSpringDamp = function(_, cid, spring, d, se, dr) damp[cid] = { spring, d, se, dr } end }
+    env.v.data.beams = {
+      [3] = { cid = 3, beamSpring = 100, beamDamp = 10, beamDampRebound = 20, beamDampFast = 5, beamDampVelocitySplit = 0.1,
+        beamDampReboundFast = 8 },
+      [4] = { cid = 4, beamSpring = 900, beamDamp = 50 } }
+    local h = { inputSource = 'steering_input', cOut = 0.5, cIn = 0.5, inRate = 2, outRate = 2, outLimit = 1.2, center = 1 }
+    env.hydros = { hydros = { h, { inputSource = 'throttle', cOut = 1, cIn = 1, inRate = 9, outRate = 9 } } }
+    gamecar.applyChassis({ suspension = 0.5, steering = 0.75, steeringPull = 0.05 }, 5)
+    assert(load(sent, 'vlua', 't', env))()
+    assert(damp[3] and damp[3][2] == 5 and damp[3][4] == 10 and not damp[4], 'only the dampers soften')
+    assert(math.abs(h.cOut - 0.51) < 1e-9 and h.inRate == 1.5 and env.hydros.hydros[2].inRate == 9, 'steering pulls, slower')
+    gamecar.applyChassis({}, 5)
+    assert(load(sent, 'vlua', 't', env))()
+    assert(damp[3][2] == 10 and h.cOut == 0.5 and h.inRate == 2, 'as new again')
   end)
   be, getObjectByID = oldBe, oldGet
   assert(ok, err)
@@ -7033,4 +7109,340 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   core.repairPlace = realPlace
   jsonDecode = oldDecode
   core.G.vehicleState = nil
+end)
+
+local failTrailer, deferTrailer, failRestore = false, nil, false
+test('trailers like cars: a breakdown on the trailer, its fixes, dents kept until repaired, tow with it', function()
+  local core, s = fresh()
+  local c = s.career
+  c.garage.debt, c.money = 0, 50000
+  local homeRules = require('cargoEarth/home')
+  local upkeep = require('cargoEarth/upkeep')
+  local rigs = require('cargoEarth/rigs')
+  assert(homeRules.claim(c, { lat = pose.lat, lon = pose.lon, speed = 0 }))
+  vehicle.slotPartMap = { body = 'pigeon', hitch = 'pigeon_tow_hitch' }
+  local tr = require('cargoEarth/trailers')
+  local names = { 'takePool', 'poolCoupled', 'poolVid', 'parkPool', 'poolDistance', 'poolDamage', 'hitchPool', 'coupledIds' }
+  local saved = {}
+  for _, n in ipairs(names) do saved[n] = tr[n] end
+  local out, dmg, parked = nil, 0, 0
+  tr.takePool = function(id) out = id return true end
+  tr.poolCoupled = function(id) return out == id end
+  tr.poolVid = function(id) return out == id and 77 or nil end
+  tr.parkPool = function() out = nil parked = parked + 1 end
+  tr.poolDistance = function() return 5 end
+  tr.poolDamage = function(id) return out == id and dmg or nil end
+  tr.hitchPool = function() return true end
+  tr.coupledIds = function(_, vid) return vid == 77 and out ~= nil end
+  local applied, repaired, states = {}, {}, {}
+  core.G.breakdownApply = function(kind, wheel, left, vid) applied[#applied + 1] = { kind = kind, vid = vid } return true end
+  core.G.repair = function(vid) repaired[#repaired + 1] = vid end
+  local snapshots = require('cargoEarth/damage')
+  core.G.vehicleState = function(action, path, token, vid)
+    states[#states + 1] = { action = action, vid = vid, data = disk[path] }
+    if action == 'capture' and vid == 77 and failTrailer then snapshots.complete(token, vid, false) return true end
+    if action == 'restore' and vid == 77 and failRestore then snapshots.complete(token, vid, false) return true end
+    if action == 'capture' and vid == 77 and deferTrailer then
+      disk[path] = { format = 'v2', dents = true }
+      deferTrailer[#deferTrailer + 1] = token
+      return true
+    end
+    if action == 'capture' then disk[path] = { format = 'v2', dents = true } end
+    snapshots.complete(token, vid or 1, true)
+    return true
+  end
+  local realPlace = core.repairPlace
+  local ok, err = pcall(function()
+    local tp = core.trailerDo('buyNew', 'smalltrailer')
+    local t = c.trailers.list[1]
+    tp = core.trailerDo('takeOut', t.id)
+    assert(t.place == 'out', tostring(tp.msg))
+    advance(core, 12)
+    -- a crash: repairs owed, and the dents kept a few seconds later
+    dmg = 2000
+    advance(core, 2)
+    dmg = 6000
+    advance(core, 10)
+    assert(t.repair > 0 and t.physicalDamage and t.physicalDamage.dents, 'dents kept: ' .. tostring(t.repair))
+    local cap = #states
+    assert(states[cap].action == 'capture' and states[cap].vid == 77, 'the trailer, not the car')
+    -- a breakdown: a worn tyre bursts on the trailer itself
+    upkeep.ensure(t).tyres = 25000
+    core.random = function(a, b) if a then return b and a or 1 end return 0 end
+    pose.speed, s.trailerWearKm = 20, 5
+    advance(core, 1)
+    pose.speed = 0
+    core.random = function(a, b) if a then return b and a or 1 end return 0.99 end
+    assert(t.breakdown and t.breakdown.id == 'tyres', 'trailer broke down')
+    assert(applied[#applied].kind == 'tyres' and applied[#applied].vid == 77, 'flat tyre on the trailer')
+    local ph = core.phoneState()
+    assert(ph.trailerBroke and ph.trailerBroke.text == 'Trailer tyre flat', 'phone card')
+    local st = core.garageState()
+    assert(st.fix and st.fix.trailer and #st.fix.trailer.rows == 2 and st.fix.trailer.roadside, 'What\'s wrong lists the trailer')
+    assert(st.fix.tow and st.fix.tow.trailer and st.fix.tow.need == 'big', 'tow takes the trailer, body work is big')
+    -- roadside help: paid, time passes, the trailer is mended in place and its dents go back on but for the tyres
+    local money, played = c.money, c.activeSeconds or 0
+    local mended = #repaired
+    failTrailer = true   -- its dents cannot be kept yet: no mending, it would lose them (Codex)
+    core.phoneAction('trailerRoadside')
+    assert(not t.breakdown and c.money < money and (c.activeSeconds or 0) > played, 'roadside fixed it')
+    assert(#repaired == mended and t.tyreMendDue, 'mended only once the dents are kept')
+    failTrailer = false
+    -- the game refuses the repair once: the new tyre stays due and is tried again (Codex)
+    local okRepair = core.G.repair
+    core.G.repair = function() error('refused') end
+    advance(core, 6)
+    assert(#repaired == mended and t.tyreMendDue, 'a refused tyre repair stays due')
+    core.G.repair = okRepair
+    failRestore = true
+    advance(core, 6)
+    assert(repaired[#repaired] == 77 and not t.tyreMendDue, 'trailer mended in place')
+    -- its dents cannot go back on yet: the undented shape is never kept (Codex)
+    local mark = #states
+    advance(core, 12)
+    for i = mark + 1, #states do assert(not (states[i].action == 'capture' and states[i].vid == 77), 'no capture of the undented trailer') end
+    failRestore = false
+    advance(core, 6)
+    local last = states[#states]
+    assert(last.action == 'restore' and last.vid == 77, 'dents back on')
+    assert(t.repair > 0, 'the bill stays')
+    -- roadside help right after a reset, before the dents are back on: the tyre waits for them (Codex)
+    advance(core, 12)
+    t.breakdown = { id = 'tyres', v = 2, wheel = 0, cost = 100, text = 'Worn tyre burst.' }
+    require('cargoEarth/rigs').onReset(core, 77)
+    local mark, fixes = #states, #repaired
+    core.phoneAction('trailerRoadside')
+    for i = mark + 1, #states do assert(not (states[i].action == 'capture' and states[i].vid == 77), 'no capture of the reset trailer') end
+    assert(not t.breakdown and t.tyreMendDue and #repaired == fixes, 'waits for its dents')
+    advance(core, 16)
+    assert(#repaired > fixes and not t.tyreMendDue, 'then mended')
+    advance(core, 12)
+    -- a reset does not mend it, and the new tyre stays new (Codex): the mended trailer is kept as its new shape
+    assert(last.data and last.data.cargoEarthSkipWords, 'tyres left out of the restore')
+    advance(core, 10)
+    assert(states[#states].action == 'capture' and not t.restoreSkip, 'the mended trailer kept')
+    local before = #states
+    t.restoreSkip = { 'tire' }   -- as if that capture had not happened yet
+    core.onVehicleResetted(77)
+    advance(core, 6)
+    assert(#states > before and states[#states].action == 'restore', 'dents back after a reset')
+    assert(states[#states].data.cargoEarthSkipWords, 'the new tyre stays new after a reset')
+    -- body repair: not at the pumps, yes at a repair shop
+    core.repairPlace = function() return 'station', 'Pumps' end
+    st = core.garageState()
+    assert(st.fix.trailer.repair.away, 'no body work at the pumps')
+    st = core.garageDo('trailerRepair')
+    assert(t.repair > 0, tostring(st.msg))
+    core.repairPlace = function() return 'shop', 'Test shop' end
+    money = c.money
+    -- the game refuses the repair: nothing paid, the damage and its bill stay (Codex)
+    local okRepair, bill = core.G.repair, t.repair
+    core.G.repair = function() error('refused') end
+    st = core.garageDo('trailerRepair')
+    assert(t.repair == bill and c.money == money and t.physicalDamage, 'a refused trailer repair costs nothing')
+    core.G.repair = okRepair
+    st = core.garageDo('trailerRepair')
+    assert(t.repair == 0 and not t.physicalDamage and c.money < money, tostring(st.msg))
+    assert(repaired[#repaired] == 77, 'the real trailer is repaired')
+    -- tow with the trailer along: it costs more, the trailer stands at the place and goes on the hitch there
+    c.garage.repair = 500
+    pose.lat = pose.lat + 0.05
+    st = core.garageState()
+    local pick = st.fix.tow.list[1]
+    assert(pick and pick.id == 'home' and pick.trailer and pick.trailer > 0, 'tow with trailer costs more')
+    -- a tow right after new damage keeps that damage (Codex): the trailer is saved before it goes
+    advance(core, 12)
+    dmg = dmg + 3000
+    advance(core, 1)
+    before = #states
+    local earth = require('cargoEarth/earth')
+    local tele = earth.teleport
+    earth.teleport = function(lat, lon) pose.lat, pose.lon = lat, lon return true end
+    st = core.garageDo('towTo', 'home')
+    earth.teleport = tele
+    assert(parked > 0 and t.place == 'left' and t.at.n == 'Home', 'trailer came along: ' .. tostring(st.msg))
+    assert(states[before + 1] and states[before + 1].action == 'capture', 'saved before it was towed')
+    advance(core, 12)
+    assert(t.place == 'out' and out == t.id, 'and is on the hitch again')
+    -- new dents are kept at once, so a reset right after the crash cannot erase them (Codex)
+    advance(core, 12)
+    before = #states
+    dmg = dmg + 2000
+    advance(core, 1)
+    assert(states[before + 1] and states[before + 1].action == 'capture', 'kept at the crash')
+    core.onVehicleResetted(77)
+    advance(core, 12)
+    for i = before + 2, #states do assert(states[i].action ~= 'capture', 'the reset shape is not kept') end
+    -- a capture that comes back after a repair is old: dropped (Codex)
+    local snapshots2 = require('cargoEarth/damage')
+    local hold = core.G.vehicleState
+    local pendingToken
+    core.G.vehicleState = function(action, path, token, vid) pendingToken = { token, vid, path } disk[path] = { format = 'v2', stale = true } return true end
+    local keep = t.physicalDamage
+    snapshots2.captureTrailer(core.G, 77, t)
+    snapshots2.clear(t)
+    snapshots2.complete(pendingToken[1], 77, true)
+    core.G.vehicleState = hold
+    assert(not (t.physicalDamage and t.physicalDamage.stale), 'stale capture dropped')
+    t.physicalDamage = keep
+    -- a load swap right after new damage keeps it too (Codex)
+    advance(core, 12)
+    dmg = dmg + 3000
+    advance(core, 1)
+    before = #states
+    local swapOk = require('cargoEarth/rigs').swapLoad(core, t, nil, nil)
+    assert(swapOk and states[before + 1] and states[before + 1].action == 'capture', 'saved before the load swap')
+    -- a flat fixed by a service while it stands parked: the tyres stay new when it comes out (Codex)
+    local rigsMod = require('cargoEarth/rigs')
+    local held = out
+    out = nil
+    t.breakdown, t.physicalDamage, t.restoreSkip = { id = 'tyres', v = 2, wheel = 0, cost = 100, text = 'x' }, { format = 'v2' }, nil
+    local svc = t.place
+    t.place = 'home'
+    upkeep.ensure(t).tyres = 25000
+    rigsMod.act(core, 'service', t.id)
+    assert(not t.breakdown and t.restoreSkip, 'tyre exclusions kept while parked')
+    t.place, out = svc, held
+    -- parked while its dents are still being kept: a pause waits for them (Codex)
+    advance(core, 12)
+    deferTrailer = {}
+    dmg = dmg + 3000
+    advance(core, 1)
+    core.trailerDo('park', t.id)
+    assert(t.place ~= 'out' and out, 'still in the world until its dents are kept')
+    core.settingsDo('pause')
+    assert(not s.pendingCareer, 'the pause waits for the parked trailer')
+    local waiting = deferTrailer
+    deferTrailer = nil
+    assert(#waiting == 1, 'one capture on its way')
+    local sent = #states
+    for _, token in ipairs(waiting) do snapshots.complete(token, 77, true) end
+    local again = false
+    for i = sent + 1, #states do again = again or (states[i].action == 'capture' and states[i].vid == 77) end
+    assert(again, 'a fresh capture after the one on its way (it may predate the last knock)')
+    assert(not out, 'parked once kept')
+    assert(s.pendingCareer, 'then the pause goes on')
+    s.pendingCareer = nil
+    tp = core.trailerDo('takeOut', t.id)
+    assert(t.place == 'out' and out, tostring(tp and tp.msg))
+    -- a capture that fails: the trailer is not removed or swapped until its dents are kept (Codex)
+    advance(core, 12)
+    failTrailer = true
+    dmg = dmg + 3000
+    advance(core, 1)
+    local swapped, why = require('cargoEarth/rigs').swapLoad(core, t, nil, nil)
+    assert(not swapped and why ~= 'wait', 'no load swap with dents not kept')
+    core.trailerDo('park', t.id)
+    advance(core, 6)
+    assert(out, 'kept in the world while its capture fails')
+    local early = core.trailerDo('takeOut', t.id)
+    assert(t.place ~= 'out' and tostring(early and early.msg):find('putting it away'), 'not taken out again before it is put away')
+    failTrailer = false
+    advance(core, 6)
+    assert(not out, 'removed once kept')
+    tp = core.trailerDo('takeOut', t.id)
+    assert(t.place == 'out' and out, tostring(tp and tp.msg))
+    -- a second knock while the first capture is on its way: kept by another capture after it (Codex)
+    advance(core, 12)
+    deferTrailer = {}
+    dmg = dmg + 3000
+    advance(core, 1)
+    dmg = dmg + 3000
+    advance(core, 8)
+    assert(#deferTrailer == 1, 'one capture at a time')
+    local first = deferTrailer
+    deferTrailer = nil
+    local before2 = #states
+    snapshots.complete(first[1], 77, true)
+    advance(core, 1)
+    local second = false
+    for i = before2 + 1, #states do second = second or (states[i].action == 'capture' and states[i].vid == 77) end
+    assert(second, 'the second knock is kept too')
+    -- a pause right after new damage keeps it too (Codex); a failed trailer capture stops the pause
+    advance(core, 12)
+    failTrailer = true
+    dmg = dmg + 3000
+    advance(core, 1)
+    advance(core, 10)   -- the capture at once and the settled one both fail: still pending (Codex)
+    core.settingsDo('pause')
+    failTrailer = false
+    assert(not s.pendingCareer and not s.pauseSaving, 'a failed trailer capture leaves the career running')
+    before = #states
+    core.settingsDo('pause')
+    local kept = false
+    for i = before + 1, #states do kept = kept or (states[i].action == 'capture' and states[i].vid == 77) end
+    assert(s.pendingCareer and kept, 'trailer saved before the pause')
+  end)
+  core.repairPlace = realPlace
+  core.G.vehicleState, core.G.breakdownApply, core.G.repair = nil, nil, nil
+  for _, n in ipairs(names) do tr[n] = saved[n] end
+  assert(ok, err)
+end)
+
+test('more car wear: coolant, clutch, gearbox and engine, at the same cost per km, big jobs at a workshop', function()
+  local upkeep = require('cargoEarth/upkeep')
+  local car = { model = 'pigeon' }
+  -- Jan's rule: the average upkeep cost per km does not go up (0.304 CZK/km with oil, tyres and brakes before); since
+  -- the intervals went to 1/4 of real ones with the same prices (Jan), it is far lower
+  local perKm = upkeep.costPerKm(car)
+  assert(perKm <= 0.304 and perKm >= 0.05, 'cost per km ' .. perKm)
+  -- electric cars and trailers: tyres and brakes only
+  local ev = { model = 'x', fuel = { tanks = { main = { kind = 'electric' } } } }
+  assert(#upkeep.items(ev) == 4 and #upkeep.items({ isTrailer = true }) == 2 and #upkeep.items(car) == 9)
+  -- trucks go longer between services (Jan); shocks and steering wear too, a repair shop's job
+  assert(upkeep.every({ model = 'us_semi' }, 'oil') == 3 * upkeep.byId.oil.every and upkeep.every(car, 'oil') == upkeep.byId.oil.every)
+  assert(upkeep.big({ id = 'suspension' }) and upkeep.big({ id = 'steering' }), 'shop jobs')
+  local worn = { model = 'pigeon', service = { suspension = 0, steering = 0 } }
+  upkeep.ensure(worn)
+  worn.service.suspension = upkeep.every(worn, 'suspension')
+  worn.breakdown = { id = 'steering', wheel = 1, v = 2, text = 'x', cost = 10 }
+  local nw = upkeep.nativeWear(worn)
+  assert(nw.suspension == upkeep.WORN.suspension.worn and nw.steering == upkeep.WORN.steering.fail and nw.steeringPull == -upkeep.STEER_PULL)
+  local native = require('cargoEarth/faults').native(worn)
+  assert(native.suspension and native.steeringPull == -upkeep.STEER_PULL, 'the game gets them')
+  local rows = require('cargoEarth/repairs').problems(worn, nil, 0, nil, 100).rows
+  assert(rows[1].name == 'Steering worn out' and not rows[1].roadside, 'What\'s wrong: a shop job')
+  -- an old save's car gets the new items, as worn as the car
+  local old = { model = 'pigeon', condition = 0.5, service = { oil = 10, tyres = 20, brakes = 30 } }
+  local s = upkeep.ensure(old)
+  assert(s.oil == 10 and s.clutch > 0 and s.clutch <= 0.6 * 37500 and s.engine > 0 and s.engine <= 0.6 * 62500, 'new items start worn')
+  -- wear in the car: as new until 70 % of the interval, then down to worn; failed after its breakdown
+  local w = { model = 'pigeon', service = { clutch = 0.5 * 37500, gearbox = 0, engine = 0 } }
+  assert(upkeep.nativeWear(w) == nil, 'as new')
+  w.service.clutch = 0.85 * 37500
+  local lvl = upkeep.nativeWear(w).clutch
+  assert(lvl < 1 and lvl > upkeep.WORN.clutch.worn, 'weakening ' .. lvl)
+  w.service.clutch = 1.2 * 37500
+  assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.worn, 'worn')
+  w.breakdown = { id = 'clutch', v = 2 }
+  assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.fail and upkeep.big(w.breakdown), 'failed')
+  w.breakdown = { id = 'coolant', v = 2 }
+  assert(upkeep.nativeWear(w).engine == upkeep.COOLANT_ENGINE, 'overheating')
+  local native = require('cargoEarth/faults').native(w)
+  assert(native.clutch and native.engine == upkeep.COOLANT_ENGINE, 'the game gets the wear')
+  -- in the career: a worn-out clutch cannot be fixed by the roadside or at the pumps, only at a workshop
+  local core, st = fresh()
+  local g = st.career.garage
+  st.career.money, g.debt = 5000, 0
+  upkeep.ensure(g.car)
+  g.car.service.clutch = 40000
+  g.car.breakdown = { id = 'clutch', v = 2, text = 'Clutch worn out. It slips.', cost = 0, wheel = 0 }
+  local out = core.garageDo('roadside')
+  assert(g.car.breakdown and out.msg == 'Go to a workshop, home or HQ.', tostring(out.msg))
+  local realPlace = core.repairPlace
+  core.repairPlace = function() return 'station', 'Pumps' end
+  out = core.garageState()
+  assert(out.upkeep.bigAway and out.fix.wearBig and out.fix.need == 'big', 'told where to go; a tow goes to a workshop')
+  out = core.garageDo('service', 'current', 'clutch')
+  assert(g.car.breakdown, 'not at the pumps: ' .. tostring(out.msg))
+  -- a repair shop where the car stands: the clutch is done there, and it takes time
+  core.repairPlace = realPlace
+  local fuel = require('cargoEarth/fuel')
+  st.autoIdx = fuel.index()
+  fuel.addPack(st.autoIdx, { stations = { { 'g1', pose.lat, pose.lon, 'Auto Fix', 'g', 'Town' } } })
+  local played = st.career.activeSeconds or 0
+  out = core.garageDo('service', 'current', 'clutch')
+  st.autoIdx = nil
+  assert(not g.car.breakdown and g.car.service.clutch == 0, 'new clutch: ' .. tostring(out.msg))
+  assert((st.career.activeSeconds or 0) >= played + upkeep.BIG_MIN.clutch * 60, 'a big job takes time')
 end)

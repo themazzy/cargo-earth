@@ -412,6 +412,20 @@ function M.run(action, path, token)
       local same = state.nodeCount == tableSizeC(v.data.nodes) and state.beamCount == tableSizeC(v.data.beams)
         and (not keys or (sameKeys(keys.nodes, nodeKeys()) and sameKeys(keys.beams, beamKeys())))
       assert(same or (keys and type(keys.nodes) == 'table' and type(keys.beams) == 'table'), 'Vehicle parts changed')
+      -- parts named by words (a new tyre on your trailer, cargoEarth/rigs): every part whose name has one of them
+      if type(state.cargoEarthSkipWords) == 'table' and keys and type(keys.nodes) == 'table' and type(keys.beams) == 'table' then
+        local named = type(state.cargoEarthSkip) == 'table' and state.cargoEarthSkip or {}
+        for _, list in ipairs({ keys.nodes, keys.beams }) do
+          for _, key in pairs(list) do
+            local part = M.keyPart(key)
+            local low = type(part) == 'string' and part:lower() or ''
+            for _, w in ipairs(state.cargoEarthSkipWords) do
+              if low ~= '' and low:find(tostring(w), 1, true) then named[part] = true end
+            end
+          end
+        end
+        state.cargoEarthSkip = next(named) and named or nil
+      end
       -- parts left as new (cargoEarth/repairs): only the rest of the saved shape goes back on
       local skip = type(state.cargoEarthSkip) == 'table' and next(state.cargoEarthSkip) and keys
         and type(keys.nodes) == 'table' and type(keys.beams) == 'table' and state.cargoEarthSkip or nil

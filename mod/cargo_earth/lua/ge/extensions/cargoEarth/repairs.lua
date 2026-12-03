@@ -153,10 +153,17 @@ function M.problems(car, rep, bill, values, tyreCost)
   local wearIdx = b and (b.id == 'tyres' or b.id == 'brakes') and M.wearWheel(b, wheels) or nil
   if type(b) == 'table' then
     local where = wearIdx and wheels[wearIdx] and (' (' .. wheelLabel(wheels[wearIdx]) .. ')') or ''
-    local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed', oil = b.seized and 'Engine seized (old oil)' or 'Old oil, overheating' }
+    local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed',
+      oil = b.seized and 'Engine seized (old oil)' or 'Old oil, overheating', coolant = 'Old coolant',
+      clutch = 'Clutch worn out', gearbox = 'Gearbox worn out', engine = 'Engine worn out',
+      suspension = 'Shocks worn out', steering = 'Steering worn out' }
+    local texts = { tyres = 'Pulls to one side', brakes = 'Pulls when braking', oil = 'May stall or seize',
+      coolant = 'Overheating', clutch = 'Slips', gearbox = 'Drags', engine = 'Low power', suspension = 'Bounces',
+      steering = 'Pulls to one side' }
+    local big = require('cargoEarth/upkeep').big(b)
     rows[#rows + 1] = { id = 'wear', cause = 'wear', drive = true, name = (names[b.id] or 'Breakdown') .. where,
-      text = ({ tyres = 'Pulls to one side', brakes = 'Pulls when braking', oil = 'May stall or seize' })[b.id] or b.text, wheel = wearIdx, roadside = true, wearId = b.id,
-      small = true }
+      text = texts[b.id] or b.text, wheel = wearIdx, roadside = not big, wearId = b.id,
+      small = not big }
   end
   local flats = {}
   for i, w in ipairs(wheels) do
