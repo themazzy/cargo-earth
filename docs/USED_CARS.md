@@ -23,4 +23,4 @@ Jan (2026-12-03): used cars work like the new ones. Code: `cargoEarth/usedsale.l
   - The same Keep rule now applies at new-car dealers.
 - **Delivery:** home or HQ at +15 %, with no other fee. It waits in My cars with its km, condition and faults. Its
   missing parts are worked out when you first drive it.
-- **No addresses known** (no helper data): a listing has no seller and can be bought anywhere, as before.
+- **No addresses known** (no helper data): a listing has no seller and is delivered only (Jan, 2026-12-03); it gets a seller once addresses arrive.

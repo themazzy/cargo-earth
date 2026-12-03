@@ -6289,6 +6289,7 @@ function M.garageState()
       -- Look at it works anywhere (Jan), buying only at the seller
       local p = M.dealerPose()
       out.preview.here = require('cargoEarth/usedsale').canBuyHere(l, p and p.lat, p and p.lon) == true
+      out.preview.deliveryOnly = not l.at or nil
     end
   end
   out.damage = g.lastDamage or 0
@@ -6329,7 +6330,7 @@ function M.garageDealer(filter)
       c.at = { n = at.n, town = at.town ~= '' and at.town or nil, km = k and math.floor(k * 10 + 0.5) / 10 or nil }
       c.here = k and k * 1000 <= usedsale.BUY_M or nil
     else
-      c.here = true   -- (no addresses known here: bought anywhere)
+      c.here, c.deliveryOnly = nil, true   -- (no addresses known here: delivered only, Jan)
     end
     if #drops > 0 then c.deliver, c.deliverPrice = drops, usedsale.deliveryPrice(c) end
   end

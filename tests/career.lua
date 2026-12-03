@@ -4889,7 +4889,9 @@ test('dealer previews and keep-car purchases capture the outgoing car before spa
     old.key = 'custom'
     g.repair, g.debt = 0, 0
     s.career.money = 100000
-    g.market = {list={{id=9,model='etk',name='Dealer car',key='base',price=100}}}
+    -- (bought on the spot: at the seller, Jan 2026-12-03; a listing with no seller is delivered only)
+    g.market = {list={{id=9,model='etk',name='Dealer car',key='base',price=100,at={g={50,14},d={50,14},n='Seller',town=''}}}}
+    core.dealerPose = function() return {lat=50,lon=14} end
     core.G.vehicleState = function(op, file, token) request={path=file,token=token} return true end
     core.garageDo(action, 9, true)
     assert(vehicle.model == 'pigeon' and request)

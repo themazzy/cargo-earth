@@ -67,10 +67,10 @@ function M.away(l, lat, lon)
   return km(lat, lon, l.at.g[1], l.at.g[2])
 end
 
--- May the listing be bought from here? A listing with no seller (no addresses known here) may be
--- bought anywhere, as before. True, or false and why.
+-- May the listing be bought from here? A listing with no seller (no addresses known here) is delivered only
+-- (Jan, 2026-12-03). True, or false and why.
 function M.canBuyHere(l, lat, lon)
-  if not l.at then return true end
+  if not l.at then return false, 'Delivery only.' end
   local k = M.away(l, lat, lon)
   if k and k * 1000 <= M.BUY_M then return true end
   return false, 'Drive to the seller first.'
