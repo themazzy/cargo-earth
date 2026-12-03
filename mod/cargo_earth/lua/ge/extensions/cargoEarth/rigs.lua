@@ -147,6 +147,22 @@ local function takeOut(core, t, bulk)
   return true, string.format('Putting your %s on the hitch%s.', t.name:lower(), bulk and ' with bulk boxes' or '')
 end
 
+-- The trailer's vehicle goes (parked, left, towed): dents not kept yet are saved first, then it is removed (Codex:
+-- a tow right after a crash restored the older dents with the new bill). after: called once it is gone.
+function M.stow(core, t, after)
+  local vid = trailers.poolVid(t.id)
+  local l = live[t.id]
+  local function gone()
+    if vid == nil or trailers.poolVid(t.id) == vid then trailers.parkPool(t.id) end
+    if after then after() end
+  end
+  if vid and l and l.vid == vid and not l.fresh and (l.snapAt or l.capturing) then
+    l.snapAt = nil
+    if damage.captureTrailer(core.G, vid, t, gone) then return end
+  end
+  gone()
+end
+
 -- Park the trailer that is out: at home or at the headquarters (where you stand), into a free spot.
 local function park(core, t)
   local S, c = core.state(), core.state().career
@@ -161,14 +177,14 @@ local function park(core, t)
   local n = 0
   for _, o in ipairs(pool.list(c)) do if o ~= t and o.place == at then n = n + 1 end end
   if n >= (at == 'home' and h or hq) then return false, 'No free trailer spot here.' end
-  trailers.parkPool(t.id)
+  M.stow(core, t)
   t.place, t.at, t.from = at, nil, nil
   return true, string.format('%s parked %s.', t.name, at == 'home' and 'at home' or 'at the headquarters')
 end
 
 -- Store a trailer that is out where it stands (it was unhitched and left behind).
 local function leave(core, t, p)
-  trailers.parkPool(t.id)
+  M.stow(core, t)
   local c = core.state().career
   local at = p and where(c, p)
   if at and pool.homeFor(c, home) then
@@ -249,8 +265,8 @@ function M.tick(core, dt)
         end
         -- the dents are kept (a snapshot), so the trailer keeps them when it is taken out again
         if l.snapAt and clock >= l.snapAt and not l.fresh then
-          l.snapAt = nil
-          damage.captureTrailer(core.G, vid, t)
+          l.snapAt, l.capturing = nil, true
+          if not damage.captureTrailer(core.G, vid, t, function() l.capturing = nil end) then l.capturing = nil end
         end
       end
     end
@@ -324,7 +340,10 @@ function M.settle(core, t, vid, l, on)
   if not ready then return end
   local function done()
     if live[t.id] ~= l then return end
+    local skipped = l.skip
     l.fresh, l.busy, l.skip, l.on, l.quiet = false, nil, nil, nil, clock + M.QUIET_S
+    -- the mended parts stay new from now on: the trailer as it is now becomes its kept shape (Codex)
+    if skipped then l.snapAt = clock + M.QUIET_S end
     M.applyBreakdown(core, t, vid)
     -- putting the dents back may have let go of the hitch
     if not trailers.poolCoupled(t.id, playerId(core)) and (trailers.poolDistance(t.id) or 999) <= trailers.NEAR_M then
@@ -333,6 +352,7 @@ function M.settle(core, t, vid, l, on)
   end
   if (t.repair or 0) > 0 and type(t.physicalDamage) == 'table' then
     l.busy = true
+    l.skip = l.skip or t.restoreSkip
     if damage.restoreTrailer(core.G, vid, t, done, l.skip) then return end
     l.busy = nil
   end
@@ -359,6 +379,8 @@ local function breakdownFixed(core, t, failure)
     local function mend()
       if not pcall(core.G.repair, vid) then return end
       l.fresh, l.seen, l.on, l.busy, l.skip = true, clock, nil, nil, M.TYRE_WORDS
+      -- kept with the trailer until a new snapshot replaces the one with the flat (reset, tow, taken out again)
+      t.restoreSkip = M.TYRE_WORDS
     end
     -- the latest dents first (a snapshot), so the new tyre is all that is mended
     if not ((t.repair or 0) > 0 and damage.captureTrailer(core.G, vid, t, function() mend() end)) then mend() end
@@ -429,7 +451,7 @@ local function repair(core, t)
   end
   if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK needed).', cost) end
   economy.post(c, -cost, 'trailer', economy.nextId(c, 'trailer'), 'Repair of ' .. t.name:lower())
-  t.repair, t.damageOwed = 0, nil
+  t.repair, t.damageOwed, t.restoreSkip = 0, nil, nil
   damage.clear(t)
   if vid and core.G.repair and pcall(core.G.repair, vid) then
     local l = live[t.id] or { vid = vid }
@@ -451,15 +473,16 @@ function M.towAlong(core, place)
   local r = M.coupled(core)
   if not r then return end
   local t = r.t
-  trailers.parkPool(t.id)
   t.place, t.at = 'left', { n = place.name, g = { place.g[1], place.g[2] } }
-  core.state().trailerRetake = { id = t.id, at = clock + 4, tries = 5 }
+  local retake = { id = t.id, at = clock + 4, tries = 5, wait = true }
+  core.state().trailerRetake = retake
+  M.stow(core, t, function() retake.wait = nil end)
   return t
 end
 function M.retakeTick(core)
   local S = core.state()
   local r = S.trailerRetake
-  if not r or clock < r.at then return end
+  if not r or clock < r.at or (r.wait and clock < r.at + 10) then return end
   local t = pool.find(S.career, r.id)
   if not t or t.place ~= 'left' then S.trailerRetake = nil return end
   local ok = takeOut(core, t, t.bulk)

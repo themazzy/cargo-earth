@@ -117,7 +117,7 @@ function M.captureTrailer(G, vid, t, done)
   local sent = request(G, 'capture', nil, function(ok, data)
     capturing[t] = nil
     ok = ok and type(data) == 'table' and data.format == 'v2'
-    if ok then t.physicalDamage = data end
+    if ok then t.physicalDamage, t.restoreSkip = data, nil end
     for _, callback in ipairs(callbacks) do if callback then callback(ok == true) end end
   end, vid)
   if not sent then capturing[t] = nil end

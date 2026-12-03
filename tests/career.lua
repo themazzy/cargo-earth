@@ -7062,7 +7062,7 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
   core.G.repair = function(vid) repaired[#repaired + 1] = vid end
   local snapshots = require('cargoEarth/damage')
   core.G.vehicleState = function(action, path, token, vid)
-    states[#states + 1] = { action = action, vid = vid }
+    states[#states + 1] = { action = action, vid = vid, data = disk[path] }
     if action == 'capture' then disk[path] = { format = 'v2', dents = true } end
     snapshots.complete(token, vid or 1, true)
     return true
@@ -7105,11 +7105,16 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     local last = states[#states]
     assert(last.action == 'restore' and last.vid == 77, 'dents back on')
     assert(t.repair > 0, 'the bill stays')
-    -- a reset does not mend it
+    -- a reset does not mend it, and the new tyre stays new (Codex): the mended trailer is kept as its new shape
+    assert(last.data and last.data.cargoEarthSkipWords, 'tyres left out of the restore')
+    advance(core, 10)
+    assert(states[#states].action == 'capture' and not t.restoreSkip, 'the mended trailer kept')
     local before = #states
+    t.restoreSkip = { 'tire' }   -- as if that capture had not happened yet
     core.onVehicleResetted(77)
     advance(core, 6)
     assert(#states > before and states[#states].action == 'restore', 'dents back after a reset')
+    assert(states[#states].data.cargoEarthSkipWords, 'the new tyre stays new after a reset')
     -- body repair: not at the pumps, yes at a repair shop
     core.repairPlace = function() return 'station', 'Pumps' end
     st = core.garageState()
@@ -7127,12 +7132,18 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     st = core.garageState()
     local pick = st.fix.tow.list[1]
     assert(pick and pick.id == 'home' and pick.trailer and pick.trailer > 0, 'tow with trailer costs more')
+    -- a tow right after new damage keeps that damage (Codex): the trailer is saved before it goes
+    advance(core, 12)
+    dmg = dmg + 3000
+    advance(core, 1)
+    before = #states
     local earth = require('cargoEarth/earth')
     local tele = earth.teleport
     earth.teleport = function(lat, lon) pose.lat, pose.lon = lat, lon return true end
     st = core.garageDo('towTo', 'home')
     earth.teleport = tele
     assert(parked > 0 and t.place == 'left' and t.at.n == 'Home', 'trailer came along: ' .. tostring(st.msg))
+    assert(states[before + 1] and states[before + 1].action == 'capture', 'saved before it was towed')
     advance(core, 12)
     assert(t.place == 'out' and out == t.id, 'and is on the hitch again')
   end)
