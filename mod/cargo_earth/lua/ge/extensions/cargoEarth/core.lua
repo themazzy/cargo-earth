@@ -2851,9 +2851,12 @@ function M.careerState()
   return state
 end
 
--- The delivery map and records for the phone (Career / Map).
+-- The delivery map and records for the phone (Career / Map). tiles: the OSM map's tiles come through the game
+-- (osmTile), as on the Map tab, while the helper is on; without it the phone draws the dots on a plain square.
 function M.mapState()
-  return records.state(S.career, S.career.home, S.career.firm and S.career.firm.hq)
+  local out = records.state(S.career, S.career.home, S.career.firm and S.career.firm.hq)
+  if helper.enabled then out.tiles = 'game' end
+  return out
 end
 
 ------------------------------------------------------------------------------------------ places and company work

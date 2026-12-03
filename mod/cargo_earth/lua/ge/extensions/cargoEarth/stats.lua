@@ -55,7 +55,9 @@ function M.broken(c)
   rec.streak = 0
 end
 
--- For the phone: dots scaled into a 0..100 square (north up), with the box they cover.
+-- For the phone: dots scaled into a 0..100 square (north up), with the box they cover. Each dot and mark also
+-- keeps its lat / lon (la, lo), and the square's centre (lat, lon) and width in metres (spanM, the 0..100 part),
+-- so the phone can draw them on the OSM map.
 function M.map(c, home, hq)
   local trail = M.restore(c)
   local out = { dots = {}, count = #trail }
@@ -81,14 +83,16 @@ function M.map(c, home, hq)
   end
   for i, d in ipairs(trail) do
     local x, y = xy(d[1], d[2])
-    out.dots[i] = { x = x, y = y, k = d[3], s = d[4] }
+    out.dots[i] = { x = x, y = y, k = d[3], s = d[4], la = d[1], lo = d[2] }
   end
   out.marks = {}
   for i, m in ipairs(marks) do
     local x, y = xy(m[1], m[2])
-    out.marks[i] = { x = x, y = y, k = m[3] }
+    out.marks[i] = { x = x, y = y, k = m[3], la = m[1], lo = m[2] }
   end
   out.spanKm = math.floor(span * 111.32 * 10 + 0.5) / 10
+  out.spanM = math.floor(span * 111320 + 0.5)
+  out.lat, out.lon = midLat, midLon
   return out
 end
 

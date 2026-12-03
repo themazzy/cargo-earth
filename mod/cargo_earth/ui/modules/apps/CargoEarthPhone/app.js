@@ -1199,6 +1199,9 @@ angular.module('beamng.apps')
     '.cep-special{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;color:#fff;font-size:10px;font-weight:800;text-transform:uppercase}' +
     '.cep-special.fragile{background:#c2416b}.cep-special.chilled{background:#2b7bb9}.cep-special.oversize{background:#d9822b}' +
     '.cep-map{display:block;width:100%;border-radius:12px;background:#f1ebe3}' +
+    '.cep-hmap-box{position:relative;width:100%;padding-top:100%;border-radius:12px;overflow:hidden;background:#f1ebe3}.dark .cep-hmap-box{background:#1d2126}' +
+    '.cep-hmap{position:absolute;left:0;top:0;width:100%;height:100%;display:block}' +
+    '.cep-hmap-note{position:absolute;left:8px;right:8px;top:8px;padding:5px 8px;border-radius:8px;background:var(--card);font-size:11px;color:var(--muted)}' +
     // the live map (Map tab): a canvas the size of the phone's body with zoom buttons (the job's own bar sits above it)
     '.cep-mapbody{padding:0;gap:0}.cep-mapbox{position:relative;flex:1;min-height:0;overflow:hidden;background:#ece6dd}' +
     '.cep-livemap{position:absolute;inset:0;width:100%;height:100%;display:block}' +
@@ -1740,7 +1743,10 @@ angular.module('beamng.apps')
         '<div class="cep-sub" ng-if="!mapData">Loading your map.</div>' +
         '<div class="cep-scroll" ng-if="mapData">' +
           '<div class="cep-empty cep-sub" ng-if="!mapData.count">No deliveries yet. Each drop-off leaves a dot.</div>' +
-          '<div ng-if="mapData.count"><svg class="cep-map" viewBox="-4 -4 108 108" role="img" aria-label="Map of your latest deliveries">' +
+          '<div ng-if="mapData.count"><div class="cep-hmap-box" ng-if="histOsm"><canvas class="cep-hmap" role="img" aria-label="Map of your latest deliveries"></canvas>' +
+            '<div class="cep-hmap-note" ng-if="histNote">{{ histNote }}</div>' +
+            '<div class="cep-map-credit">© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors</div></div>' +
+          '<svg class="cep-map" ng-if="!histOsm" viewBox="-4 -4 108 108" role="img" aria-label="Map of your latest deliveries">' +
             '<path ng-attr-d="{{ mapPaths.f }}" fill="none" style="stroke:var(--ink)" stroke-width="2.6" stroke-linecap="round"/>' +
             '<path ng-attr-d="{{ mapPaths.c }}" fill="none" stroke="#e8452c" stroke-width="2.6" stroke-linecap="round" stroke-opacity=".8"/>' +
             '<path ng-attr-d="{{ mapPaths.home }}" fill="none" stroke="#2f8f5b" stroke-width="5.5" stroke-linecap="square"/>' +
@@ -3216,6 +3222,85 @@ angular.module('beamng.apps')
       }
       function drawMap(r) {
         scope.mapPaths = {c: dots(r.dots, 'c'), f: dots(r.dots, 'f'), home: dots(r.marks, 'home'), hq: dots(r.marks, 'hq')}
+        // the dots on the OSM map (tiles through the game, as on the Map tab), unless the player chose the simple map
+        // or the tiles do not come; then the plain square above
+        scope.histOsm = !!(r.tiles && r.count && r.spanM && scope.lm && scope.lm.engine === 'osm' && !(histMap && histMap.failed))
+        if (scope.histOsm) histSoon(0)
+      }
+      // ---- the delivery map on the OSM map: its own tile cache, drawn again while tiles are still coming
+      var histMap = null, histTimer = null
+      var movedOut = []      // the menu window and the headquarters, moved to the page body (see below)
+      function findIn(sel) {
+        var roots = [element && element[0]].concat(movedOut)
+        for (var i = 0; i < roots.length; i++) {
+          var hit = roots[i] && roots[i].querySelector ? roots[i].querySelector(sel) : null
+          if (hit) return hit
+        }
+        return null
+      }
+      function histSoon(ms) {
+        if (histTimer) clearTimeout(histTimer)
+        histTimer = setTimeout(histDraw, ms)
+      }
+      function histNote(text) { if (scope.histNote !== text) scope.$evalAsync(function () { scope.histNote = text }) }
+      // a tile zoom that shows the whole square in about two tiles, with no more tiles in view than half the cache
+      function histZoom(lat, w, h, scale) {
+        var z = Math.min(14, 14 - Math.ceil(Math.log(h / scale / 2500) / Math.LN2))
+        while (z > 3) {
+          var reach = Math.sqrt(w * w + h * h) / 2 / scale / cargoEarthOsm.tileMetres(lat, z)
+          if (Math.pow(2 * reach + 2, 2) <= cargoEarthOsm.TileMap.MAX_TILES / 2) break
+          z--
+        }
+        return Math.max(3, z)
+      }
+      function histDraw() {
+        histTimer = null
+        var d = scope.mapData
+        if (destroyed || !scope.histOsm || scope.panel !== 'career' || scope.careerView !== 'map' || !d || !d.tiles) return
+        var cv = findIn('.cep-hmap')
+        var w = cv && cv.clientWidth, h = cv && cv.clientHeight
+        if (!cv || !cv.getContext || !w || !h) { histSoon(150); return }    // not on screen yet (ng-if)
+        if (!histMap) histMap = new cargoEarthOsm.TileMap({xhr: tileFromGame})
+        histMap.setBase(d.tiles)
+        var ratio = ((typeof window !== 'undefined' && window.devicePixelRatio) || 1) * (TEXT_ZOOM[scope.textSize] || 1)
+        if (cv.width !== Math.round(w * ratio) || cv.height !== Math.round(h * ratio)) { cv.width = Math.round(w * ratio); cv.height = Math.round(h * ratio) }
+        var ctx = cv.getContext('2d')
+        var scale = w / (d.spanM * 1.08)     // as the plain square: the dots' box and a little room around it
+        var mp = scope.mapPrefs()
+        var view = {w: w, h: h, ox: w / 2, oy: h / 2, scale: scale, ratio: ratio, lat: d.lat, lon: d.lon, heading: 0,
+          opts: {buildings: mp.buildings, oneway: false}, z: histZoom(d.lat, w, h, scale)}
+        var dark = !!scope.dark, osm = histMap.draw(ctx, view, dark, Date.now())
+        osm.labels()
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+        var i, p, list = d.dots || []
+        // the oldest first, so the newest drop-offs are on top
+        for (i = list.length - 1; i >= 0; i--) {
+          if (typeof list[i].la !== 'number') continue
+          p = osm.proj(list[i].la, list[i].lo)
+          ctx.beginPath()
+          ctx.arc(p[0], p[1], 4, 0, 2 * Math.PI)
+          ctx.fillStyle = list[i].k === 'c' ? 'rgba(232,69,44,.85)' : (dark ? '#f2ece4' : '#25201d')
+          ctx.fill()
+          ctx.lineWidth = 1.2
+          ctx.strokeStyle = dark ? 'rgba(0,0,0,.7)' : 'rgba(255,255,255,.9)'
+          ctx.stroke()
+        }
+        var marks = d.marks || []
+        for (i = 0; i < marks.length; i++) {
+          if (typeof marks[i].la !== 'number') continue
+          p = osm.proj(marks[i].la, marks[i].lo)
+          ctx.fillStyle = marks[i].k === 'home' ? '#2f8f5b' : '#c98a10'
+          ctx.strokeStyle = '#fff'
+          ctx.lineWidth = 1.5
+          ctx.fillRect(p[0] - 5.5, p[1] - 5.5, 11, 11)
+          ctx.strokeRect(p[0] - 5.5, p[1] - 5.5, 11, 11)
+        }
+        if (histMap.failed) {          // no tiles at all: back to the plain square
+          scope.$evalAsync(function () { scope.histOsm = false; scope.histNote = '' })
+          return
+        }
+        histNote(osm.missing && !histMap.ok ? 'Loading the map…' : '')
+        if (osm.missing) histSoon(250)
       }
       scope.fmt.cat = function (c) { return CATS[c] || (c ? (c.charAt(0).toUpperCase() + c.slice(1)).replace(/_/g, ' ') : 'Other') }
       scope.tipWhy = function (w) {
@@ -3684,6 +3769,7 @@ angular.module('beamng.apps')
         var overlay = element && element[0] && element[0].querySelector && element[0].querySelector(sel)
         if (!overlay || typeof document === 'undefined' || !document.body) return
         document.body.appendChild(overlay)
+        movedOut.push(overlay)
         scope.$on('$destroy', function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay) })
       })
       // moving the dash phone with the small pad: the big window closes so the dash stays in sight, and opens again after

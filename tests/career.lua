@@ -1365,6 +1365,8 @@ test('delivery records keep a bounded trail and only improve', function()
   local map = stats.state(c, {g = {50.2, 14.2}})
   assert(#map.dots == stats.TRAIL and map.marks[1].k == 'home' and map.spanKm > 0)
   for _, d in ipairs(map.dots) do assert(d.x >= 0 and d.x <= 100 and d.y >= 0 and d.y <= 100) end
+  assert(map.dots[1].la == 50.1 and map.dots[1].lo == 14.1 and map.marks[1].la == 50.2, 'lat / lon kept for the OSM map')
+  assert(math.abs(map.lat - 50.15) < 1e-9 and math.abs(map.lon - 14.15) < 1e-9 and map.spanM > 11000, 'the centre and width')
   assert(#stats.state({}).dots == 0)
 end)
 
