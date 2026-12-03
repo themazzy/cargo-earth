@@ -764,15 +764,22 @@ local function pauseCareer(captured, flushed)
   end
   if not flushed then
     S.pauseSaving = c
-    local waiting, finished = false, false
-    waiting = require('cargoEarth/rigs').flush(M, function()
-      finished = true
+    local waiting, finished, flushOk = false, false, true
+    waiting = require('cargoEarth/rigs').flush(M, function(ok)
+      finished, flushOk = true, ok
       if S.pauseSaving ~= c then return end
       S.pauseSaving = nil
-      if waiting and S.career == c and not S.pendingCareer then pauseCareer(true, true) end
+      if not waiting then return end
+      if S.career ~= c or S.pendingCareer then return end
+      if ok then pauseCareer(true, true)
+      else say('Trailer damage could not be saved. Keep the game open and try pausing again.', 8) end
     end)
     if waiting and not finished then return false end
     S.pauseSaving = nil
+    if not flushOk then
+      say('Trailer damage could not be saved. Keep the game open and try pausing again.', 8)
+      return false
+    end
   end
   if not saveCareer(true) then
     say('Career could not be saved. Try pausing again in a moment.')

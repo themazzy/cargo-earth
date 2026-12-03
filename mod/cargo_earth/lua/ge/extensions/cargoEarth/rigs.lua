@@ -181,14 +181,18 @@ function M.flush(core, done)
     if vid and l and l.vid == vid and not l.fresh and (l.snapAt or l.capturing) then list[#list + 1] = { t = t, vid = vid, l = l } end
   end
   if #list == 0 then return false end
-  local left, called = #list, false
-  local function one()
-    left = left - 1
-    if left == 0 and not called then called = true done() end
-  end
+  local left, called, allOk = #list, false, true
   for _, x in ipairs(list) do
     x.l.snapAt = nil
-    if not damage.captureTrailer(core.G, x.vid, x.t, one) then one() end
+    local function one(ok)
+      if not ok then
+        allOk = false
+        if live[x.t.id] == x.l then x.l.snapAt = clock end   -- keep it pending, try again later
+      end
+      left = left - 1
+      if left == 0 and not called then called = true done(allOk) end
+    end
+    if not damage.captureTrailer(core.G, x.vid, x.t, one) then one(false) end
   end
   return true
 end

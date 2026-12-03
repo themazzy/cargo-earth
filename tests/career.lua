@@ -7035,6 +7035,7 @@ test('repairs in the career: spare tyre, free roadside tyre when insured, drivab
   core.G.vehicleState = nil
 end)
 
+local failTrailer = false
 test('trailers like cars: a breakdown on the trailer, its fixes, dents kept until repaired, tow with it', function()
   local core, s = fresh()
   local c = s.career
@@ -7063,6 +7064,7 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
   local snapshots = require('cargoEarth/damage')
   core.G.vehicleState = function(action, path, token, vid)
     states[#states + 1] = { action = action, vid = vid, data = disk[path] }
+    if action == 'capture' and vid == 77 and failTrailer then snapshots.complete(token, vid, false) return true end
     if action == 'capture' then disk[path] = { format = 'v2', dents = true } end
     snapshots.complete(token, vid or 1, true)
     return true
@@ -7185,10 +7187,14 @@ test('trailers like cars: a breakdown on the trailer, its fixes, dents kept unti
     rigsMod.act(core, 'service', t.id)
     assert(not t.breakdown and t.restoreSkip, 'tyre exclusions kept while parked')
     t.place, out = svc, held
-    -- a pause right after new damage keeps it too (Codex)
+    -- a pause right after new damage keeps it too (Codex); a failed trailer capture stops the pause
     advance(core, 12)
     dmg = dmg + 3000
     advance(core, 1)
+    failTrailer = true
+    core.settingsDo('pause')
+    failTrailer = false
+    assert(not s.pendingCareer and not s.pauseSaving, 'a failed trailer capture leaves the career running')
     before = #states
     core.settingsDo('pause')
     local kept = false
