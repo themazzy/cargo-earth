@@ -1465,7 +1465,8 @@ angular.module('beamng.apps')
             '<div class="cehq-note" ng-if="places.homeInfo.next">Next: {{ places.homeInfo.next.name }}, room for {{ places.homeInfo.next.cars }} cars, {{ places.homeInfo.next.trailers }} trailers and {{ places.homeInfo.next.rooms }} rooms.</div>' +
             '<div class="cehq-note" ng-if="!places.homeInfo.next">Your home is fully built.</div>' +
             '<div class="cehm-row"><button class="cehq-btn build" ng-if="places.homeInfo.next" ng-disabled="!places.homeInfo.next.can" ng-click="pdo(\'upgradeHome\')">Upgrade · {{ fmt.money(places.homeInfo.next.cost) }}</button>' +
-              '<button class="cehq-btn ghost" ng-disabled="places.busy || places.shift" ng-click="claimHome()">{{ homeAsk ? "Press again: move home here" : "Move home here" }}</button></div>' +
+              '<button class="cehq-btn ghost" ng-disabled="places.busy || places.shift || !places.homeInfo.canMove" ng-click="claimHome()">{{ moveHomeLabel() }}</button></div>' +
+            '<div class="cehq-note">{{ moveHomeNote() }}</div>' +
             '<div class="cehq-note">Moving keeps the rooms you built. Your cars move with the home.</div></div>' +
           '<div class="cehm-room" ng-repeat="r in places.homeInfo.rooms track by r.id" ng-if="r.built"><div class="cehq-label">{{ r.name }}</div>' +
             '<div class="cehq-note">{{ r.text }}.</div></div>' +
@@ -1820,8 +1821,9 @@ angular.module('beamng.apps')
             '<div class="cep-sub" ng-if="places.last.aborted">Ended early; done deliveries paid.</div></div></div>' +
         '</div>' +
         '<div class="cep-actionbar" aria-label="Home garage actions" ng-if="panel === \'home\' && places.started && !places.blocked">' +
-          '<button class="cep-btn go" ng-disabled="places.busy || places.shift" ng-click="claimHome()">' +
-            '{{ homeAsk ? "Press again: move home here" : (places.home ? "Move home here" : "Make this spot my home") }}</button>' +
+          '<button class="cep-btn go" ng-disabled="places.busy || places.shift || (places.homeInfo && !places.homeInfo.canMove)" ng-click="claimHome()">' +
+            '{{ places.home ? moveHomeLabel() : "Make this spot my home" }}</button>' +
+          '<div class="cep-sub" ng-if="places.homeInfo">{{ moveHomeNote() }}</div>' +
           '<button class="cep-sm ghost" ng-if="places.home" ng-disabled="places.busy || places.shift" ng-click="pdo(\'homeGps\')">Route home</button></div>' +
         '<div class="cep-actionbar" aria-label="Company shift actions" ng-if="panel === \'companies\' && places.shift && !places.blocked">' +
           '<button class="cep-btn ok" ng-if="places.shift.phase === \'returning\' || places.shift.phase === \'settled\'" ' +
@@ -3608,6 +3610,20 @@ angular.module('beamng.apps')
         return true
       }
       // one press sets a first home; moving an existing one asks for a second press
+      // moving the home costs about half an hour of deliveries, then waits two hours of play
+      scope.moveHomeLabel = function () {
+        var h = scope.places && scope.places.homeInfo
+        if (!h) return 'Move home here'
+        if (h.moveWait) return 'Move again in ' + h.moveWait + ' min'
+        if (h.here) return 'Your home is here'
+        return (scope.homeAsk ? 'Press again: move home here · ' : 'Move home here · ') + scope.fmt.money(h.moveFee)
+      }
+      scope.moveHomeNote = function () {
+        var h = scope.places && scope.places.homeInfo
+        if (!h) return ''
+        return 'Moving keeps your garage and rooms. It costs ' + scope.fmt.money(h.moveFee) +
+          ' and then you have to wait two hours of play before moving again.'
+      }
       scope.claimHome = function () {
         if (!(scope.places && scope.places.home) || scope.homeAsk) { scope.homeAsk = false; scope.pdo('claimHome'); return }
         scope.homeAsk = true
