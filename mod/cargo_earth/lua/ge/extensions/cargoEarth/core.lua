@@ -4365,7 +4365,8 @@ local function garageTick(dt)
   if not g.started then return end
   garage.marketTick(M.G, g, (dt or 0) / 60)
   local own = garage.inOwnCar(M.G, g)
-  if g.preview and not g.preview.ready and not g.preview.error and S.clock >= (previewAt or 0) then
+  if g.preview and not g.preview.ready and not g.preview.error and not g.preview.changed
+    and S.clock >= (previewAt or 0) then
     if garage.previewReady(M.G, g) then previewAt = nil saveCareer() else previewAt = S.clock + 1 end
   end
   -- a car for sale is looked at, not driven (Jan): held still, again after a reset or a parts respawn
@@ -4379,6 +4380,8 @@ local function garageTick(dt)
     g.preview.changed = nil
     if l then
       local okS = pcall(M.G.spawn, l.model, l.key)
+      -- (prepared again: missing parts, paint and wear go back on the respawned car)
+      g.preview.ready, g.preview.error = false, nil
       if okS then previewAt, S.previewFreezeAt = S.clock + 2, S.clock + 1 end
       say('Parts can\'t be changed on a car for sale.')
     end
