@@ -3033,11 +3033,11 @@ test('your car breaks down after skipped service; roadside help gets it going', 
   assert(g.car.breakdown and g.car.breakdown.id == 'oil' and not g.car.breakdown.seized, 'a hot engine first')
   assert(engines[#engines] == upkeep.OIL_ENGINE and #stalls == 0 and not core.phoneState().breakdown.stops)
   -- and it wears the piston rings (the game's own failure), so the engine overhaul is due (Jan)
-  assert(g.car.oilDamage.rings and lastNative.rings and not lastNative.knock, 'worn piston rings')
+  assert(g.car.engineDamage.rings and lastNative.rings and not lastNative.knock, 'worn piston rings')
   assert(g.car.service.engine >= upkeep.every(g.car, 'engine'), 'the overhaul is due')
   -- driven on, the rod bearings knock first
   advance(core, 70)
-  assert(g.car.oilDamage.knock and lastNative.knock and not g.car.breakdown.seized, 'rod knock')
+  assert(g.car.engineDamage.knock and lastNative.knock and not g.car.breakdown.seized, 'rod knock')
   -- then it seizes: only then does it stay off
   advance(core, 70)
   pose.speed = 0
@@ -3062,7 +3062,31 @@ test('your car breaks down after skipped service; roadside help gets it going', 
     'no longer hot, but the rings and bearings stay worn: an oil change does not mend them')
   -- the engine overhaul does
   upkeep.service(s.career, g.car, { 'engine' })
-  assert(not g.car.oilDamage and g.car.service.engine == 0, 'overhauled')
+  assert(not g.car.engineDamage and g.car.service.engine == 0, 'overhauled')
+  -- old coolant: a radiator leak, then (driven on) the head gasket; a coolant service mends only the leak
+  core.random = function(a, b) if a then return b and a or 1 end return 0 end
+  upkeep.ensure(g.car).coolant = upkeep.every(g.car, 'coolant') * 12
+  pose.speed = 40
+  advance(core, 70)
+  assert(g.car.breakdown and g.car.breakdown.id == 'coolant' and g.car.engineDamage.leak and lastNative.leak, 'a leak')
+  assert(not g.car.engineDamage.gasket and g.car.service.engine < upkeep.every(g.car, 'engine'), 'no overhaul for a leak')
+  advance(core, 70)
+  pose.speed = 0
+  assert(g.car.engineDamage.gasket and lastNative.gasket and g.car.service.engine >= upkeep.every(g.car, 'engine'), 'gasket')
+  s.career.money = 5000
+  upkeep.service(s.career, g.car, { 'coolant' })
+  assert(not g.car.engineDamage.leak and g.car.engineDamage.gasket, 'the gasket waits for the overhaul')
+  upkeep.service(s.career, g.car, { 'engine' })
+  assert(not g.car.engineDamage, 'overhauled')
+  g.car.breakdown = nil
+  -- an overhaul long put off: worn piston rings
+  upkeep.ensure(g.car).engine = upkeep.every(g.car, 'engine') + 1
+  upkeep.ensure(g.car).coolant = 0
+  core.random = function(a, b) if a then return b and a or 1 end return 0.99 end
+  pose.speed = 40
+  advance(core, 70)
+  pose.speed = 0
+  assert(g.car.engineDamage and g.car.engineDamage.rings and lastNative.rings, 'it burns oil')
   -- a parked car keeps its breakdown: no driver for it until the headquarters repairs it
   local fleet, garage = require('cargoEarth/fleet'), require('cargoEarth/garage')
   local parkedCar = { fleetId = 99, name = 'Broken Pigeon', model = 'pigeon', km = 0,
@@ -6595,6 +6619,12 @@ test('worn components go on the car through the game\'s own part condition, at d
     th.pistonRingsDamaged, th.connectingRodBearingsDamaged = true, true
     assert(load(sent, 'vlua', 't', env))()
     assert(not thermal[2].pistonRingsDamaged and not thermal[2].connectingRodBearingsDamaged, 'not twice: they stack')
+    -- old coolant: a leaking radiator, then the head gasket
+    local radiator
+    th.setPartConditionRadiator = function(_, integ) radiator = integ end
+    gamecar.applyCondition(1000, 0.9, { leak = true, gasket = true })
+    assert(load(sent, 'vlua', 't', env))()
+    assert(radiator == 0.6 and thermal[3].headGasketBlown and not thermal[3].pistonRingsDamaged, 'leak and gasket')
     env.powertrain = nil
     -- no faults: the plain condition, as before
     gamecar.applyCondition(1000, 0.9)

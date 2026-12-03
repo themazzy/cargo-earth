@@ -67,19 +67,27 @@ M.ROADSIDE_FEE = 75
 M.BRAKE_LEFT = 0.1
 M.OIL_ENGINE = 0.45
 M.STALL_PER_KM = 0.08
--- Old oil's lasting damage (Jan, 2026-12-03), on top of the hot engine: the oil breakdown wears the piston rings (the
--- game's own failure: 80 % torque, burns oil); the next breakdown roll makes the rod bearings knock (the game's knock),
--- and the one after seizes the engine. An oil change does not undo them: the engine overhaul does (or a new engine).
+-- Lasting engine damage, the game's own failures (Jan, 2026-12-03), on top of what each breakdown already does:
+--   old oil:      the breakdown (hot, rough, stalls) also wears the piston rings (80 % torque, burns oil); the next
+--                 breakdown roll makes the rod bearings knock, and the one after seizes the engine;
+--   old coolant:  the breakdown (overheating, low power) is a radiator leak, so the engine really runs hot; the next
+--                 roll blows the head gasket (coolant pours out: it overheats fast);
+--   overhaul overdue: the piston rings wear (it burns oil).
+-- A coolant service mends the leak; the rest stays until the engine overhaul (due from then on) or a new engine.
 M.KNOCK = 'Rod knock: the old oil wore the bearings. Change the oil now, and get the engine overhauled.'
--- Marks old-oil damage on the car (step 'rings' or 'knock'). True when it is new; the engine overhaul needs doing then.
-function M.oilDamage(car, step)
-  if type(car) ~= 'table' or M.electric(car) then return false end
-  car.oilDamage = type(car.oilDamage) == 'table' and car.oilDamage or {}
-  if car.oilDamage[step] then return false end
-  car.oilDamage[step] = true
-  local s = M.ensure(car)
-  local every = M.every(car, 'engine')
-  if s.engine and s.engine < every then s.engine = every end   -- the overhaul is due now
+M.GASKET = 'Head gasket blown: the engine ran too hot. Stop soon, and get the engine overhauled.'
+M.RINGS = 'The engine burns oil: worn piston rings. It is due an overhaul.'
+-- Marks engine damage on the car: 'rings', 'knock', 'gasket' (the overhaul is due then) or 'leak'. True when it is new.
+function M.engineDamage(car, step)
+  if type(car) ~= 'table' or M.electric(car) or car.isTrailer then return false end
+  car.engineDamage = type(car.engineDamage) == 'table' and car.engineDamage or {}
+  if car.engineDamage[step] then return false end
+  car.engineDamage[step] = true
+  if step ~= 'leak' then
+    local s = M.ensure(car)
+    local every = M.every(car, 'engine')
+    if s.engine and s.engine < every then s.engine = every end   -- the overhaul is due now
+  end
   return true
 end
 M.SEIZED = 'The engine seized: the oil change was long overdue. It will not start until roadside help comes.'
@@ -256,7 +264,11 @@ function M.service(c, car, ids, factor, where)
   for _, id in ipairs(list) do
     s[id] = 0
     faults.serviced(car, id)
-    if id == 'engine' then car.oilDamage = nil end   -- the overhaul puts in new rings and bearings
+    if id == 'engine' then car.engineDamage = nil end   -- the overhaul puts in new rings, bearings and gasket
+    if id == 'coolant' and type(car.engineDamage) == 'table' then
+      car.engineDamage.leak = nil   -- the radiator is mended
+      if not next(car.engineDamage) then car.engineDamage = nil end
+    end
   end
   -- the service puts right a breakdown of that item (not a seized engine: that takes roadside help)
   local b = car.breakdown
@@ -289,7 +301,7 @@ function M.partWear(car, kind)
   local s, out = M.ensure(car), {}
   for _, id in ipairs(M.RENEWS[kind] or {}) do if byId[id] then out[id] = s[id] or 0 end end
   out._scale = M.SERVICE_SCALE
-  if kind == 'engine' and type(car.oilDamage) == 'table' then out._oil = car.oilDamage end
+  if kind == 'engine' and type(car.engineDamage) == 'table' then out._oil = car.engineDamage end
   -- its fault (a used car's misfire) and its breakdown go with it too, so a swap away and back mends nothing (Codex)
   if type(car.faults) == 'table' and car.faults[kind] then out._fault = car.faults[kind] end
   local b = car.breakdown
@@ -305,7 +317,7 @@ function M.fitPart(car, kind, wear)
   local s, ids = M.ensure(car), M.RENEWS[kind] or {}
   local b = car.breakdown
   if type(car.faults) == 'table' then car.faults[kind] = nil end   -- a used car's engine or gearbox fault goes with it (Codex)
-  if kind == 'engine' then car.oilDamage = wear and type(wear._oil) == 'table' and wear._oil or nil end
+  if kind == 'engine' then car.engineDamage = wear and type(wear._oil) == 'table' and wear._oil or nil end
   for _, id in ipairs(ids) do
     if byId[id] and s[id] ~= nil then
       local kept = wear and tonumber(wear[id])

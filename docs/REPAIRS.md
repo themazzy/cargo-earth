@@ -117,11 +117,15 @@ stays half way, so nothing comes due all at once.
   own interval, never past 60 % of it, and never past the car's odometer. A worse car tends to be further along, and the
   same car always gets the same numbers. The listing's own faults (oil, tyres or brakes overdue) are in the ad and come
   on top.
-- Old oil, step by step (Jan): the oil breakdown runs the engine hot and rough and stalls it now and then (as before),
-  and also wears its piston rings: the game's own failure (80 % torque, burns oil), set by name through the engine's
-  thermals so the head gasket stays whole. Driven on, the next breakdown roll makes the rod bearings knock (the game's
-  knock), and the one after seizes it. Rings and knock stay after an oil change; the engine overhaul (due from the
-  first step) or a new engine clears them (`car.oilDamage`, carried with a spare engine).
+- Engine damage uses the game's own failures, step by step (Jan), on top of what each breakdown did before:
+  - old oil: hot, rough and stalling, plus worn piston rings (80 % torque, burns oil); the next breakdown roll makes the
+    rod bearings knock, the one after seizes it;
+  - old coolant: overheating and low power, plus a leaking radiator (the game's radiator condition: some coolant gone,
+    a slow leak); the next roll blows the head gasket (coolant pours out, it overheats fast);
+  - engine overhaul overdue: the piston rings wear.
+  Rings, knock and gasket are set by name through the engine's thermals (a plain integrity number blows them all) and
+  make the overhaul due. A coolant service mends the leak; the rest stays until the overhaul or a new engine
+  (`car.engineDamage`, carried with a spare engine). Applied again after a reset.
 - Shocks and steering (`gamecar.applyChassis`): the dampers (found like the game's partCondition finds them) lose
   damping down to 60 % when due, 30 % after the breakdown; the steering racks move slower (75 %, 50 %), and a steering
   breakdown sets the wheels 6 % of lock off centre so the car pulls. Put back after every reset. Electric cars have
