@@ -94,21 +94,22 @@ Your own trailers now break down and get repaired like cars (Jan picked this on 
 Jan picked more wear: coolant, clutch, gearbox and engine. No random faults (Jan). Prices were first cut so the
 average upkeep cost per km stayed at 0.304 CZK/km. Then Jan set every interval to 1/4 of a real car's (the world and
 the cars' mileage are real), keeping the low prices. Services still came too rarely to matter, so Jan cut every interval to a quarter again (1/16 of
-a real car's) with the same prices: upkeep is now about 0.44 CZK/km with shocks and steering (`upkeep.costPerKm`).
+a real car's), then made each a quarter longer, with the same prices: upkeep is now about 0.35 CZK/km with shocks and
+steering (`upkeep.costPerKm`).
 A car saved under the longer intervals keeps its share of each (`upkeep.SERVICE_SCALE`): half way to an oil change
 stays half way, so nothing comes due all at once.
 
 | Item | Every (real) | Price (car) | Breakdown | Where |
 | --- | --- | --- | --- | --- |
-| Oil change | 940 km (15,000) | 45 | hot engine, stalls, seizes | station, shop, home, HQ |
-| Tyres | 3,125 km (50,000) | 225 | one tyre bursts | station, shop, home, HQ |
-| Brakes | 2,500 km (40,000) | 125 | one brake fails | station, shop, home, HQ |
-| Coolant | 7,500 km (120,000) | 45 | overheating, low power | station, shop, home, HQ |
-| Clutch | 9,375 km (150,000) | 445 | slips (90 min job) | shop, home, HQ |
-| Gearbox | 5,000 km (80,000) | 445 | drags (2 h job) | shop, home, HQ |
-| Engine overhaul | 15,625 km (250,000) | 665 | low power, misfires (3 h job) | shop, home, HQ |
-| Suspension | 6,250 km (100,000) | 335 | shocks soften, it bounces (2 h job) | shop, home, HQ |
-| Steering | 7,500 km (120,000) | 225 | slower steering, pulls to one side (1 h job) | shop, home, HQ |
+| Oil change | 1,175 km (15,000) | 45 | hot engine, stalls, seizes | station, shop, home, HQ |
+| Tyres | 3,905 km (50,000) | 225 | one tyre bursts | station, shop, home, HQ |
+| Brakes | 3,125 km (40,000) | 125 | one brake fails | station, shop, home, HQ |
+| Coolant | 9,375 km (120,000) | 45 | overheating, low power | station, shop, home, HQ |
+| Clutch | 11,720 km (150,000) | 445 | slips (90 min job) | shop, home, HQ |
+| Gearbox | 6,250 km (80,000) | 445 | drags (2 h job) | shop, home, HQ |
+| Engine overhaul | 19,530 km (250,000) | 665 | low power, misfires (3 h job) | shop, home, HQ |
+| Suspension | 7,815 km (100,000) | 335 | shocks soften, it bounces (2 h job) | shop, home, HQ |
+| Steering | 9,375 km (120,000) | 225 | slower steering, pulls to one side (1 h job) | shop, home, HQ |
 
 - Trucks go longer between services (`upkeep.TIER_EVERY`): van x1.3, box truck x2.5, semi x3 (trailers: medium
   x2.5, large x3). Their services cost more each (`TIER_COST`), so per km they cost about what a car does.

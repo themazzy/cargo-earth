@@ -14,27 +14,28 @@ local M = {}
 -- tyres 50,000, brake pads 40,000, coolant 120,000, clutch 150,000, gearbox oil 80,000, engine 250,000); only the
 -- prices stay low for the game (the same as before, so upkeep per km went down).
 -- 2026-12-03 (Jan): services came too rarely to matter in play, so every interval was cut to a quarter again (1/16 of
--- a real car's; oil 940 km), prices kept: upkeep per km is four times what it was.
+-- a real car's), prices kept; then Jan found that a bit often and made each a quarter longer (oil 1,175 km), so upkeep
+-- per km is about 3.2 times what it was.
 -- big: a repair shop's job (cargoEarth/repairs places), not a fuel station's. engine: only cars with an engine.
 M.ITEMS = {
-  { id = 'oil', name = 'Oil change', every = 940, cost = 45, engine = true,
+  { id = 'oil', name = 'Oil change', every = 1175, cost = 45, engine = true,
     breakdown = 'Old oil. May stall or seize.' },
-  { id = 'tyres', name = 'Tyres', every = 3125, cost = 225,
+  { id = 'tyres', name = 'Tyres', every = 3905, cost = 225,
     breakdown = 'Worn tyre burst.' },
-  { id = 'brakes', name = 'Brakes', every = 2500, cost = 125,
+  { id = 'brakes', name = 'Brakes', every = 3125, cost = 125,
     breakdown = 'Worn brake failed.' },
-  { id = 'coolant', name = 'Coolant', every = 7500, cost = 45, engine = true,
+  { id = 'coolant', name = 'Coolant', every = 9375, cost = 45, engine = true,
     breakdown = 'Old coolant. Overheating.' },
-  { id = 'clutch', name = 'Clutch', every = 9375, cost = 445, engine = true, big = true,
+  { id = 'clutch', name = 'Clutch', every = 11720, cost = 445, engine = true, big = true,
     breakdown = 'Clutch worn out. It slips.' },
-  { id = 'gearbox', name = 'Gearbox', every = 5000, cost = 445, engine = true, big = true,
+  { id = 'gearbox', name = 'Gearbox', every = 6250, cost = 445, engine = true, big = true,
     breakdown = 'Gearbox worn out.' },
-  { id = 'engine', name = 'Engine overhaul', every = 15625, cost = 665, engine = true, big = true,
+  { id = 'engine', name = 'Engine overhaul', every = 19530, cost = 665, engine = true, big = true,
     breakdown = 'Engine worn out. Low power.' },
   -- 2026-12-03 (Jan): suspension (shocks, real ~100,000 km) and steering (tie rods and joints, ~120,000 km)
-  { id = 'suspension', name = 'Suspension', every = 6250, cost = 335, chassis = true, big = true,
+  { id = 'suspension', name = 'Suspension', every = 7815, cost = 335, chassis = true, big = true,
     breakdown = 'Shocks worn out. It bounces.' },
-  { id = 'steering', name = 'Steering', every = 7500, cost = 225, chassis = true, big = true,
+  { id = 'steering', name = 'Steering', every = 9375, cost = 225, chassis = true, big = true,
     breakdown = 'Steering worn out. It pulls.' },
 }
 -- What wear does in the car (cargoEarth/faults.native, the game's part condition): from WEAR_FROM of the interval the
@@ -141,11 +142,15 @@ end
 -- km since each service, created on first use. A starter car comes worn, a used car as M.usedShare says.
 -- SERVICE_SCALE: the intervals' version. A car saved under the longer ones keeps its share of each interval (a car half
 -- way to its oil change is still half way), so no older save finds everything overdue at once.
-M.SERVICE_SCALE = 2
-local QUARTER = 0.25
+M.SERVICE_SCALE = 3
+-- what km since a service are multiplied by, saved under each older version (none = the 1/4-of-real intervals)
+local FROM = { [2] = 1.25 }
+local OLDEST = 0.25 * 1.25
+local function factor(scale) return FROM[scale] or OLDEST end
 local function rescale(car)
   if type(car.service) == 'table' and car.serviceScale ~= M.SERVICE_SCALE then
-    for id, v in pairs(car.service) do if tonumber(v) then car.service[id] = tonumber(v) * QUARTER end end
+    local f = factor(car.serviceScale)
+    for id, v in pairs(car.service) do if tonumber(v) then car.service[id] = tonumber(v) * f end end
     car.serviceScale = M.SERVICE_SCALE
   end
 end
@@ -283,7 +288,7 @@ function M.fitPart(car, kind, wear)
   for _, id in ipairs(ids) do
     if byId[id] and s[id] ~= nil then
       local kept = wear and tonumber(wear[id])
-      if kept and wear._scale ~= M.SERVICE_SCALE then kept = kept * QUARTER end   -- taken off under the longer intervals
+      if kept and wear._scale ~= M.SERVICE_SCALE then kept = kept * factor(wear._scale) end   -- taken off under the longer intervals
       s[id] = wear and (kept or s[id]) or 0
       faults.serviced(car, id)
       if type(b) == 'table' and b.id == id then car.breakdown = nil end

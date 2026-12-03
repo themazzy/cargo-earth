@@ -7382,9 +7382,9 @@ end)
 test('more car wear: coolant, clutch, gearbox and engine, at the same cost per km, big jobs at a workshop', function()
   local upkeep = require('cargoEarth/upkeep')
   local car = { model = 'pigeon' }
-  -- the intervals are 1/16 of real ones with the old prices (Jan, 2026-12-03): about half a koruna per km for a car
+  -- the intervals are 1/16 of real ones with the old prices (Jan, 2026-12-03): then a quarter longer (Jan): about 0.35 CZK/km for a car
   local perKm = upkeep.costPerKm(car)
-  assert(perKm <= 0.6 and perKm >= 0.3, 'cost per km ' .. perKm)
+  assert(perKm <= 0.4 and perKm >= 0.3, 'cost per km ' .. perKm)
   -- electric cars and trailers: tyres and brakes only
   local ev = { model = 'x', fuel = { tanks = { main = { kind = 'electric' } } } }
   assert(#upkeep.items(ev) == 4 and #upkeep.items({ isTrailer = true }) == 2 and #upkeep.items(car) == 9)
@@ -7405,14 +7405,16 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   local old = { model = 'pigeon', condition = 0.5, service = { oil = 10, tyres = 20, brakes = 30 } }
   local s = upkeep.ensure(old)
   -- (saved under the longer intervals: each keeps its share, a quarter of the km since the service)
-  assert(s.oil == 2.5 and s.tyres == 5 and old.serviceScale == upkeep.SERVICE_SCALE and s.clutch > 0 and s.clutch <= 0.6 * 9375 and s.engine > 0 and s.engine <= 0.6 * 15625, 'new items start worn')
+  assert(s.oil == 3.125 and s.tyres == 6.25 and old.serviceScale == upkeep.SERVICE_SCALE and s.clutch > 0 and s.clutch <= 0.6 * 11720 and s.engine > 0 and s.engine <= 0.6 * 19530, 'new items start worn')
+  local v2 = { model = 'pigeon', serviceScale = 2, service = { oil = 100 } }
+  assert(upkeep.ensure(v2).oil == 125, 'a car from the 940 km intervals keeps its share too')
   -- wear in the car: as new until 70 % of the interval, then down to worn; failed after its breakdown
-  local w = { model = 'pigeon', service = { clutch = 0.5 * 9375, gearbox = 0, engine = 0 } }
+  local w = { model = 'pigeon', service = { clutch = 0.5 * 11720, gearbox = 0, engine = 0 } }
   assert(upkeep.nativeWear(w) == nil, 'as new')
-  w.service.clutch = 0.85 * 9375
+  w.service.clutch = 0.85 * 11720
   local lvl = upkeep.nativeWear(w).clutch
   assert(lvl < 1 and lvl > upkeep.WORN.clutch.worn, 'weakening ' .. lvl)
-  w.service.clutch = 1.2 * 9375
+  w.service.clutch = 1.2 * 11720
   assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.worn, 'worn')
   w.breakdown = { id = 'clutch', v = 2 }
   assert(upkeep.nativeWear(w).clutch == upkeep.WORN.clutch.fail and upkeep.big(w.breakdown), 'failed')
