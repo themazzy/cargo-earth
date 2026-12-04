@@ -372,6 +372,7 @@ end
 
 -- A requested bridge update is followed by a new read, so a pickup or drop-off only completes after
 -- BeamNG has moved the physical load. Numeric container IDs are only kept for the current vehicle instance.
+M.FREIGHT_SILENT_S = 8   -- no answer from the cargo boxes for this long: the phone says so
 local function workFreight(job, unload)
   local v, tier = freightCarrier()
   if not v or not M.tierFits(tier, job.haul) or (job.haul.model and v.model ~= job.haul.model) then
@@ -395,7 +396,7 @@ local function workFreight(job, unload)
   local state = S.freightLoad
   if not state or state.job ~= job or state.id ~= id or state.data ~= data then
     if state then clearFreight() end
-    state = { job = job, id = id, data = data, readAt = 0 }
+    state = { job = job, id = id, data = data, readAt = 0, heardAt = S.clock }
     S.freightLoad = state
   end
   -- A parcel route loads what is still to deliver, and each stop but the last takes out only its own parcels.
@@ -412,9 +413,13 @@ local function workFreight(job, unload)
   end
   if S.clock >= state.readAt then
     state.readAt = S.clock + 0.65
-    G.readCargoBoxes(id, function(rows) if S.freightLoad == state then state.rows = rows end end)
+    G.readCargoBoxes(id, function(rows) if S.freightLoad == state then state.rows, state.heardAt = rows, S.clock end end)
   end
   S.freightStatus = unload and (job.route and not job.route.fill and 'Unloading parcels…' or 'Unloading freight…') or 'Loading freight…'
+  -- the vehicle never answers (its cargo module missing or broken): say so, not "Loading…" for ever; it keeps asking
+  if not state.rows and S.clock - (state.heardAt or S.clock) > M.FREIGHT_SILENT_S then
+    S.freightStatus = 'The cargo boxes do not answer. Respawn the vehicle and try again.'
+  end
   if not state.rows then return false end
   if not state.plan then
     state.plan = haul.plan(state.rows, job.haul)
@@ -857,7 +862,8 @@ function M.saveIndex()
   if not S.saves then
     local saves = require('cargoEarth/saves')
     local idx, migrated, free = saves.open(jsonReadFile, function(p) return persistence.load(jsonReadFile, p) end,
-      function(p) return FS and FS.fileExists and FS:fileExists(p) or false end, os.time())
+      function(p) return FS and FS.fileExists and FS:fileExists(p) or false end, os.time(),
+      function() return FS and FS.findFiles and FS:findFiles(saves.DIR, 'career-*.json', 0, false, false) or {} end)
     S.saves, S.freeSave = idx, free
     if migrated and not M.writeIndex() then problem('W', 'Could not write the list of careers (saves.json).') end
   end
@@ -8148,6 +8154,18 @@ function M.freeRestoreTick()
   else problem('W', 'Free play vehicle not restored: ' .. tostring(why)) end
 end
 
+-- One part of the frame's work, guarded: an error there each frame is logged once (and kept for the support report)
+-- and the rest goes on, above all the autosave and the save retry.
+function M.guard(key, fn, ...)
+  local ok, err = pcall(fn, ...)
+  if not ok then
+    if rawget(_G, 'CARGO_EARTH_TESTS') then error(err, 0) end   -- the tests see every error
+    S.tickErrs = S.tickErrs or {}
+    if not S.tickErrs[key] then S.tickErrs[key] = true problem('W', key .. ': ' .. tostring(err)) end
+  end
+  return ok, err
+end
+
 function M.onUpdate(dtReal, dtSim)
   if M.G.fadeTick then pcall(M.G.fadeTick, dtReal) end   -- a repair's black screen always goes again
   require('cargoEarth/damage').tick(dtReal)
@@ -8293,7 +8311,7 @@ function M.onUpdate(dtReal, dtSim)
         saveCareer()
       end
     end
-    if ready then helperTick(earth.pose()) end
+    if ready then M.guard('helper', helperTick, earth.pose()) end
     if ready and dt > 0 then M.busDepotTick(earth.pose(), dt) end
     if ready then countryTick(earth.pose()) end
     -- Returning a saved company vehicle must not depend on the geographic data cache.
@@ -8303,12 +8321,12 @@ function M.onUpdate(dtReal, dtSim)
       S.inCareerWorld = true
       local pose = earth.pose()
       rememberLocation(pose)
-      if S.job and not S.parts and dt > 0 then tick(dt) end
-      if S.trailerOffersWait then M.trailerOffersTick() end
-      if S.phone.online and dt > 0 then phoneTick()
-      elseif not S.job and not S.offeredAt and not S.career.employment then M.generate() end
+      if S.job and not S.parts and dt > 0 then M.guard('job', tick, dt) end
+      if S.trailerOffersWait then M.guard('trailer offers', M.trailerOffersTick) end
+      if S.phone.online and dt > 0 then M.guard('phone', phoneTick)
+      elseif not S.job and not S.offeredAt and not S.career.employment then M.guard('offers', M.generate) end
     end
-    syncStorage()
+    M.guard('storage', syncStorage)
     if ready and S.sweepWanted then M.sweepCargo() end
     if S.saveRetryAt and S.clock >= S.saveRetryAt then saveCareer() end
     if dt > 0 and g.started and not S.parts and not g.preview and not g.pendingUsed
@@ -8319,6 +8337,11 @@ function M.onUpdate(dtReal, dtSim)
       end
     end
   end
+  M.guard('markers', M.drawFrame, pose, worldReady, inPartsEditor)
+end
+
+-- What onUpdate draws each frame: the stop marker and bar, the debug window, the parts editor's exit.
+function M.drawFrame(pose, worldReady, inPartsEditor)
   if S.job and worldReady then
     local d, p = target(), pose or earth.pose()   -- (pose is nil only while the career clock stands)
     updateForceWatch(p)

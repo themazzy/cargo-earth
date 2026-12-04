@@ -555,6 +555,21 @@ test('full contract loads native freight, holds pay, returns car and settles onc
   assert(s.career.companies['company:yard'].reputation == 10)
 end)
 
+test('cargo boxes that never answer: the phone says so instead of loading for ever', function()
+  local core, s = fresh()
+  start(core)
+  local answer = core.G.readCargoBoxes
+  core.G.readCargoBoxes = function() return true end   -- asked, never answered
+  pose.lat, pose.lon = s.job.from.g[1], s.job.from.g[2]
+  advance(core, 4)
+  assert(s.phase == 'toPickup' and s.freightStatus == 'Loading freight…', tostring(s.freightStatus))
+  advance(core, 30)
+  assert(s.phase == 'toPickup' and s.freightStatus:find('do not answer'), tostring(s.freightStatus))
+  core.G.readCargoBoxes = answer                         -- it answers again: loading goes on
+  advance(core)
+  assert(s.phase == 'toDelivery')
+end)
+
 test('reload in a loaded van restores the contract, cargo and held wages', function()
   local core, s = fresh()
   start(core)
@@ -5862,6 +5877,27 @@ test('a career list that could not be written is written again before the save c
   assert(st.screen == 'resume' and not st.resumeBlocked)
 end)
 
+test('a career list that cannot be read is made again from every career file, not only career.json', function()
+  local saves = require('cargoEarth/saves')
+  local dir = saves.DIR
+  local files = {
+    [dir .. 'career.json'] = { garage = { started = true } },
+    [dir .. 'career-3.json'] = { garage = { started = true } },
+    [dir .. 'career-2.json'] = { garage = { started = true } },
+    [dir .. 'career-4.json'] = false,               -- a deleted career: no slot
+  }
+  local function load(p) local c = files[p] if c then return c end return nil end
+  local idx, migrated = saves.open(function() error('broken saves.json') end, load, function(p) return files[p] ~= nil end, 50,
+    function() return { 'settings/cargoEarth/career-3.json', '/settings/cargoEarth/career-2.json', dir .. 'career-4.json', dir .. 'career-9.json.pending' } end)
+  assert(migrated and #idx.slots == 3, 'three careers: ' .. #idx.slots)
+  assert(idx.slots[1].path == dir .. 'career.json' and idx.slots[2].path == dir .. 'career-2.json' and idx.slots[3].path == dir .. 'career-3.json')
+  local names = {}
+  for _, sl in ipairs(idx.slots) do names[sl.name] = true end
+  assert(names['Career 1'] and names['Career 2'] and names['Career 3'], 'each gets a name of its own')
+  local new = saves.create(idx, 'Next', 60, function(p) return files[p] ~= nil end)
+  assert(new.path ~= dir .. 'career-2.json' and new.path ~= dir .. 'career-3.json', 'a new career never takes a found file')
+end)
+
 test('a career saved without a name gets a slot; a missing save is said, not loaded', function()
   local saves = require('cargoEarth/saves')
   assert(saves.cleanName(string.rep('ř', 20)) == string.rep('ř', 16), 'names are cut between letters')
@@ -7716,4 +7752,17 @@ test('an overhaul mends the game\'s engine failures too: reset snapshot dropped,
   end)
   st.autoIdx, core.mendInPlace, core.afterCapture, core.G.repair = nil, realMend, realAfter, realRepair
   assert(ok, err)
+end)
+
+test('an error in one part of the frame is logged once and the rest goes on', function()
+  local core = fresh()
+  CARGO_EARTH_TESTS = nil
+  local calls = 0
+  local ok1 = core.guard('boom', function() calls = calls + 1 error('broken') end)
+  local ok2 = core.guard('boom', function() calls = calls + 1 error('broken') end)
+  local ok3, v = core.guard('fine', function(a) return a end, 7)
+  CARGO_EARTH_TESTS = true
+  assert(not ok1 and not ok2 and calls == 2 and ok3 and v == 7)
+  assert(core.state().tickErrs.boom and not core.state().tickErrs.fine, 'kept once for the report')
+  assert(not pcall(core.guard, 'strict', function() error('x') end), 'the tests still see errors')
 end)
