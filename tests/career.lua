@@ -6353,6 +6353,26 @@ test('a save whose car mod is gone: another owned car, else a base Pigeon; the m
 end)
 
 
+test('a vehicle\'s wheel count comes from its loaded data (trailers too, not a guess by size)', function()
+  local gamecar = require('cargoEarth/gamecar')
+  local oldExt, oldVm = extensions, core_vehicle_manager
+  extensions = nil
+  core_vehicle_manager = { getVehicleData = function(id)
+    if id == 7 then return { vdata = { wheels = { [0] = {}, [1] = {} } } } end
+    return nil
+  end }
+  local ok, err = pcall(function()
+    assert(gamecar.wheelCount(7) == 2, 'two wheels')
+    assert(gamecar.wheelCount(8) == nil, 'no data: nil')
+    local upkeep = require('cargoEarth/upkeep')
+    local t = { model = 'trailer', vclass = 'trailer_m', wheelCount = gamecar.wheelCount(7) }
+    local b = { id = 'tyres', wheel = 0, cost = 0 }
+    assert(upkeep.moreWheel(t, b) and not upkeep.moreWheel(t, b), 'no third wheel on a two-wheel trailer')
+  end)
+  extensions, core_vehicle_manager = oldExt, oldVm
+  assert(ok, err)
+end)
+
 test('used-car list: picture and numbers come from the game list without a spawn, mod cars fall back', function()
   local gamecar = require('cargoEarth/gamecar')
   local oldCv = core_vehicles
@@ -7534,8 +7554,19 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   -- an old save's car gets the new items, as worn as the car
   local old = { model = 'pigeon', condition = 0.5, service = { oil = 10, tyres = 20, brakes = 30 } }
   local s = upkeep.ensure(old)
-  -- (saved under the longer intervals: each keeps its share, a quarter of the km since the service)
-  assert(s.oil == 3.125 and s.tyres == 6.25 and old.serviceScale == upkeep.SERVICE_SCALE and s.clutch > 0 and s.clutch <= 0.6 * 11720 and s.engine > 0 and s.engine <= 0.6 * 19530, 'new items start worn')
+  -- (a released 0.12.3 save: 800/2500/1600 km, each keeps its share of the interval)
+  local near = function(a, b) return math.abs(a - b) < 1e-6 end
+  assert(near(s.oil, 10 / 800 * 1175) and near(s.tyres, 20 / 2500 * 3905) and near(s.brakes, 30 / 1600 * 3125) and old.serviceScale == upkeep.SERVICE_SCALE and s.clutch > 0 and s.clutch <= 0.6 * 11720 and s.engine > 0 and s.engine <= 0.6 * 19530, 'new items start worn')
+  local due = { model = 'pigeon', service = { oil = 1000, tyres = 0, brakes = 0 } }
+  assert(near(upkeep.ensure(due).oil / upkeep.every(due, 'oil'), 1.25), 'an overdue oil change stays overdue')
+  local truck = { model = 'us_semi', service = { oil = 400, tyres = 0, brakes = 0 } }
+  assert(near(upkeep.ensure(truck).oil / upkeep.every(truck, 'oil'), 0.5), 'a truck keeps its share of its longer interval')
+  local dev1 = { model = 'pigeon', service = { oil = 10, coolant = 20 } }
+  assert(upkeep.ensure(dev1).oil == 3.125, 'a dev save from the real-car intervals: a quarter, as before')
+  -- a spare's wear: shares of its intervals, older km converted, no metadata counted
+  local sA = { engine = 0.5 * 19530, oil = 0, coolant = 0, _scale = upkeep.SERVICE_SCALE }
+  local sB = { engine = 0.2 * 19530, oil = 0, coolant = 0, _scale = upkeep.SERVICE_SCALE, _fault = 0.7 }
+  assert(upkeep.spareWorn(sA) > upkeep.spareWorn(sB) and near(upkeep.spareWorn(sA), 0.5), 'spare wear by share')
   local v2 = { model = 'pigeon', serviceScale = 2, service = { oil = 100 } }
   assert(upkeep.ensure(v2).oil == 125, 'a car from the 940 km intervals keeps its share too')
   -- wear in the car: as new until 70 % of the interval, then down to worn; failed after its breakdown
@@ -7577,4 +7608,53 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   st.autoIdx = nil
   assert(not g.car.breakdown and g.car.service.clutch == 0, 'new clutch: ' .. tostring(out.msg))
   assert((st.career.activeSeconds or 0) >= played + upkeep.BIG_MIN.clutch * 60, 'a big job takes time')
+end)
+
+test('an overhaul mends the game\'s engine failures too: reset snapshot dropped, car mended in place with its dents', function()
+  local upkeep = require('cargoEarth/upkeep')
+  local core, st = fresh()
+  local g = st.career.garage
+  st.career.money, g.debt = 5000, 0
+  upkeep.ensure(g.car).engine = upkeep.every(g.car, 'engine')
+  g.car.engineDamage = { rings = true, knock = true }
+  local cleared, mended = 0, nil
+  core.G.clearConditionSnapshot = function() cleared = cleared + 1 return true end
+  local realRepair = core.G.repair
+  core.G.repair = core.G.repair or function() end
+  local realMend, realAfter = core.mendInPlace, core.afterCapture
+  core.afterCapture = function(run) return run() end
+  core.mendInPlace = function(skip, left, freshLua) mended = { skip = skip, left = left, fresh = freshLua } return true end
+  local fuel = require('cargoEarth/fuel')
+  st.autoIdx = fuel.index()
+  fuel.addPack(st.autoIdx, { stations = { { 'g1', pose.lat, pose.lon, 'Auto Fix', 'g', 'Town' } } })
+  local ok, err = pcall(function()
+    -- not enough money: nothing mended in the game either
+    st.career.money = 10
+    core.garageDo('service', 'current', 'engine')
+    assert(not mended and cleared == 0 and g.car.engineDamage.rings, 'no free mend without the money')
+    st.career.money = 5000
+    -- the capture fails (or another repair is on): nothing paid, the engine still on record
+    core.afterCapture = function() return false, 'Repair failed.' end
+    local money = st.career.money
+    core.garageDo('service', 'current', 'engine')
+    assert(st.career.money == money and g.car.engineDamage and g.car.engineDamage.rings and not mended, 'nothing paid')
+    core.afterCapture = function(run) return run() end
+    -- the mend itself fails: nothing paid either
+    core.mendInPlace = function() return false end
+    core.garageDo('service', 'current', 'engine')
+    assert(st.career.money == money and g.car.engineDamage, 'nothing paid when the mend fails')
+    core.mendInPlace = function(skip, left, freshLua) mended = { skip = skip, left = left, fresh = freshLua } return true end
+    core.garageDo('service', 'current', 'engine')
+    assert(st.career.money < money, 'paid once mended')
+    assert(not g.car.engineDamage and g.car.service.engine == 0, 'overhauled')
+    assert(cleared >= 1 and mended and mended.fresh and mended.skip[core.OVERHAUL_SKIP] and not next(mended.skip, core.OVERHAUL_SKIP),
+      'snapshot dropped, mended in place with every dent kept')
+    -- an oil change with no engine failure reloads nothing
+    mended = nil
+    upkeep.ensure(g.car).oil = upkeep.every(g.car, 'oil')
+    core.garageDo('service', 'current', 'oil')
+    assert(not mended, 'no mend for an oil change')
+  end)
+  st.autoIdx, core.mendInPlace, core.afterCapture, core.G.repair = nil, realMend, realAfter, realRepair
+  assert(ok, err)
 end)

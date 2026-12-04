@@ -431,12 +431,8 @@ function M.sell(G, g, career, partName)
   -- a sold engine or gearbox takes its kept wear along (the least worn goes, so a refit never comes out better)
   local worn = g.spareWear and g.spareWear[partName]
   if worn then
-    table.sort(worn, function(a, b)
-      local sa, sb = 0, 0
-      for _, v in pairs(a) do sa = sa + (tonumber(v) or 0) end
-      for _, v in pairs(b) do sb = sb + (tonumber(v) or 0) end
-      return sa > sb
-    end)
+    local upkeep = require('cargoEarth/upkeep')
+    table.sort(worn, function(a, b) return upkeep.spareWorn(a) > upkeep.spareWorn(b) end)
     while #worn > (g.inventory[partName] or 0) do table.remove(worn) end
     if #worn == 0 then g.spareWear[partName] = nil end
   end

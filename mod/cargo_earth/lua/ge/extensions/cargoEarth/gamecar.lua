@@ -662,6 +662,19 @@ function M.spawn(model, key, config, vehicleId, position)
 end
 
 -- vid: another vehicle (your own trailer); nil for the player's car.
+-- Drops the game's part-condition reset snapshot of your car, so the next reset does not bring back the engine
+-- failures it holds (worn piston rings, rod knock, a blown head gasket: the game only ever sets those, and its reset
+-- snapshot keeps them). cargoEarth/core applies the car's condition again after the reset.
+function M.clearConditionSnapshot()
+  -- (ownedVehicle is a description of the car: its id gives the live vehicle, Codex)
+  local own = M.ownedVehicle and M.ownedVehicle()
+  local v = own and own.id and getObjectByID and getObjectByID(own.id) or nil
+  if not own then v = playerVeh() end
+  if not v or not v.queueLuaCommand then return false end
+  v:queueLuaCommand('if partCondition and partCondition.deleteConditionSnapshots then partCondition.deleteConditionSnapshots() end')
+  return true
+end
+
 function M.repair(vid)
   local v
   if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end
@@ -798,7 +811,9 @@ if hydros and hydros.hydros then
 end
 ]==]
 function M.applyChassis(faults, id)
-  local v = id and getObjectByID and getObjectByID(id) or playerVeh()
+  -- a given car that is gone: nothing, never the player's car instead (as setFreeze)
+  local v
+  if id then v = getObjectByID and getObjectByID(id) else v = playerVeh() end
   if not v or not v.queueLuaCommand then return false end
   faults = type(faults) == 'table' and faults or {}
   v:queueLuaCommand(string.format(CHASSIS_VLUA, luaNum(faults.suspension or 1), luaNum(faults.steering or 1),
@@ -809,7 +824,8 @@ end
 -- Worn brakes again after a reset (the game puts the wheels' brake torque back to new on every reset; the engine and
 -- gearbox condition come back by themselves from the game's reset snapshot).
 function M.applyBrakes(share, id)
-  local v = id and getObjectByID(id) or playerVeh()
+  local v
+  if id then v = getObjectByID(id) else v = playerVeh() end   -- a gone car: nothing, never the player's
   if not v or not v.queueLuaCommand or not tonumber(share) then return end
   v:queueLuaCommand(string.format('if wheels and wheels.wheels then for _, wd in pairs(wheels.wheels) do '
     .. 'if wd.initialBrakeTorque and wd.brakeTorque then wd.brakeTorque = wd.initialBrakeTorque * %s end '
@@ -891,6 +907,16 @@ elseif kind == 'brakesOk' then
 end
 ]==]
 -- vid: another vehicle (your own trailer); kind 'brakesOk' gives every wheel its full brake back.
+-- How many wheels a vehicle has (its loaded jbeam data), or nil when the game gives none. id nil: the player's car.
+function M.wheelCount(id)
+  local d = vehData(id)
+  local w = type(d) == 'table' and type(d.vdata) == 'table' and d.vdata.wheels
+  if type(w) ~= 'table' then return nil end
+  local n = 0
+  for _ in pairs(w) do n = n + 1 end
+  return n > 0 and n or nil
+end
+
 function M.breakdownApply(kind, wheel, left, vid)
   local v
   if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end

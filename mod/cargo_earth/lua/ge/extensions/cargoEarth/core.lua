@@ -745,9 +745,6 @@ local function pauseCareer(captured, flushed)
   if S.pendingCareer or not S.career.savedAt then return false end
   local c, g = S.career, S.career.garage
   if S.pauseSaving or S.replacementSaving then return false end
-  -- leaving the career while looking at a used car: the car is let go (it was held still, Codex)
-  M.previewUnfreeze()
-  pcall(require('cargoEarth/usedshow').remove)   -- (a seller's car staged above you would fall once its tick stops)
   if not captured and g.car and M.G.vehicleState and not conditionAt and not g.pendingUsed
       and not g.restoringDamage and not g.preview and not S.parts and garage.inOwnCar(M.G, g) then
     local car = g.car
@@ -789,6 +786,10 @@ local function pauseCareer(captured, flushed)
     return false
   end
   S.pendingCareer = S.career
+  -- leaving the career while looking at a used car: the car is let go (it was held still, Codex), only once the pause
+  -- went through (a failed one keeps the look and the seller's car, Codex review)
+  M.previewUnfreeze()
+  pcall(require('cargoEarth/usedshow').remove)   -- (a seller's car staged above you would fall once its tick stops)
   if S.taxiSeated then M.taxiSeats(0) end
   clearFreight()
   releaseStorage()
@@ -1860,7 +1861,8 @@ local function finishDelivery(force)
   if (j.taxi or j.bus) and not j.companyShift then
     -- the body's share of the bill only: a mended engine or a new tyre is no dent (Codex)
     local okI, info = pcall(M.repairInfo)
-    dent = require('cargoEarth/repairs').dentStars(okI and info and info.bodyBill or 0)
+    -- only once the car was read: before that the whole bill would count as body work (Codex review)
+    dent = require('cargoEarth/repairs').dentStars(okI and info and info.read and info.bodyBill or 0)
   end
   local stars = rating.add(c, track, rating.stars(judged, j.minutes, felt, (j.starPenalty or 0) + dent))
   local note = dent > 0 and stars < 5 and 'The car was dented.' or rating.note(track, stars, late > 0, felt < 100, c.delivered)
@@ -5273,6 +5275,13 @@ function M.breakdownRoll(g)
     -- each wheel left has its own chance: ignored, more of them go (Jan)
     local one = upkeep.itemChance(car, b.id, km)
     local went = 0
+    -- the car's own wheel count, before its first report too (Codex review)
+    if not car.wheelCount and M.G.wheelCount then
+      local own = M.G.ownedVehicle and M.G.ownedVehicle()
+      local okW, n = false, nil
+      if own and own.id then okW, n = pcall(M.G.wheelCount, own.id) end
+      if okW and n then car.wheelCount = n end
+    end
     for _ = #upkeep.wheelsOf(b) + 1, upkeep.maxWheels(car) do
       if one > 0 and M.random() < one and upkeep.moreWheel(car, b) then went = went + 1 end
     end
@@ -5864,17 +5873,18 @@ function M.topUpOil()
   if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK)', cost) end
   if not (M.G.topUpOil and M.G.topUpOil()) then return false, 'Top-up failed.' end
   economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), 'Oil top-up')
-  S.topUp = { cost = cost, car = S.career.garage.car, at = S.clock }
+  local own = M.G.ownedVehicle and M.G.ownedVehicle()
+  S.topUp = { cost = cost, car = S.career.garage.car, at = S.clock, vid = own and own.id, career = S.career }
   M.passTime(repairs.TOPUP_MIN, 'Topping up oil')
   M.carCheckWanted(2)
   return true, 'Oil topped up. Still leaking.'
 end
 function M.onCargoEarthOilTopUp(id, filled)
   local t = S.topUp
+  -- only the car that was topped up answers for it: another car's answer keeps the record (Codex review)
+  if not t or (t.vid and t.vid ~= id) then return end
   S.topUp = nil
-  if not t or filled then return end
-  local own = M.G.ownedVehicle and M.G.ownedVehicle()
-  if own and own.id ~= id then return end
+  if filled or S.career ~= t.career then return end
   economy.post(S.career, t.cost, 'upkeep', economy.nextId(S.career, 'upkeep'), 'Oil top-up refunded')
   say('Top-up failed. Refunded.', 6)
 end
@@ -5981,14 +5991,58 @@ local function garageService(id, item)
     for _, id in ipairs(ids or {}) do if id == row.id then listed = true end end
     if (listed or (not ids and row.soon)) and upkeep.BIG_MIN[row.id] then minutes = minutes + upkeep.BIG_MIN[row.id] end
   end
-  local ok, msg = upkeep.service(c, car, ids, factor, where)
-  if ok and car == g.car and minutes > 0 then M.passTime(minutes, 'Repair') end
-  if ok and car == g.car then
-    M.reapplyFaults()   -- serviced brakes stop as new again (a brake breakdown not serviced now goes on again)
-    if broken and not car.breakdown then M.breakdownFixed(broken) end
+  local function finish()
+    local ok, msg = upkeep.service(c, car, ids, factor, where)
+    if ok and car == g.car and minutes > 0 then M.passTime(minutes, 'Repair') end
+    if ok and car == g.car then
+      M.reapplyFaults()   -- serviced brakes stop as new again (a brake breakdown not serviced now goes on again)
+      if broken and not car.breakdown then M.breakdownFixed(broken) end
+    end
+    return ok, msg
   end
-  return garageSay(ok, msg)
+  -- an overhaul of an engine with the game's own failures (rings, knock, gasket): the car is mended in game first, and
+  -- only once that went through is the overhaul paid (a failed capture or a repair in progress costs nothing, Codex)
+  local ed = car == g.car and type(car.engineDamage) == 'table' and car.engineDamage
+  if ed and (ed.rings or ed.knock or ed.gasket) and M.overhauls(car, ids) then
+    if M.mending() then return garageSay(false, 'Repair in progress.') end
+    -- the money first: a car mended in the game and then not paid for would get its crash damage fixed free (Codex)
+    local function affordable()
+      local _, cost = upkeep.quote(car, ids, factor)
+      if cost and (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK needed).', cost) end
+      return true
+    end
+    local can, why = affordable()
+    if not can then return garageSay(false, why) end
+    return garageSay(M.afterCapture(function()
+      if g.car ~= car then return false end
+      local okMoney, whyMoney = affordable()
+      if not okMoney then return false, whyMoney end
+      if not M.overhaulMend() then return false, 'Repair failed.' end
+      return finish()
+    end))
+  end
+  return garageSay(finish())
 end
+-- Whether this service (ids, or nil: everything due or soon) includes the engine overhaul.
+function M.overhauls(car, ids)
+  if ids then
+    for _, id in ipairs(ids) do if id == 'engine' then return true end end
+    return false
+  end
+  for _, row in ipairs(upkeep.state(car).items) do if row.id == 'engine' and row.soon then return true end end
+  return false
+end
+-- The game's own engine failures (worn piston rings, rod knock, a blown head gasket) stay on the car until it is
+-- reset, and the game's reset snapshot brings them back even then (Codex review). So its snapshot goes, then the car is
+-- mended in place like a patch-up: every dent is put back, the engine's state starts fresh. Call it with a fresh
+-- damage capture (M.afterCapture). True when the mend went through.
+M.OVERHAUL_SKIP = '__cargoEarthOverhaul'   -- a skip list naming no part: every dent comes back, the lua state is new
+function M.overhaulMend()
+  if not M.G.repair then return false end
+  if M.G.clearConditionSnapshot then pcall(M.G.clearConditionSnapshot) end
+  return M.mendInPlace({ [M.OVERHAUL_SKIP] = true }, S.career.garage.repair or 0, true) and true or false
+end
+
 -- Repair a worn component of the car you drive (an engine that misfires, a worn clutch and gearbox), where it is
 -- serviced: a fuel station, your home workshop or your headquarters.
 function M.garageFixFault(item)
