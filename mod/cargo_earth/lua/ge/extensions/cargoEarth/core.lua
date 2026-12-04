@@ -681,6 +681,9 @@ end
 
 local function spawnCareerCar(g, vehicleId, position)
   if not g.car then return true end
+  -- a career car comes only after the choice (a Load, a new career, a shift): the car is built with the phone's slot
+  -- now, not respawned for it a moment later (onUpdate turns it off again if the load fails)
+  dash.setReady(true)
   local note = garage.fallbackCar(M.G, g)   -- the saved car's vehicle mod is gone: another owned car or a Pigeon
   if note then say(note, 12) end
   local car = g.car
@@ -7951,8 +7954,13 @@ end
 
 local function dashBusy()
   local G = M.G
-  return G.spawning or G.applyingParts or S.parts ~= nil or (G.partsEditorOpen and G.partsEditorOpen()) or false
+  local g = S.career and S.career.garage
+  -- also while the saved damage is going back on: a respawn now would lose it (a restore only scheduled, conditionAt,
+  -- is fine: the dash respawn schedules it again after itself)
+  local restoring = (g and (g.restoringDamage or (g.car and g.car.restorePending))) and true or false
+  return G.spawning or G.applyingParts or S.parts ~= nil or (G.partsEditorOpen and G.partsEditorOpen()) or restoring
 end
+M.dashBusy = dashBusy
 
 -- Puts the phone into the player's car (on) or takes it out, by respawning the car. opts.measure measures the car
 -- again; opts.rebuild respawns even when the phone is already in (it moved). Returns ok, why.

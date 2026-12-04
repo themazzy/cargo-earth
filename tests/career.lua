@@ -1601,7 +1601,21 @@ test('before Career or Free play is chosen the mod stays out of the game', funct
   s.pendingCareer = copy(s.career)
   advance(core, 2)
   assert(not core.chosen() and not dash.isReady())
-  s.pendingCareer = nil
+  -- Load: the car is built with the phone's slot (dash ready at the spawn), not respawned for it afterwards
+  local spawn, readyAtSpawn = core.G.spawn, nil
+  core.G.spawn = function(...) readyAtSpawn = dash.isReady() return spawn(...) end
+  core.phoneAction('resume')
+  core.G.spawn = spawn
+  assert(readyAtSpawn == true and core.chosen(), 'ready when the career car spawns')
+  -- while the saved damage is going back on, the dash phone does not respawn the car
+  s.career.garage.restoringDamage = {car = s.career.garage.car}
+  assert(core.dashBusy(), 'no dash respawn while the saved damage goes back on')
+  s.career.garage.restoringDamage = nil
+  s.career.garage.car.restorePending = true
+  assert(core.dashBusy())
+  s.career.garage.car.restorePending = nil
+  assert(not core.dashBusy())
+  s.career.garage.restoringDamage = nil
 end)
 
 test('a vehicle without the game\'s fuel module gets it back before the game pump refuels', function()
