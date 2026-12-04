@@ -2695,7 +2695,7 @@ angular.module('beamng.apps')
               '<div class="cep-dist">{{ fmt.dist(s.active.distM).v }}<small>{{ fmt.dist(s.active.distM).u }}</small></div>' +
               '<div class="cep-pills cep-pills-mid" ng-if="!s.active.stop.inZone"><span>{{ s.active.distRoad ? "By road" : ' +
                 '(s.active.kind === "food" && s.active.phase === "toPickup" ? "To the roadside ring" : "Straight line") }}</span>' +
-                '<span ng-if="s.active.etaS && s.active.distRoad">About {{ fmt.mins(s.active.etaS) }}</span></div>' +
+                '<span ng-if="s.active.etaS && s.active.distRoad">About {{ fmt.mins(s.active.etaS / 60) }}</span></div>' +
               '<div ng-if="s.active.stop.inZone"><strong class="cep-sub">{{ s.active.stop.bus ? ' +
                 '(s.active.stop.title + (s.active.stop.stopping ? ": " + s.active.stop.leftS + " s" : "")) : (s.active.stop.stopping ? ' +
                 '(s.active.phase === "toPickup" ? "Collecting… " : "Handing over… ") + s.active.stop.leftS.toFixed(1).replace(".", ",") + " s" : ' +

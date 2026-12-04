@@ -904,3 +904,7 @@ console.log('Phone: navigation, active-work shortcuts, template, Unicode, folded
   assert(!directive.template.includes('cep-side'))
   Object.assign(scope, saved)
 }
+
+// the GPS eta is in seconds and fmt.mins takes minutes (1.3 km showed "About 2 h 11 min", Jan 2026-12-04)
+assert(directive.template.includes('fmt.mins(s.active.etaS / 60)'), 'road eta converted from seconds to minutes')
+assert(!/fmt\.mins\(s\.active\.etaS\)/.test(directive.template))
