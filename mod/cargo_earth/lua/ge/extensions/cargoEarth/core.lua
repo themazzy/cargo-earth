@@ -2008,6 +2008,9 @@ function M.taxiFarTick(p)
   end
   S.taxiFar = S.taxiFar or {}
   taxifar.tick(S.taxiFar, S.clock, p, range, S.cities, helper.ask)
+  -- new far stations: offer again (the offline list keeps its offers until offeredAt is cleared, as long hauls)
+  local ready = taxifar.status(S.taxiFar).ready
+  if ready ~= S.taxiFarReady then S.taxiFarReady, S.offeredAt = ready, nil end
 end
 
 -- The coach rides for the phone (the Bus page's Coaches list).
