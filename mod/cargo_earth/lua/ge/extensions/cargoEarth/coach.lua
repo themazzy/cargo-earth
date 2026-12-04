@@ -1,5 +1,5 @@
 -- cargoEarth/coach: intercity coach rides. A coach leaves from a real bus station near the player (else the railway
--- station: coaches often stop there) and goes to the bus station of a far town (Natural Earth towns of 30,000 people
+-- station: coaches often stop there) and goes to the bus station of a far town (towns of 2,000 people
 -- or more, data/cities.json, as long-distance freight). Stations come from the helper (/v1/stations, Overture places,
 -- worldwide). A ride is a bus job (cargoEarth/bus) with two stops and `coach = true`: the company lends a Wentward bus
 -- in its highway configuration at the first station, people board there and all get off at the far station, then the

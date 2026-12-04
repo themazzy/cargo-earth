@@ -3175,7 +3175,7 @@ angular.module('beamng.apps')
         if (st.origin === 'loading') return 'Finding stations…'
         if (st.origin === 'failed') return 'Stations failed. Retry.'
         if (!c.from) return 'No bus or railway station within ' + (c.range ? c.range.nearKm : 15) + ' km.'
-        if (!st.towns) return 'No town of 30,000 people within ' + c.range.minKm + '–' + c.range.maxKm + ' km.'
+        if (!st.towns) return 'No town of 2,000 people within ' + c.range.minKm + '–' + c.range.maxKm + ' km.'
         return 'Looking for stations in far towns… ' + st.ready + ' of ' + st.towns + ' ready.'
       }
       scope.busStatus = function (b) {
