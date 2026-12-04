@@ -283,10 +283,46 @@ M.FREE_PART = 'cargo_earth_phone_auto' -- the phone on the dashboard (cargoEarth
 -- the car's own parts taken off can never add up to more than it cost.
 local function rawPrice(value) return (tonumber(value) or 0) * M.PRICE_PER_VALUE end
 
-function M.partsQuote(G, inventory, before, vehicle, salvage, paid, onSalvage, ownShare)
+-- The engine and gearbox slots: a new part there is a new engine or gearbox (its wear starts again, cargoEarth/upkeep).
+-- By the slot's id, the game's naming: '<model>_engine', '<model>_transmission'.
+function M.wearKind(path)
+  local id = type(path) == 'string' and path:match('([^/]+)/?$') or nil
+  if not id then return nil end
+  if id:match('_engine$') then return 'engine' end
+  if id:match('_transmission$') then return 'gearbox' end
+  return nil
+end
+
+-- Engine and gearbox swaps of a parts preview: { { kind, old, new } } by slot (before and now: slot -> part). old or
+-- new is nil when the slot was or is left empty (or is gone): a part only taken off still keeps its wear (Codex).
+function M.wearSwaps(before, now)
+  local out, seen = {}, {}
+  local function name(p) return type(p) == 'string' and p ~= '' and p or nil end
+  local function look(path)
+    if seen[path] then return end
+    seen[path] = true
+    local kind = M.wearKind(path)
+    local was, part = name((before or {})[path]), name((now or {})[path])
+    if kind and was ~= part then out[#out + 1] = { kind = kind, old = was, new = part, path = path } end
+  end
+  for path in pairs(now or {}) do look(path) end
+  for path in pairs(before or {}) do look(path) end
+  table.sort(out, function(a, b) return a.kind == b.kind and a.path < b.path or a.kind < b.kind end)
+  return out
+end
+
+-- floors: { engine = CZK, gearbox = CZK } the least a NEW engine or gearbox part costs (Jan: buying one must not be
+-- cheaper than the rebuild it replaces; core passes them from cargoEarth/upkeep).
+function M.partsQuote(G, inventory, before, vehicle, salvage, paid, onSalvage, ownShare, floors)
   if type(before) ~= 'table' or not vehicle or type(vehicle.slotPartMap) ~= 'table' then
     return nil, 'Loading parts…'
   end
+  local floorOf = {}
+  for _, w in ipairs(M.wearSwaps(before, vehicle.slotPartMap)) do
+    local f = floors and tonumber(floors[w.kind])
+    if f and w.new then floorOf[w.new] = math.max(floorOf[w.new] or 0, f) end
+  end
+  local function priceOf(part, value) return math.max(M.partPrice(value), floorOf[part] or 0) end
   local delta, spares, items, total, invest = {}, {}, {}, 0, 0
   for part, count in pairs(inventory or {}) do spares[part] = count end
   local cheap, factor = {}, M.kindFactor(haul.carrier(vehicle))
@@ -311,7 +347,7 @@ function M.partsQuote(G, inventory, before, vehicle, salvage, paid, onSalvage, o
       local owned = math.min(math.max(0, count), spares[part] or 0)
       local added, removed = math.max(0, count - owned), math.max(0, -count)
       if added > 0 and not detail.jbeam then return nil, 'Could not price ' .. part end
-      local cost = added > 0 and added * M.partPrice(detail.value) or 0
+      local cost = added > 0 and added * priceOf(part, detail.value) or 0
       local pre = spares[part] or 0
       local left = pre + removed - owned
       spares[part] = left > 0 and left or nil
@@ -325,7 +361,7 @@ function M.partsQuote(G, inventory, before, vehicle, salvage, paid, onSalvage, o
         local fitFull = math.min(owned, math.max(0, pre - row.n))
         local fitCheap = owned - fitFull
         full[part] = (full[part] or 0) + added + fitFull
-        invest = invest + M.partPrice(detail.value) * (added + fitFull)
+        invest = invest + priceOf(part, detail.value) * (added + fitFull)
         if fitCheap > 0 then
           invest = invest + rawPrice(detail.value) * fitCheap * (row.f or 1)
           addCheap(fitted, fitCheap, row.f) row.n = row.n - fitCheap
@@ -348,7 +384,8 @@ function M.partsQuote(G, inventory, before, vehicle, salvage, paid, onSalvage, o
       row.n = math.min(row.n, math.max(0, left))
       cheap[part] = row.n > 0 and row or nil
       onCar[part] = fitted.n > 0 and fitted or nil
-      items[#items + 1] = { part = part, name = detail.name, buy = added, fit = owned, keep = removed, cost = cost }
+      items[#items + 1] = { part = part, name = detail.name, buy = added, fit = owned, keep = removed, cost = cost,
+        new = floorOf[part] and added > 0 or nil }
       total = total + cost
     end
   end
@@ -391,6 +428,14 @@ function M.sell(G, g, career, partName)
   end
   g.inventory[partName] = g.inventory[partName] - 1
   if g.inventory[partName] <= 0 then g.inventory[partName] = nil end
+  -- a sold engine or gearbox takes its kept wear along (the least worn goes, so a refit never comes out better)
+  local worn = g.spareWear and g.spareWear[partName]
+  if worn then
+    local upkeep = require('cargoEarth/upkeep')
+    table.sort(worn, function(a, b) return upkeep.spareWorn(a) > upkeep.spareWorn(b) end)
+    while #worn > (g.inventory[partName] or 0) do table.remove(worn) end
+    if #worn == 0 then g.spareWear[partName] = nil end
+  end
   career.money = (career.money or 0) + price
   return true, string.format('Sold %s (+%d CZK)', i and i.name or partName, price), price
 end
@@ -725,6 +770,8 @@ local function park(g, car)
   g.parked[#g.parked + 1] = car
 end
 
+M.park = park
+
 -- A new vehicle bought for the firm: straight into a bay at the headquarters (nothing is spawned).
 function M.buyForFirm(g, career, offer, limit)
   if (g.debt or 0) > 0 then return false, 'Pay your debt first.' end
@@ -828,6 +875,8 @@ function M.switchCar(G, g, id)
   table.remove(g.parked, index)
   if not (g.car and g.car.loaner) then parkCurrent(g) end   -- an old loaner goes back to its company
   g.car, g.repair, g.lastDamage, g.fixUntil = car, car.parkedRepair or 0, 0, nil
+  -- a used car delivered (cargoEarth/usedsale): its missing parts are worked out now it is spawned
+  if type(car.pendingUsed) == 'table' then g.pendingUsed, car.pendingUsed = car.pendingUsed, nil end
   g.damageBaseline, g.restoringDamage = nil, nil
   g.carriedRepair, car.parkedRepair = g.repair, nil
   return true, 'Now driving ' .. car.name .. '.'
@@ -1022,6 +1071,9 @@ local function newListing(G, m, rnd, kind, band)
   return l
 end
 
+-- A listing you set the route to (cargoEarth/usedsale): kept for you a while
+local function visiting(m, l) return m.visit == l.id and (m.visitUntil or 0) > (m.t or 0) end
+
 -- Eight slots per available category, with price variety and a protected test-drive selection.
 local function topUp(G, g, rnd)
   local m, byKind = g.market, kindPools(G)
@@ -1038,7 +1090,8 @@ local function topUp(G, g, rnd)
     local l = m.list[i]
     local pool = byKind[l.kind]
     local surplusBand = pool and #pool >= 3 and l.band and bands[l.kind][l.band] > math.ceil(M.MIN_PER_KIND / 3)
-    if (not pool or count[l.kind] > M.MIN_PER_KIND or surplusBand) and not (g.preview and g.preview.id == l.id) then
+    if (not pool or count[l.kind] > M.MIN_PER_KIND or surplusBand) and not (g.preview and g.preview.id == l.id)
+      and not visiting(m, l) then
       table.remove(m.list, i)
       if l.kind then
         count[l.kind] = count[l.kind] - 1
@@ -1085,7 +1138,7 @@ function M.marketTick(G, g, dtMin, rnd)
       end
     end
     l.gone = math.min(l.gone, l.listedAt + M.MARKET_LIFE_MIN[2])
-    if l.gone <= m.t and not (g.preview and g.preview.id == l.id) then table.remove(m.list, i) end
+    if l.gone <= m.t and not (g.preview and g.preview.id == l.id) and not visiting(m, l) then table.remove(m.list, i) end
   end
   m.v = M.MARKET_V
   topUp(G, g, rnd)
@@ -1103,6 +1156,7 @@ function M.market(g, filter)
         missing = l.wearVersion == WEAR_VERSION and l.missing and #l.missing or nil, kind = l.kind,
         faults = M.listingFaults(l),
         price = l.price, isNew = (m.t - l.listedAt) < 15, held = g.preview and g.preview.id == l.id or nil,
+        reserved = visiting(m, l) or nil, at = l.at,
         leftS = math.max(0, math.ceil((l.gone - m.t) * 60)), leftMin = math.max(0, math.floor(l.gone - m.t + 0.5)) }
     end
   end
@@ -1384,7 +1438,7 @@ function M.previewStart(G, g, id, keepCar)
   if not ok then return false, 'Car not spawned: ' .. tostring(err) end
   g.preview = { id = id, tradeIn = tradeIn, keepCar = keepCar and g.car ~= nil, ready = false,
     missing = l.missing, finish = l.finish, wearVersion = l.wearVersion }
-  return true, 'Have a look at the ' .. l.name .. '. Test drive it.'
+  return true, 'Looking at the ' .. l.name .. '.'
 end
 
 -- Once the car for sale has spawned: its missing parts come off (the same ones each time you look). rnd for tests.

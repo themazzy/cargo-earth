@@ -12,11 +12,37 @@ local tow = require('cargoEarth/tow')
 local haul = require('cargoEarth/haul')
 local earth = require('cargoEarth/earth')
 local economy = require('cargoEarth/economy')
+local damage = require('cargoEarth/damage')
 local M = {}
 
 M.LEAVE_M = 300     -- a trailer standing unhitched this far behind is stored where it was left
 M.MARKET_EVERY_S = 30
 local last = {}     -- [pool id] = last damage number read (this session)
+-- Trailers like cars (issue #241): dents kept in a snapshot, breakdowns on the trailer itself. Per trailer, this
+-- session: { vid, fresh (spawned, reset or mended: its dents and breakdown go back on), seen (since when), skip (parts
+-- left new), quiet (damage read again from then), snapAt (a snapshot is taken then) }.
+local live = {}
+local clock = 0
+local breakdownFixed   -- (below)
+local stowing = {}   -- trailer id -> a stow whose capture failed: { vid, at, retry, gone } (M.stow)
+M.STOW_RETRY_S = 2
+
+-- Keep a trailer's dents now; when it fails (or times out) it stays pending and is tried again a bit later (Codex).
+local function keep(core, vid, t, l)
+  l.capturing = true
+  local function done(ok)
+    l.capturing = nil
+    if not ok and not l.snapAt and live[t.id] == l then l.snapAt = clock + M.SNAP_AFTER_S end
+  end
+  if not damage.captureTrailerFresh(core.G, vid, t, done, function() return not l.fresh end) then done(false) end
+end
+M.SNAP_AFTER_S = 3        -- a snapshot this long after the last new damage
+M.SETTLE_S = 1            -- after a spawn or reset, the dents go back on this long after the trailer is on the hitch
+M.SETTLE_MAX_S = 5        -- ...or this long after it appeared, hitched or not
+M.QUIET_S = 3             -- damage from putting the dents back is not new damage
+M.TYRE_WORDS = { 'tire', 'tyre', 'wheel', 'hub' }
+M.TOW_SHARE = 0.5         -- a tow with your trailer along costs this much more
+M.REPAIR_MIN, M.REPAIR_PER_MIN, M.REPAIR_MAX = 20, 60, 120   -- body work: 20 min + 1 min per 60 CZK, at most 2 h
 
 local function round5(x) return math.floor(x / 5 + 0.5) * 5 end
 
@@ -82,6 +108,16 @@ end
 -- Put the stock load on the trailer on your hitch, or take it off (n nil): the trailer is spawned again in its loaded
 -- (or empty) stock config and coupled. True, or false and why. The job waits until it is on the hitch again.
 function M.swapLoad(core, t, cargoId, n)
+  -- dents not kept yet are saved first: the trailer is replaced (Codex). 'wait' until they are.
+  local l, old = live[t.id], trailers.poolVid(t.id)
+  if old and l and l.vid == old and not l.fresh and (l.snapAt or l.capturing) then
+    if l.capturing then return false, 'wait' end
+    l.snapAt = nil
+    keep(core, old, t, l)
+    if l.capturing then return false, 'wait' end
+    -- it failed: the dents stay pending (tried again soon) and the trailer is not replaced (Codex)
+    if l.snapAt then return false, 'Trailer damage could not be saved. Try again in a moment.' end
+  end
   local e = pool.entry(t)
   if not e then return false, 'Unknown trailer.' end
   local opt = n and pool.loadOptions(e, cargoId)[n]
@@ -113,6 +149,8 @@ local function takeOut(core, t, bulk)
   end
   if t.place == 'driver' then return false, 'A hired driver has it.' end
   if t.place == 'out' then return false, 'It is already out.' end
+  -- still being put away (its dents are being kept): taking it out now would lose them (Codex)
+  if stowing[t.id] then return false, 'Still putting it away. Try again in a moment.' end
   local rig = rigOf(core)
   if not garage.inOwnCar(core.G, S.career.garage) then return false, 'Get in your car first.' end
   if not canPull(rig, e) then return false, 'This trailer ' .. needsText(e):lower() .. '.' end
@@ -134,6 +172,65 @@ local function takeOut(core, t, bulk)
   return true, string.format('Putting your %s on the hitch%s.', t.name:lower(), bulk and ' with bulk boxes' or '')
 end
 
+-- The trailer's vehicle goes (parked, left, towed): dents not kept yet are saved first, then it is removed (Codex:
+-- a tow right after a crash restored the older dents with the new bill). after: called once it is gone.
+function M.stow(core, t, after)
+  local vid = trailers.poolVid(t.id)
+  local l = live[t.id]
+  if t.dropPending then t.load, t.dropPending = nil, nil end   -- it comes out empty next time
+  local function gone()
+    stowing[t.id] = nil
+    if l and l.vid == vid then l.capturing = nil end
+    if vid == nil or trailers.poolVid(t.id) == vid then trailers.parkPool(t.id) end
+    if after then after() end
+  end
+  if vid and l and l.vid == vid and not l.fresh and (l.snapAt or l.capturing) then
+    -- only removed once its dents are kept: a failed capture is tried again in a moment (Codex)
+    local function try()
+      l.snapAt, l.capturing = nil, true   -- a pause meanwhile waits for it (it may already count as parked)
+      local function done(ok)
+        if ok then gone() return end
+        l.capturing, l.snapAt = nil, clock   -- pending, so a pause tries it too
+        stowing[t.id] = { vid = vid, at = clock + M.STOW_RETRY_S, retry = try, gone = gone }
+      end
+      if not damage.captureTrailerFresh(core.G, vid, t, done, function() return not l.fresh end) then done(false) end
+    end
+    stowing[t.id] = { busy = true }
+    try()
+    return
+  end
+  gone()
+end
+
+-- Before a pause: every trailer out with dents not kept yet is saved; done() once all are (or failed). Returns
+-- whether any was pending (Codex: a pause right after a crash kept the new bill with the old dents).
+function M.flush(core, done)
+  local S = core.state()
+  local list = {}
+  for _, t in ipairs(pool.list(S.career)) do
+    -- not only those out: one just parked or left is still in the world until its dents are kept (Codex)
+    local l, vid = live[t.id], trailers.poolVid(t.id)
+    if vid and l and l.vid == vid and not l.fresh and (l.snapAt or l.capturing) then list[#list + 1] = { t = t, vid = vid, l = l } end
+  end
+  if #list == 0 then return false end
+  local left, called, allOk = #list, false, true
+  for _, x in ipairs(list) do
+    x.l.snapAt = nil
+    local function one(ok)
+      -- put away meanwhile (its stow kept the dents first): nothing left to keep
+      if not ok and trailers.poolVid(x.t.id) ~= x.vid then ok = true end
+      if not ok then
+        allOk = false
+        if live[x.t.id] == x.l then x.l.snapAt = clock end   -- keep it pending, try again later
+      end
+      left = left - 1
+      if left == 0 and not called then called = true done(allOk) end
+    end
+    if not damage.captureTrailerFresh(core.G, x.vid, x.t, one, function() return not x.l.fresh end) then one(false) end
+  end
+  return true
+end
+
 -- Park the trailer that is out: at home or at the headquarters (where you stand), into a free spot.
 local function park(core, t)
   local S, c = core.state(), core.state().career
@@ -148,14 +245,14 @@ local function park(core, t)
   local n = 0
   for _, o in ipairs(pool.list(c)) do if o ~= t and o.place == at then n = n + 1 end end
   if n >= (at == 'home' and h or hq) then return false, 'No free trailer spot here.' end
-  trailers.parkPool(t.id)
+  M.stow(core, t)
   t.place, t.at, t.from = at, nil, nil
   return true, string.format('%s parked %s.', t.name, at == 'home' and 'at home' or 'at the headquarters')
 end
 
 -- Store a trailer that is out where it stands (it was unhitched and left behind).
 local function leave(core, t, p)
-  trailers.parkPool(t.id)
+  M.stow(core, t)
   local c = core.state().career
   local at = p and where(c, p)
   if at and pool.homeFor(c, home) then
@@ -172,6 +269,14 @@ function M.tick(core, dt)
   local S = core.state()
   local c = S.career
   if not (c and c.trailers) or S.pendingCareer then return end
+  clock = clock + math.max(0, dt or 0)
+  M.retakeTick(core)
+  -- a parked, left or towed trailer whose dents could not be kept yet: try again (gone already: nothing to keep)
+  for id, w in pairs(stowing) do
+    if w.busy then   -- its capture is on its way
+    elseif trailers.poolVid(id) ~= w.vid then stowing[id] = nil w.gone()
+    elseif clock >= w.at then w.busy = true w.retry() end
+  end
   local p = pose()
   local pid = playerId(core)
   for _, t in ipairs(c.trailers.list or {}) do
@@ -192,12 +297,35 @@ function M.tick(core, dt)
             upkeep.wear(t, km)
             S.trailerWearKm = (S.trailerWearKm or 0) + km
             if S.trailerWearKm >= 1 then
-              local chance = upkeep.chance(t, S.trailerWearKm)
+              local chance, wornKm = upkeep.chance(t, S.trailerWearKm), S.trailerWearKm
               S.trailerWearKm = 0
-              if chance > 0 and core.random() < chance then
-                local failure = upkeep.breakdown(t)
-                upkeep.roadside(c, c.garage, t, failure)
-                core.sayText(string.format('Your trailer: %s Roadside help: %d CZK.', (failure.text:gsub('the car', 'the trailer')), failure.cost), 8)
+              -- the breakdown happens on the trailer: a flat tyre or a failed brake, until it is fixed
+              if not t.breakdown and chance > 0 and core.random() < chance then
+                local failure = upkeep.breakdown(t, core.random)
+                if failure then
+                  t.breakdown = failure
+                  M.applyBreakdown(core, t, vid)
+                  S.phone.trailerBrokeHidden = nil
+                  core.sayText('Trailer: ' .. failure.text, 8)
+                end
+              elseif t.breakdown then
+                -- each wheel left has its own chance: ignored, more of them go (Jan)
+                local b = upkeep.normalize(t.breakdown)
+                local one = b and upkeep.itemChance(t, b.id, wornKm) or 0
+                local went = 0
+                -- the trailer's own wheel count, not a guess by its size (Codex review)
+                if not t.wheelCount and core.G.wheelCount then
+                  local okW, n = pcall(core.G.wheelCount, vid)
+                  if okW and n then t.wheelCount = n end
+                end
+                for _ = #upkeep.wheelsOf(b) + 1, upkeep.maxWheels(t) do
+                  if one > 0 and core.random() < one and upkeep.moreWheel(t, b) then went = went + 1 end
+                end
+                if went > 0 then
+                  M.applyBreakdown(core, t, vid)
+                  S.phone.trailerBrokeHidden = nil
+                  core.sayText(b.id == 'tyres' and 'Trailer: another worn tyre burst.' or 'Trailer: another worn brake failed.', 8)
+                end
               end
             end
           end
@@ -206,16 +334,43 @@ function M.tick(core, dt)
           core.sayText(string.format('Your %s stays %s.', t.name:lower(), t.place == 'left' and 'where you left it' or
             (t.place == 'home' and 'at home' or 'at the headquarters')), 5)
         end
+        -- a new vehicle (taken out, a load swap) or a reset: its dents and breakdown go back on
+        local l = live[t.id]
+        if not l or l.vid ~= vid then
+          l = { vid = vid, fresh = true, seen = clock }
+          live[t.id] = l
+        end
+        if l.fresh then M.settle(core, t, vid, l, on) end
+        -- a new tyre still waiting for its dents to be kept first
+        if t.tyreMendDue and not l.fresh and not l.capturing and clock >= (t.tyreMendAt or 0) then
+          breakdownFixed(core, t, { id = 'tyres' })
+        end
         -- crash damage: repairs owed, like a car's (capped at half its value)
-        local damage = trailers.poolDamage(t.id)
-        if damage then
+        local dmg = trailers.poolDamage(t.id)
+        if l.fresh or (l.quiet and clock < l.quiet) then
+          last[t.id] = nil   -- the dents going back on are not new damage
+        elseif dmg then
           local before = last[t.id]
-          last[t.id] = damage
-          if before and damage > before then
+          last[t.id] = dmg
+          if before and dmg > before then
             -- kept unrounded, so many small scrapes add up as one big knock would
-            t.damageOwed = (tonumber(t.damageOwed) or t.repair or 0) + (damage - before) * garage.REPAIR_PER_DAMAGE
+            t.damageOwed = (tonumber(t.damageOwed) or t.repair or 0) + (dmg - before) * garage.REPAIR_PER_DAMAGE
             t.repair = math.min(round5(pool.value(t) * garage.REPAIR_CAP), round5(t.damageOwed))
+            -- kept at once (a reset right after the crash would erase it, Codex), and again once it has settled
+            if not l.capturing then keep(core, vid, t, l) end
+            l.snapAt = clock + M.SNAP_AFTER_S
           end
+        end
+        -- a load taken off a cancelled job, waiting for the dents to be kept first
+        if t.dropPending and not l.capturing and not l.snapAt then
+          local ok, why = M.swapLoad(core, t, nil, nil)
+          if why ~= 'wait' then t.dropPending = nil if not ok then t.load = nil end end
+        end
+        -- the dents are kept (a snapshot), so the trailer keeps them when it is taken out again
+        -- (not while one is on its way: it may predate the latest knock, so this one waits and goes after it, Codex)
+        if l.snapAt and clock >= l.snapAt and not l.fresh and not l.capturing then
+          l.snapAt = nil
+          keep(core, vid, t, l)
         end
       end
     end
@@ -238,7 +393,7 @@ function M.onLoad(c)
       else t.place = 'home' end
     elseif t.place == 'driver' then t.place = 'hq' end
   end
-  last = {}
+  last, live = {}, {}
 end
 
 -- Yards near the player that sell used trailers: real workplaces from the freight index (anywhere on Earth).
@@ -266,6 +421,208 @@ local function serviceFactor(core, t)
   if t.place == 'out' and trailers.poolCoupled(t.id, playerId(core)) then
     local spot, factor = core.serviceSpot()
     if spot then return factor, spot end
+  end
+end
+
+-- ===== Trailers like cars (issue #241): breakdowns on the trailer, dents kept, repairs where cars are repaired =====
+
+-- The breakdown's effect on the trailer standing in the game: a flat tyre or a failed brake.
+function M.applyBreakdown(core, t, vid)
+  local b = upkeep.normalize(t.breakdown)
+  vid = vid or trailers.poolVid(t.id)
+  if not b or not vid or not core.G.breakdownApply then return false end
+  if b.id ~= 'tyres' and b.id ~= 'brakes' then return false end
+  local ok = true
+  for _, w in ipairs(upkeep.wheelsOf(b)) do ok = pcall(core.G.breakdownApply, b.id, w, upkeep.BRAKE_LEFT, vid) and ok end
+  return ok
+end
+
+-- A trailer just spawned, reset or mended: once it is on the hitch (or after a while anyway) its saved dents go back
+-- on (but for the parts just mended), then its breakdown. Called every frame while l.fresh.
+function M.settle(core, t, vid, l, on)
+  if l.busy or (l.retryAt and clock < l.retryAt) then return end
+  if on then l.on = l.on or clock end
+  local ready = (l.on and clock - l.on >= M.SETTLE_S) or clock - l.seen >= M.SETTLE_MAX_S
+  if not ready then return end
+  local function done(ok)
+    if live[t.id] ~= l then return end
+    if ok == false then   -- the dents did not go back on: try again, never keep this undented shape (Codex)
+      l.busy, l.retryAt = nil, clock + M.STOW_RETRY_S
+      return
+    end
+    local skipped = l.skip
+    l.fresh, l.busy, l.skip, l.on, l.quiet, l.retryAt = false, nil, nil, nil, clock + M.QUIET_S, nil
+    -- the mended parts stay new from now on: the trailer as it is now becomes its kept shape (Codex)
+    if skipped then l.snapAt = clock + M.QUIET_S end
+    M.applyBreakdown(core, t, vid)
+    -- putting the dents back may have let go of the hitch
+    if not trailers.poolCoupled(t.id, playerId(core)) and (trailers.poolDistance(t.id) or 999) <= trailers.NEAR_M then
+      trailers.hitchPool(t.id)
+    end
+  end
+  if (t.repair or 0) > 0 and type(t.physicalDamage) == 'table' then
+    l.busy = true
+    l.skip = l.skip or t.restoreSkip
+    if damage.restoreTrailer(core.G, vid, t, done, l.skip) then return end
+    done(false)
+    return
+  end
+  done()
+end
+
+-- A reset (R, recover, Unstuck) puts the trailer back as new in the game: its dents and breakdown go back on.
+function M.onReset(core, vid)
+  for _, l in pairs(live) do
+    -- the settled capture would keep the reset shape: the one taken at the crash stands
+    if l.vid == vid then l.fresh, l.seen, l.on, l.busy, l.snapAt = true, clock, nil, nil, nil end
+  end
+end
+
+-- The breakdown is fixed: the brake brakes again; a new tyre (the game mends a flat only with a repair, so the
+-- trailer is mended in place and its dents put back on but for the tyres).
+function breakdownFixed(core, t, failure)
+  local vid = trailers.poolVid(t.id)
+  t.tyreFixDue = nil   -- (the car's flag: a trailer's tyre is mended here)
+  if not vid then
+    -- parked: its kept dents hold the flat, so the tyres stay new when it comes out again (Codex)
+    if failure.id == 'tyres' and type(t.physicalDamage) == 'table' then t.restoreSkip = M.TYRE_WORDS end
+    return
+  end
+  if failure.id == 'brakes' and core.G.breakdownApply then
+    pcall(core.G.breakdownApply, 'brakesOk', 0, 1, vid)
+  elseif failure.id == 'tyres' and core.G.repair then
+    local l = live[t.id] or { vid = vid }
+    live[t.id] = l
+    local function mend()
+      -- the game refused: still due, tried again from the tick (Codex)
+      if not pcall(core.G.repair, vid) then t.tyreMendDue, t.tyreMendAt = true, clock + M.STOW_RETRY_S return end
+      t.tyreMendDue, t.tyreMendAt = nil, nil
+      l.fresh, l.seen, l.on, l.busy, l.skip = true, clock, nil, nil, M.TYRE_WORDS
+      -- kept with the trailer until a new snapshot replaces the one with the flat (reset, tow, taken out again)
+      t.restoreSkip = M.TYRE_WORDS
+    end
+    -- the latest dents first (a snapshot), so the new tyre is all that is mended; only once they are kept (a failed
+    -- capture is tried again from the tick, Codex)
+    if (t.repair or 0) <= 0 then mend() return end
+    -- its saved dents are not back on yet (just out, reset, a restore being retried): a capture now would keep it
+    -- undented, so the tyre waits until they are (the tick, Codex)
+    if l.fresh then t.tyreMendDue, t.tyreMendAt = true, clock return end
+    t.tyreMendDue, t.tyreMendAt = true, clock + M.STOW_RETRY_S
+    l.capturing = true   -- no retry (and no other capture of the mended shape) while this one is on its way (Codex)
+    local sent = damage.captureTrailerFresh(core.G, vid, t, function(ok)
+      l.capturing = nil
+      if ok then mend() else t.tyreMendAt = clock + M.STOW_RETRY_S end
+    end)
+    if not sent then l.capturing = nil end
+  end
+end
+
+-- What is wrong with the trailer on your hitch, for the Garage's What's wrong card and the phone: nil when nothing.
+-- { id, name, rows = { { id, name, cause } }, roadside = { cost, min }, repair = { cost, min, away } }
+function M.fixInfo(core)
+  local r = M.coupled(core)
+  if not r then return nil end
+  local t = r.t
+  local b = upkeep.normalize(t.breakdown)
+  local out = { id = t.id, name = t.name, rows = {} }
+  if b then
+    out.rows[#out.rows + 1] = { id = 'trailer:' .. b.id, name = b.id == 'tyres' and 'Trailer tyre flat' or 'Trailer brake failed', cause = 'wear' }
+    out.roadside = { cost = tonumber(b.cost) or 0, min = require('cargoEarth/repairs').ROADSIDE_MIN }
+  end
+  if (t.repair or 0) > 0 then
+    out.rows[#out.rows + 1] = { id = 'trailer:body', name = 'Trailer body', cause = 'crash' }
+    local place = core.repairPlace and core.repairPlace() or nil
+    local repairs = require('cargoEarth/repairs')
+    local factor = core.repairFactor(pose())
+    out.repair = { cost = round5(t.repair * factor), min = M.repairMinutes(t.repair),
+      away = not repairs.canHere('big', place) and repairs.whereText('big') or nil }
+  end
+  if #out.rows == 0 then return nil end
+  out.need = out.repair and 'big' or 'small'
+  return out
+end
+
+function M.repairMinutes(bill)
+  return math.min(M.REPAIR_MAX, M.REPAIR_MIN + math.floor((tonumber(bill) or 0) / M.REPAIR_PER_MIN))
+end
+
+-- Roadside help for the trailer's breakdown, where it stands: paid (what the wallet cannot cover is owed), time passes.
+local function roadside(core, t)
+  local b = upkeep.normalize(t.breakdown)
+  if not b then return false, 'Nothing to fix.' end
+  if t.place ~= 'out' then return false, 'Take it out first.' end
+  if core.stopped and not core.stopped() then return false, 'Stop the car.' end
+  local cost = tonumber(b.cost) or 0
+  local label = 'Roadside help: trailer ' .. upkeep.byId[b.id].name:lower()
+  local _, owed = core.payRoadside(t, cost, label)
+  upkeep.ensure(t)[b.id] = 0
+  t.breakdown = nil
+  core.passTime(require('cargoEarth/repairs').ROADSIDE_MIN, 'Roadside help')
+  breakdownFixed(core, t, b)
+  return true, string.format('%s −%d CZK%s', b.id == 'tyres' and 'Trailer tyre fixed' or 'Trailer brake fixed', cost,
+    owed > 0 and string.format(' (%d to debt)', owed) or '')
+end
+
+-- Body repair: parked at home or the headquarters (their workshop does it), or on your hitch at a repair shop, home or
+-- the headquarters (big work, like a car's: time passes).
+local function repair(core, t)
+  local c = core.state().career
+  if (t.repair or 0) <= 0 then return false, 'No damage.' end
+  local repairs = require('cargoEarth/repairs')
+  local cost, minutes, vid
+  if t.place == 'home' or t.place == 'hq' then
+    cost = round5(t.repair * (serviceFactor(core, t) or 1))
+  elseif t.place == 'out' and trailers.poolCoupled(t.id, playerId(core)) then
+    if not repairs.canHere('big', core.repairPlace()) then return false, repairs.whereText('big') end
+    if core.stopped and not core.stopped() then return false, 'Stop the car.' end
+    cost, minutes, vid = round5(t.repair * core.repairFactor(pose())), M.repairMinutes(t.repair), trailers.poolVid(t.id)
+  else
+    return false, 'Hitch it, or park it at home.'
+  end
+  if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK needed).', cost) end
+  if minutes then   -- on the hitch: the trailer itself must be mended before anything is paid or cleared (Codex)
+    if not (vid and core.G.repair and pcall(core.G.repair, vid)) then return false, 'The repair failed. Try again.' end
+    local l = live[t.id] or { vid = vid }
+    live[t.id] = l
+    l.fresh, l.seen, l.on, l.busy, l.skip, l.snapAt = true, clock, nil, nil, nil, nil   -- the breakdown goes back on
+  end
+  economy.post(c, -cost, 'trailer', economy.nextId(c, 'trailer'), 'Repair of ' .. t.name:lower())
+  t.repair, t.damageOwed, t.restoreSkip = 0, nil, nil
+  damage.clear(t)
+  if minutes then core.passTime(minutes, 'Repair') end
+  return true, string.format('%s repaired −%d CZK', t.name, cost)
+end
+
+-- A tow with your trailer on the hitch (core.towTo): it comes along and stands at the place, and goes on the hitch
+-- again there. The extra it costs: TOW_SHARE of the paid tow.
+function M.towExtra(core, cost)
+  local r = M.coupled(core)
+  if not r or trailers.id() then return 0 end
+  return round5((tonumber(cost) or 0) * M.TOW_SHARE)
+end
+function M.towAlong(core, place)
+  local r = M.coupled(core)
+  if not r then return end
+  local t = r.t
+  t.place, t.at = 'left', { n = place.name, g = { place.g[1], place.g[2] } }
+  local retake = { id = t.id, at = clock + 4, tries = 5, wait = true }
+  core.state().trailerRetake = retake
+  M.stow(core, t, function() retake.wait = nil end)
+  return t
+end
+function M.retakeTick(core)
+  local S = core.state()
+  local r = S.trailerRetake
+  if not r or clock < r.at or r.wait then return end   -- not before the stow is done: it would lose the dents (Codex)
+  local t = pool.find(S.career, r.id)
+  if not t or t.place ~= 'left' then S.trailerRetake = nil return end
+  local ok = takeOut(core, t, t.bulk)
+  r.tries = r.tries - 1
+  if ok or r.tries <= 0 then
+    S.trailerRetake = nil
+    if not ok then core.sayText('Trailer is here. Take it from Trailers.', 6) end
+  else
+    r.at = clock + 2
   end
 end
 
@@ -305,21 +662,12 @@ function M.act(core, name, a, b)
       end
     elseif name == 'service' then
       local factor, spot = serviceFactor(core, t)
-      if not factor then ok, msg = false, 'Service at home, HQ or a fuel station.'
+      local broke = upkeep.normalize(t.breakdown)
+      if not factor then ok, msg = false, 'Service at home, HQ or a fuel station (hitched).'
       else ok, msg = upkeep.service(c, t, nil, factor, spot) end
-    elseif name == 'repair' then
-      local factor = (t.place == 'home' or t.place == 'hq') and serviceFactor(core, t)
-      if (t.repair or 0) <= 0 then ok, msg = false, 'It needs no repair.'
-      elseif not factor then ok, msg = false, 'Repair at home or HQ.'
-      else
-        local cost = round5(t.repair * factor)
-        if (c.money or 0) < cost then ok, msg = false, string.format('Not enough money (%d CZK needed).', cost)
-        else
-          economy.post(c, -cost, 'trailer', economy.nextId(c, 'trailer'), 'Repair of ' .. t.name:lower())
-          t.repair, t.damageOwed = 0, nil
-          ok, msg = true, string.format('%s repaired for %d CZK.', t.name, cost)
-        end
-      end
+      if ok and broke and not t.breakdown then breakdownFixed(core, t, broke) end
+    elseif name == 'roadside' then ok, msg = roadside(core, t)
+    elseif name == 'repair' then ok, msg = repair(core, t)
     elseif name == 'sell' then ok, msg = pool.sell(c, t.id)
     end
   end
@@ -362,6 +710,17 @@ function M.state(core)
     row.canService = factor ~= nil and row.upkeep.due > 0 or nil
     row.serviceCost = factor and round5(row.upkeep.dueCost * factor) or nil
     row.repairCost = (t.place == 'home' or t.place == 'hq') and factor and round5((t.repair or 0) * factor) or nil
+    -- on your hitch: repaired at a repair shop, home or the headquarters, like a car's body
+    if not row.repairCost and row.hitched and (t.repair or 0) > 0 then
+      local repairs = require('cargoEarth/repairs')
+      row.repairCost = round5(t.repair * core.repairFactor(p))
+      row.repairAway = not repairs.canHere('big', core.repairPlace()) and repairs.whereText('big') or nil
+    end
+    local broke = upkeep.normalize(t.breakdown)
+    if broke then
+      row.broken = broke.id == 'tyres' and 'Tyre flat' or 'Brake failed'
+      row.roadsideCost = t.place == 'out' and (tonumber(broke.cost) or 0) or nil
+    end
     out.list[#out.list + 1] = row
   end
   for _, e in ipairs(pool.CATALOGUE) do
@@ -447,6 +806,7 @@ function M.loadWork(core, job, unload)
   -- the load comes on or off only with the trailer on your hitch here (no paid drop with the trailer left behind)
   if not trailers.poolCoupled(t.id, playerId(core)) then S.freightStatus = 'Couple your trailer.' return false end
   local ok, why = M.swapLoad(core, t, job.cargo, want)
+  if why == 'wait' then S.freightStatus = unload and 'Unloading…' or 'Loading…' return false end
   state.command, state.sentAt = command, S.clock
   S.freightStatus = ok and (unload and 'Unloading…' or 'Loading…') or ('Load failed: ' .. why)
   return false
@@ -458,7 +818,9 @@ function M.dropLoad(core, job)
   if not (t and t.load) then return end
   -- on your hitch it is spawned again empty; standing elsewhere, it comes out empty the next time it is taken
   if t.place == 'out' and trailers.poolCoupled(t.id, playerId(core)) then
-    if not M.swapLoad(core, t, nil, nil) then t.load = nil end
+    local ok, why = M.swapLoad(core, t, nil, nil)
+    if why == 'wait' then t.dropPending = true   -- taken off once its dents are kept (M.tick)
+    elseif not ok then t.load = nil end
   else
     t.load = nil
   end

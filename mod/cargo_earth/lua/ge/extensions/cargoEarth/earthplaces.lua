@@ -31,7 +31,8 @@ M.FUEL = { gas_station = 'f', truck_gas_station = 'f', ev_charging_station = 'e'
 M.AUTOS = {
   { 'p', { 'auto_parts', 'automotive_parts', 'car_parts', 'tire_dealer', 'tire_shop', 'tire_store' } },
   { 'g', { 'auto_repair', 'automotive_repair', 'automotive_service', 'auto_service', 'car_repair', 'car_service',
-    'auto_body', 'body_shop', 'collision', 'mechanic', 'oil_change', 'transmission_repair', 'car_dealer', 'tire_repair' } },
+    'auto_body', 'body_shop', 'collision', 'mechanic', 'oil_change', 'transmission_repair', 'car_dealer', 'truck_dealer',
+    'commercial_vehicle_dealer', 'trailer_dealer', 'tire_repair' } },
   { 't', { 'airport', 'train_station', 'railway_station', 'bus_station', 'museum', 'tourist_attraction', 'landmark',
     'castle', 'palace', 'monument', 'zoo', 'aquarium', 'amusement_park', 'theme_park', 'stadium', 'concert_hall',
     'opera', 'theatre', 'theater', 'cathedral', 'basilica', 'botanical_garden', 'observatory', 'hotel', 'resort',
@@ -107,7 +108,15 @@ function M.area(key, places, gen)
       end
       if M.FUEL[cat] and fuelSure then out.fuel[#out.fuel + 1] = { id, la, lo, name, M.FUEL[cat], '' } end
       local auto = sure and first(M.AUTOS, cat)
-      if auto then out.autos[#out.autos + 1] = { id, la, lo, name, auto, '' } end
+      if auto then
+        local row = { id, la, lo, name, auto, '' }
+        -- a new-car dealership (the helper's DEALER_RULES; Earth gives no brand, the name often has it)
+        local dealer = auto == 'g' and not cat:find('used_car', 1, true) and
+          ((cat:find('truck_dealer', 1, true) or cat:find('commercial_vehicle_dealer', 1, true)) and 'truck'
+          or (cat:find('trailer_dealer', 1, true) and 'trailer') or (cat:find('car_dealer', 1, true) and 'car'))
+        if dealer then row[7], row[8] = dealer, '' end
+        out.autos[#out.autos + 1] = row
+      end
       local depot = sure and first(M.DEPOTS, cat)
       if depot then
         local k = depot ~= 'shop' and (first(M.WORKPLACES, cat) or (depot == 'fuel' and 'fuel_depot' or 'industrial')) or nil

@@ -78,13 +78,13 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from contextlib import contextmanager
 
-VERSION = "0.12.3"
+VERSION = "0.13.0"
 SITES_CACHE_VERSION = "2"  # /v1/sites: far workplaces for long-distance freight (2: catalogue types "k")
 SITE_GRID = 0.05           # a far town's point is snapped to this grid (one cached box per grid point)
 SITE_HALF = 0.12           # half the size of that box, degrees (about 27 x 17 km in central Europe)
 STATIONS_CACHE_VERSION = "1"  # /v1/stations: coach stations around a town (intercity coach rides)
 SITE_QUEUE = 24            # far boxes waiting at most; older requests drop first
-AREA_CACHE_VERSION = "8"  # 8: workplaces carry their freight catalogue type "k"; retain existing downloaded Parquet blocks
+AREA_CACHE_VERSION = "9"  # 9: car dealers flagged on "g" rows; 8: workplaces carry their freight catalogue type "k"; retain existing downloaded Parquet blocks
 RELEASE = "2026-10-21.0"
 BUCKET = "https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com"
 STAC_ROOT = "https://stac.overturemaps.org"
@@ -126,13 +126,32 @@ DEPOT_RX = [(kind, re.compile(pattern)) for kind, pattern in DEPOT_RULES]
 AUTO_RULES = [
     ("p", r"auto_parts|automotive_parts|car_parts|tire_dealer|tire_shop|tire_store"),
     ("g", r"auto_repair|automotive_repair|automotive_service|auto_service|car_repair|car_service|auto_body|body_shop"
-          r"|collision|mechanic|oil_change|transmission_repair|car_dealer|used_car_dealer|tire_repair"),
+          r"|collision|mechanic|oil_change|transmission_repair|car_dealer|used_car_dealer|truck_dealer"
+          r"|commercial_vehicle_dealer|trailer_dealer|tire_repair"),
     ("t", r"airport_terminal|(^| )airport( |$)|train_station|railway_station|bus_station|museum|tourist_attraction"
           r"|landmark_and_historical_building|castle|palace|monument|zoo|aquarium|amusement_park|theme_park|stadium"
           r"|concert_hall|opera_house|opera_and_ballet|theatre|theater|cathedral|basilica|botanical_garden|observatory|hotel|resort"
           r"|convention_center|exhibition_center"),
 ]
 AUTO_RX = [(kind, re.compile(pattern)) for kind, pattern in AUTO_RULES]
+# New-vehicle dealerships among the repair workshops ("g" rows get a 7th field "car" | "truck" | "trailer" and an 8th,
+# the brand):
+# the mod sells new cars there. Used-car lots are not dealers. Old mods read only the first six fields.
+DEALER_RULES = [
+    ("truck", re.compile(r"truck_dealer|commercial_vehicle_dealer")),
+    ("trailer", re.compile(r"trailer_dealer")),
+    ("car", re.compile(r"(^|[ _])(car|auto|automotive|automobile)_dealer")),
+]
+
+
+def dealer_kind(primary, hierarchy, basic):
+    taxonomy = " ".join(str(value or "") for value in (primary, hierarchy, basic)).lower()
+    if "used_car" in taxonomy:
+        return None
+    for kind, pattern in DEALER_RULES:
+        if pattern.search(taxonomy):
+            return kind
+    return None
 # Coach stations for intercity rides: "bus" (bus or coach stations), else "rail" (coaches often stop at the railway
 # station where a town has no bus station in Overture). By the place's Overture category, worldwide.
 STATION_RULES = [
@@ -524,7 +543,7 @@ def file_box(url, size, cache_dir):
     r = Remote(url, size, cache_dir)
     con = duckdb.connect()
     con.register_filesystem(make_fs({url.split("://", 1)[1]: r}))
-    q = f"""SELECT path_in_schema, min(stats_min), max(stats_max) FROM parquet_metadata('cargoearth://{url.split("://", 1)[1]}')
+    q = f"""SELECT path_in_schema, min(TRY_CAST(stats_min AS DOUBLE)), max(TRY_CAST(stats_max AS DOUBLE)) FROM parquet_metadata('cargoearth://{url.split("://", 1)[1]}')
             WHERE path_in_schema LIKE 'bbox%' GROUP BY 1"""
     try:
         st = {p.split(", ")[-1]: (float(a), float(b)) for p, a, b in con.execute(q).fetchall()}
@@ -616,7 +635,7 @@ class Builder:
         fuel = f"(coalesce(basic_category IN ({kinds}), false) OR coalesce(taxonomy.primary IN ({kinds}), false))"
         q = f"""SELECT id, names.primary, basic_category, taxonomy.primary, array_to_string(taxonomy.hierarchy, ' '),
                        (bbox.ymin + bbox.ymax) / 2, (bbox.xmin + bbox.xmax) / 2, addresses[1].locality,
-                       coalesce({grocer}, false) AS is_grocer
+                       coalesce({grocer}, false) AS is_grocer, brand.names.primary
                 FROM read_parquet({paths!r}, union_by_name = true)
                 WHERE {self._where(box)} AND coalesce(operating_status, 'open') = 'open'
                   AND (({fuel} AND confidence >= {FUEL_MIN_CONF})
@@ -628,7 +647,7 @@ class Builder:
             con.close()
         out, depots = [], []
         stations, autos = [], []
-        for pid, name, basic, prim, hier, lat, lon, town, is_grocer in rows:
+        for pid, name, basic, prim, hier, lat, lon, town, is_grocer, brand in rows:
             name = (name or "").strip()
             sells = FUEL.get(prim) or FUEL.get(basic)
             if sells:
@@ -649,7 +668,11 @@ class Builder:
                                    "source": "Overture", "access": "candidate"})
                 car = auto_kind(prim, hier, basic)
                 if car:
-                    autos.append([f"o{pid[:16]}", round(lat, 6), round(lon, 6), name, car, town])
+                    row = [f"o{pid[:16]}", round(lat, 6), round(lon, 6), name, car, town]
+                    dealer = car == "g" and dealer_kind(prim, hier, basic)
+                    if dealer:
+                        row += [dealer, (brand or "").strip()]
+                    autos.append(row)
         return out, depots, stations, autos
     def sites(self, box):
         """Workplaces only (no food, addresses or buildings): a cheap query for a far town's box."""

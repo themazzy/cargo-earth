@@ -151,16 +151,28 @@ function M.problems(car, rep, bill, values, tyreCost)
   local b = type(car) == 'table' and car.breakdown or nil
   local wheels = type(rep) == 'table' and type(rep.wheels) == 'table' and rep.wheels or {}
   local wearIdx = b and (b.id == 'tyres' or b.id == 'brakes') and M.wearWheel(b, wheels) or nil
+  -- every wheel the wear breakdown hit (more go when it is ignored): none of them is a crash (Codex)
+  local worn = {}
+  if wearIdx then
+    for _, n in ipairs(require('cargoEarth/upkeep').wheelsOf(b)) do worn[math.floor(n) % #wheels + 1] = true end
+  end
   if type(b) == 'table' then
     local where = wearIdx and wheels[wearIdx] and (' (' .. wheelLabel(wheels[wearIdx]) .. ')') or ''
-    local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed', oil = b.seized and 'Engine seized (old oil)' or 'Old oil, overheating' }
+    local names = { tyres = 'Worn tyre burst', brakes = 'Worn brake failed',
+      oil = b.seized and 'Engine seized (old oil)' or 'Old oil, overheating', coolant = 'Old coolant',
+      clutch = 'Clutch worn out', gearbox = 'Gearbox worn out', engine = 'Engine worn out',
+      suspension = 'Shocks worn out', steering = 'Steering worn out' }
+    local texts = { tyres = 'Pulls to one side', brakes = 'Pulls when braking', oil = 'May stall or seize',
+      coolant = 'Overheating', clutch = 'Slips', gearbox = 'Drags', engine = 'Low power', suspension = 'Bounces',
+      steering = 'Pulls to one side' }
+    local big = require('cargoEarth/upkeep').big(b)
     rows[#rows + 1] = { id = 'wear', cause = 'wear', drive = true, name = (names[b.id] or 'Breakdown') .. where,
-      text = ({ tyres = 'Pulls to one side', brakes = 'Pulls when braking', oil = 'May stall or seize' })[b.id] or b.text, wheel = wearIdx, roadside = true, wearId = b.id,
-      small = true }
+      text = texts[b.id] or b.text, wheel = wearIdx, roadside = not big, wearId = b.id,
+      small = not big }
   end
   local flats = {}
   for i, w in ipairs(wheels) do
-    local wornFlat = wearIdx == i and b and b.id == 'tyres'
+    local wornFlat = worn[i] and b and b.id == 'tyres'
     if w.flat then flats[#flats + 1] = i end
     if w.flat and not wornFlat then
       rows[#rows + 1] = { id = 'flat:' .. i, cause = 'crash', drive = true, name = 'Flat tyre (' .. wheelLabel(w) .. ')',
@@ -169,7 +181,7 @@ function M.problems(car, rep, bill, values, tyreCost)
     if w.broken then
       rows[#rows + 1] = { id = 'wheel:' .. i, cause = 'crash', drive = true, name = 'Broken wheel (' .. wheelLabel(w) .. ')',
         text = 'Bent', wheel = i, cost = M.WHEEL_COST, small = true }
-    elseif w.brake and not (wearIdx == i and b and b.id == 'brakes') then
+    elseif w.brake and not (worn[i] and b and b.id == 'brakes') then
       rows[#rows + 1] = { id = 'brake:' .. i, cause = 'crash', drive = true, name = 'Broken brake (' .. wheelLabel(w) .. ')',
         text = 'Pulls when braking', wheel = i, cost = M.BRAKE_COST, small = true }
     end
@@ -177,17 +189,36 @@ function M.problems(car, rep, bill, values, tyreCost)
   local engine, seenName = type(rep) == 'table' and rep.engine or {}, {}
   local oilLow = false
   for _, f in ipairs(engine) do if M.EFFECT[f] == 'oil' then oilLow = true end end
+  -- worn-out damage (cargoEarth/upkeep.engineDamage, a wear-broken gearbox) shows up in the game's own flags too: it is
+  -- wear, fixed by the overhaul or a coolant service, never a crash row to pay for (Codex)
+  local ed = type(car) == 'table' and type(car.engineDamage) == 'table' and car.engineDamage or {}
+  local wornFlag = { pistonRingsDamaged = ed.rings, rodBearingsDamaged = ed.knock, headGasketDamaged = ed.gasket,
+    radiatorLeak = ed.leak }
   for _, f in ipairs(engine) do
     local e = M.ENGINE[f]
-    if e and not seenName[e.name] then
+    if e and wornFlag[f] and not seenName[e.name] then
+      seenName[e.name] = true
+      rows[#rows + 1] = { id = 'worn:' .. f, cause = 'wear', name = e.name,
+        text = f == 'radiatorLeak' and 'Coolant service' or 'Engine overhaul', big = f ~= 'radiatorLeak' or nil }
+    end
+  end
+  for _, f in ipairs(engine) do
+    local e = M.ENGINE[f]
+    if e and not wornFlag[f] and not seenName[e.name] then
       seenName[e.name] = true
       rows[#rows + 1] = { id = 'engine:' .. f, cause = 'crash', drive = true, name = e.name,
         text = e.text .. ((e.topUp and oilLow) and ' · oil critical' or ''), topUp = e.topUp or nil, cost = e.cost, small = e.small or nil }
     end
   end
+  local gearboxWorn = type(b) == 'table' and b.id == 'gearbox' and b.broken
   for _, d in ipairs(type(rep) == 'table' and rep.devices or {}) do
+    local n = tostring(d):lower()
+    if gearboxWorn and (n:find('gearbox') or n:find('transmission') or n:find('clutch') or n:find('torqueconverter')) then
+      -- the worn-out gearbox broke: its breakdown row says so, the workshop rebuilds it
+    else
     rows[#rows + 1] = { id = 'device:' .. d, cause = 'crash', drive = true, name = 'Broken ' .. tostring(d):gsub('(%l)(%u)', '%1 %2'):lower(),
       text = 'Drivetrain', cost = M.DEVICE_COST }
+    end
   end
   local weights = { drive = 0, body = 0 }
   for _, part in ipairs(type(rep) == 'table' and rep.replace or {}) do

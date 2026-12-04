@@ -32,8 +32,10 @@ function M.playerId()
   return v and v:getID() or nil
 end
 
-function M.vehicleState(action, path, token)
-  local car = playerVeh()
+-- vid: another vehicle (your own trailer, cargoEarth/rigs); nil for the player's car.
+function M.vehicleState(action, path, token, vid)
+  local car
+  if vid then car = getObjectByID and getObjectByID(vid) else car = playerVeh() end
   if not car then return false end
   car:queueLuaCommand(string.format(
     'extensions.load("cargoEarth_vehicleState"); extensions.cargoEarth_vehicleState.run(%q, %q, %d)', action, path, token))
@@ -659,9 +661,24 @@ function M.spawn(model, key, config, vehicleId, position)
   M.watchSeat()
 end
 
-function M.repair()
-  local v = playerVeh()
-  if not v then error('no player vehicle') end
+-- vid: another vehicle (your own trailer); nil for the player's car.
+-- Drops the game's part-condition reset snapshot of your car, so the next reset does not bring back the engine
+-- failures it holds (worn piston rings, rod knock, a blown head gasket: the game only ever sets those, and its reset
+-- snapshot keeps them). cargoEarth/core applies the car's condition again after the reset.
+function M.clearConditionSnapshot()
+  -- (ownedVehicle is a description of the car: its id gives the live vehicle, Codex)
+  local own = M.ownedVehicle and M.ownedVehicle()
+  local v = own and own.id and getObjectByID and getObjectByID(own.id) or nil
+  if not own then v = playerVeh() end
+  if not v or not v.queueLuaCommand then return false end
+  v:queueLuaCommand('if partCondition and partCondition.deleteConditionSnapshots then partCondition.deleteConditionSnapshots() end')
+  return true
+end
+
+function M.repair(vid)
+  local v
+  if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end
+  if not v then error('no vehicle') end
   if v.resetBroken then v:resetBroken() else v:queueLuaCommand('recovery.startRecovering() recovery.stopRecovering()') end
 end
 
@@ -672,13 +689,13 @@ end
 -- several devices never goes below the highest floor among them, so a clutch fault never seizes the gearbox next to
 -- it. A device not listed keeps the part at full integrity.
 local FAULT_VLUA = [==[
-local want, odo, vis, brakes = %s, %d, %.2f, %s
+local want, odo, vis, brakes, rings, knock, leak, gasket = %s, %d, %.2f, %s, %s, %s, %s, %s
 local FLOORS = { combustionEngine = 0.4, frictionClutch = 0.5, centrifugalClutch = 0.5, torqueConverter = 0.5,
   dctGearbox = 0.5, manualGearbox = 0.88, automaticGearbox = 0.88, cvtGearbox = 0.88, sequentialGearbox = 0.88,
   rangeBox = 0.88, differential = 0.85, splitShaft = 0.85, shaft = 0.95, supercharger = 0.6,
   torsionReactor = 0, multiShaft = 0, viscousClutch = 0, genericTorqueProvider = 0, electricMotor = 0 }
-local FAULT = { combustionEngine = 'engine', frictionClutch = 'gearbox', centrifugalClutch = 'gearbox',
-  torqueConverter = 'gearbox', dctGearbox = 'gearbox', manualGearbox = 'gearbox', automaticGearbox = 'gearbox',
+local FAULT = { combustionEngine = 'engine', frictionClutch = 'clutch', centrifugalClutch = 'clutch',
+  torqueConverter = 'clutch', dctGearbox = 'gearbox', manualGearbox = 'gearbox', automaticGearbox = 'gearbox',
   cvtGearbox = 'gearbox', sequentialGearbox = 'gearbox' }
 if not partCondition or not partCondition.initConditions then return end
 local parts
@@ -696,15 +713,20 @@ if want and v and v.data and v.data.activeParts and v.data.activePartsData then
           local f = found[owner] or { level = 1, floor = 0 }
           found[owner] = f
           local floor = FLOORS[row[1]] or 1
+          if want.broken and FAULT[row[1]] == 'gearbox' then f.broken = true end   -- a broken gearbox: no floor
           if floor > f.floor then f.floor = floor end
-          local lvl = FAULT[row[1]] and want[FAULT[row[1]]]
+          local kind = FAULT[row[1]]
+          local lvl = kind and want[kind]
+          if want.broken and kind == 'gearbox' then lvl = 0 end
+          -- a clutch also wears with a worn "clutch and gearbox" (a used car's fault)
+          if kind == 'clutch' and want.gearbox and (not lvl or want.gearbox < lvl) then lvl = want.gearbox end
           if lvl and lvl < f.level then f.level = lvl end
         end
       end
     end
   end
   for partId, f in pairs(found) do
-    local lvl = math.max(f.level, f.floor)
+    local lvl = f.broken and 0 or math.max(f.level, f.floor)
     if lvl < 1 then
       parts = parts or {}
       parts[partId] = { odometer = odo, integrityValue = lvl, visualValue = vis }
@@ -714,6 +736,21 @@ end
 if partCondition.deleteConditionSnapshots then partCondition.deleteConditionSnapshots() end
 if partCondition.reset then partCondition.reset() end
 partCondition.initConditions(parts, odo, 1, vis)
+-- lasting engine damage (cargoEarth/upkeep.engineDamage), the engine's own failures: worn piston rings (less torque,
+-- burns oil), rod knock and a blown head gasket, set by name (a plain integrity number would blow them all), once each
+-- (they stack); and a leaking radiator (its own condition: some coolant gone, a slow leak).
+if (rings or knock or leak or gasket) and powertrain and powertrain.getDevices then
+  for _, d in pairs(powertrain.getDevices()) do
+    local th = type(d) == 'table' and d.type == 'combustionEngine' and d.thermals
+    if th and th.setPartConditionThermals and (rings or knock or gasket) then
+      pcall(th.setPartConditionThermals, odo, {
+        pistonRingsDamaged = rings and not th.pistonRingsDamaged or nil,
+        connectingRodBearingsDamaged = knock and not th.connectingRodBearingsDamaged or nil,
+        headGasketBlown = gasket and not th.headGasketBlown or nil })
+    end
+    if th and leak and th.setPartConditionRadiator then pcall(th.setPartConditionRadiator, odo, 0.6) end
+  end
+end
 if wheels and wheels.wheels then   -- worn brakes, or as new again once serviced
   for _, wd in pairs(wheels.wheels) do
     if wd.initialBrakeTorque and wd.brakeTorque then wd.brakeTorque = wd.initialBrakeTorque * brakes end
@@ -728,24 +765,82 @@ function M.applyCondition(km, condition, faults)
   local v = playerVeh()
   if not v or not v.queueLuaCommand then return end
   local want = 'nil'
-  if type(faults) == 'table' and (faults.engine or faults.gearbox) then
-    want = string.format('{ engine = %s, gearbox = %s }', faults.engine and luaNum(faults.engine) or 'nil',
-      faults.gearbox and luaNum(faults.gearbox) or 'nil')
+  if type(faults) == 'table' and (faults.engine or faults.gearbox or faults.clutch or faults.gearboxBroken) then
+    want = string.format('{ engine = %s, gearbox = %s, clutch = %s, broken = %s }', faults.engine and luaNum(faults.engine) or 'nil',
+      faults.gearbox and luaNum(faults.gearbox) or 'nil', faults.clutch and luaNum(faults.clutch) or 'nil',
+      faults.gearboxBroken and 'true' or 'nil')
   end
   local brakes = luaNum(type(faults) == 'table' and faults.brakes or 1)
+  M.applyChassis(faults)
   v:queueLuaCommand(string.format(FAULT_VLUA, want, math.floor((km or 0) * 1000),
-    math.max(0, math.min(1, condition or 1)), brakes))
+    math.max(0, math.min(1, condition or 1)), brakes, type(faults) == 'table' and faults.rings and 'true' or 'false',
+    type(faults) == 'table' and faults.knock and 'true' or 'false', type(faults) == 'table' and faults.leak and 'true' or 'false',
+    type(faults) == 'table' and faults.gasket and 'true' or 'false'))
+end
+
+-- Worn shocks and steering (cargoEarth/upkeep wear): the dampers (found the way the game's partCondition finds them:
+-- velocity-split damping with a rebound) lose damping, the steering racks move slower, and a steering breakdown sets
+-- the wheels a little off centre (`pull`, a share of full lock) so the car pulls. The car's own values are kept the first
+-- time, so 1 puts them back as new. Run again after a reset (the game puts the beams back).
+local CHASSIS_VLUA = [==[
+local susp, steer, pull = %s, %s, %s
+if v and v.data and v.data.beams and obj and obj.setBeamSpringDamp then
+  local keep = cargoEarthShocks
+  if not keep and susp < 1 then
+    keep = {}
+    for _, b in pairs(v.data.beams) do
+      if b.cid and b.beamDampRebound and b.beamDampRebound > 0 and b.beamDampFast and b.beamDampVelocitySplit
+          and b.beamDampVelocitySplit < math.huge and b.beamDampReboundFast and tonumber(b.beamSpring) and tonumber(b.beamDamp) then
+        keep[#keep + 1] = { cid = b.cid, spring = b.beamSpring, damp = b.beamDamp, rebound = b.beamDampRebound }
+      end
+    end
+    cargoEarthShocks = keep
+  end
+  for _, d in ipairs(keep or {}) do obj:setBeamSpringDamp(d.cid, d.spring, d.damp * susp, -1, d.rebound * susp) end
+end
+if hydros and hydros.hydros then
+  for _, h in ipairs(hydros.hydros) do
+    if h.inputSource == 'steering_input' and h.cOut and h.cIn and h.inRate and h.outRate then
+      local o = h.cargoEarthOrig
+      if not o then o = { cOut = h.cOut, cIn = h.cIn, inRate = h.inRate, outRate = h.outRate } h.cargoEarthOrig = o end
+      local shift = pull * ((h.outLimit or 1) - (h.center or 1))
+      h.cOut, h.cIn = o.cOut + shift, o.cIn + shift
+      h.inRate, h.outRate = o.inRate * steer, o.outRate * steer
+    end
+  end
+end
+]==]
+function M.applyChassis(faults, id)
+  -- a given car that is gone: nothing, never the player's car instead (as setFreeze)
+  local v
+  if id then v = getObjectByID and getObjectByID(id) else v = playerVeh() end
+  if not v or not v.queueLuaCommand then return false end
+  faults = type(faults) == 'table' and faults or {}
+  v:queueLuaCommand(string.format(CHASSIS_VLUA, luaNum(faults.suspension or 1), luaNum(faults.steering or 1),
+    luaNum(faults.steeringPull or 0)))
+  return true
 end
 
 -- Worn brakes again after a reset (the game puts the wheels' brake torque back to new on every reset; the engine and
 -- gearbox condition come back by themselves from the game's reset snapshot).
 function M.applyBrakes(share, id)
-  local v = id and getObjectByID(id) or playerVeh()
+  local v
+  if id then v = getObjectByID(id) else v = playerVeh() end   -- a gone car: nothing, never the player's
   if not v or not v.queueLuaCommand or not tonumber(share) then return end
   v:queueLuaCommand(string.format('if wheels and wheels.wheels then for _, wd in pairs(wheels.wheels) do '
     .. 'if wd.initialBrakeTorque and wd.brakeTorque then wd.brakeTorque = wd.initialBrakeTorque * %s end '
     .. 'if wd.initialParkingTorque and wd.parkingTorque then wd.parkingTorque = wd.initialParkingTorque * %s end end end',
     luaNum(share), luaNum(share)))
+end
+
+-- Hold the car still (Jan, 2026-12-03: a used car for sale is only looked at, not driven): the game's own freeze,
+-- with the parking brake on as well for a game version without it. on=false lets it go again.
+function M.setFreeze(on, id)
+  local v
+  if id then v = getObjectByID(id) else v = playerVeh() end   -- (a car that is gone: nothing, never another car)
+  if not v or not v.queueLuaCommand then return end
+  v:queueLuaCommand(string.format('if controller and controller.setFreeze then controller.setFreeze(%d) end '
+    .. 'if input and input.event then input.event("parkingbrake", %d, 2) end', on and 1 or 0, on and 1 or 0))
 end
 
 -- The game's damage number for the player's car (it drops to 0 on reset / repair), or nil.
@@ -804,10 +899,27 @@ if kind == 'tyres' and beamstate and type(beamstate.deflateTire) == 'function' t
 elseif kind == 'brakes' and wd and wd.initialBrakeTorque and wd.brakeTorque then
   wd.brakeTorque = wd.initialBrakeTorque * left
   if wd.initialParkingTorque and wd.parkingTorque then wd.parkingTorque = wd.initialParkingTorque * left end
+elseif kind == 'brakesOk' then
+  for _, w in pairs(wheels.wheels) do
+    if w.initialBrakeTorque and w.brakeTorque then w.brakeTorque = w.initialBrakeTorque end
+    if w.initialParkingTorque and w.parkingTorque then w.parkingTorque = w.initialParkingTorque end
+  end
 end
 ]==]
-function M.breakdownApply(kind, wheel, left)
-  local v = playerVeh()
+-- vid: another vehicle (your own trailer); kind 'brakesOk' gives every wheel its full brake back.
+-- How many wheels a vehicle has (its loaded jbeam data), or nil when the game gives none. id nil: the player's car.
+function M.wheelCount(id)
+  local d = vehData(id)
+  local w = type(d) == 'table' and type(d.vdata) == 'table' and d.vdata.wheels
+  if type(w) ~= 'table' then return nil end
+  local n = 0
+  for _ in pairs(w) do n = n + 1 end
+  return n > 0 and n or nil
+end
+
+function M.breakdownApply(kind, wheel, left, vid)
+  local v
+  if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end
   if not v or not v.queueLuaCommand then return false end
   v:queueLuaCommand(string.format(WHEEL_VLUA, tostring(kind), math.floor(tonumber(wheel) or 0), luaNum(left)))
   return true
