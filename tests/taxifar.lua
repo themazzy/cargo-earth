@@ -15,10 +15,9 @@ assert(r.minKm == 300 and r.maxKm == 600)
 assert(not taxifar.wanted(profiles.resolve({}, 'taxi')), 'default rides stay in the loaded areas')
 assert(taxifar.wanted(r))
 
--- fares: short rides as before, the km past LONG_KM at LONG_PER_KM
-assert(taxi.quote(10, 1, 'comfort').fare == 175 and not taxi.quote(10, 1, 'comfort').longPerKm, 'short fares unchanged')
-local q = taxi.quote(415, 1, 'comfort')
-assert(q.fare == 45 + 13 * 15 + 8 * 400 and q.longPerKm == 8 and q.longFromKm == 15)
+-- fares: every km pays the same (Jan: a long ride is its own reward)
+assert(taxi.quote(10, 1, 'comfort').fare == 175, 'short fares unchanged')
+assert(taxi.quote(415, 1, 'comfort').fare == 45 + 13 * 415, 'long rides keep the full rate per km')
 assert(math.abs(taxi.driveMinutes(415) - (15 / 35 + 400 / 70) * 60) < 1e-9)
 
 -- the helper side: towns in the ring, their stations

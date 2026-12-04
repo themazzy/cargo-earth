@@ -16,8 +16,8 @@ M.OFFERS = 3
 M.TRIES = 8
 M.DEST_TRIES = 16 -- road routing stays bounded even when a city has many inaccessible destinations
 -- Long rides (a far town's station, cargoEarth/taxifar): past LONG_KM road km the ride is open road, so it is timed at
--- LONG_KMH and each further km pays LONG_PER_KM (about the same money per hour as a ride in town).
-M.LONG_KM, M.LONG_KMH, M.LONG_PER_KM = 15, 70, 8
+-- LONG_KMH. Every km pays PER_KM (Jan, 2026-12-04: finishing a long ride is its own reward).
+M.LONG_KM, M.LONG_KMH = 15, 70
 
 -- What a passenger wants (Jan, 2026-11-15). comfort: no hurry, a smooth ride is everything (rough driving costs much
 -- more, a smooth one earns a big tip, speed earns nothing). rush: late for something, only speed counts (tighter time,
@@ -56,12 +56,11 @@ local function round5(value) return math.floor(value / 5 + 0.5) * 5 end
 -- Store the accepted quote with the ride. Loading an older ride must not recalculate its agreed fare.
 function M.quote(roadKm, people, mode)
   local rules = M.MODES[mode] or M.MODES.comfort
-  local raw = M.BASE + M.PER_KM * math.min(roadKm, M.LONG_KM) + M.LONG_PER_KM * math.max(0, roadKm - M.LONG_KM)
+  local raw = M.BASE + M.PER_KM * roadKm
   local passengerRate = M.PASSENGER_BONUS * math.max(0, people - 1)
   local baseFare, groupFare = round5(raw), round5(raw * (1 + passengerRate))
   local fare = round5(raw * (1 + passengerRate) * rules.pay)
-  return {base = M.BASE, perKm = M.PER_KM, longPerKm = roadKm > M.LONG_KM and M.LONG_PER_KM or nil,
-    longFromKm = roadKm > M.LONG_KM and M.LONG_KM or nil, baseFare = baseFare,
+  return {base = M.BASE, perKm = M.PER_KM, baseFare = baseFare,
     passengerRate = passengerRate, passengerBonus = groupFare - baseFare,
     modeRate = rules.pay - 1, modeBonus = fare - groupFare, fare = fare}
 end
