@@ -7609,3 +7609,35 @@ test('more car wear: coolant, clutch, gearbox and engine, at the same cost per k
   assert(not g.car.breakdown and g.car.service.clutch == 0, 'new clutch: ' .. tostring(out.msg))
   assert((st.career.activeSeconds or 0) >= played + upkeep.BIG_MIN.clutch * 60, 'a big job takes time')
 end)
+
+test('an overhaul mends the game\'s engine failures too: reset snapshot dropped, car mended in place with its dents', function()
+  local upkeep = require('cargoEarth/upkeep')
+  local core, st = fresh()
+  local g = st.career.garage
+  st.career.money, g.debt = 5000, 0
+  upkeep.ensure(g.car).engine = upkeep.every(g.car, 'engine')
+  g.car.engineDamage = { rings = true, knock = true }
+  local cleared, mended = 0, nil
+  core.G.clearConditionSnapshot = function() cleared = cleared + 1 return true end
+  local realRepair = core.G.repair
+  core.G.repair = core.G.repair or function() end
+  local realMend, realAfter = core.mendInPlace, core.afterCapture
+  core.afterCapture = function(run) return run() end
+  core.mendInPlace = function(skip, left, freshLua) mended = { skip = skip, left = left, fresh = freshLua } return true end
+  local fuel = require('cargoEarth/fuel')
+  st.autoIdx = fuel.index()
+  fuel.addPack(st.autoIdx, { stations = { { 'g1', pose.lat, pose.lon, 'Auto Fix', 'g', 'Town' } } })
+  local ok, err = pcall(function()
+    core.garageDo('service', 'current', 'engine')
+    assert(not g.car.engineDamage and g.car.service.engine == 0, 'overhauled')
+    assert(cleared >= 1 and mended and mended.fresh and mended.skip[core.OVERHAUL_SKIP] and not next(mended.skip, core.OVERHAUL_SKIP),
+      'snapshot dropped, mended in place with every dent kept')
+    -- an oil change with no engine failure reloads nothing
+    mended = nil
+    upkeep.ensure(g.car).oil = upkeep.every(g.car, 'oil')
+    core.garageDo('service', 'current', 'oil')
+    assert(not mended, 'no mend for an oil change')
+  end)
+  st.autoIdx, core.mendInPlace, core.afterCapture, core.G.repair = nil, realMend, realAfter, realRepair
+  assert(ok, err)
+end)

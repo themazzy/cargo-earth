@@ -5991,14 +5991,42 @@ local function garageService(id, item)
     for _, id in ipairs(ids or {}) do if id == row.id then listed = true end end
     if (listed or (not ids and row.soon)) and upkeep.BIG_MIN[row.id] then minutes = minutes + upkeep.BIG_MIN[row.id] end
   end
+  local ed = car == g.car and type(car.engineDamage) == 'table' and car.engineDamage
+  local engineFailed = ed and (ed.rings or ed.knock or ed.gasket) and true or false
   local ok, msg = upkeep.service(c, car, ids, factor, where)
   if ok and car == g.car and minutes > 0 then M.passTime(minutes, 'Repair') end
   if ok and car == g.car then
     M.reapplyFaults()   -- serviced brakes stop as new again (a brake breakdown not serviced now goes on again)
     if broken and not car.breakdown then M.breakdownFixed(broken) end
+    -- the overhaul took the rings, knock and gasket off the record: the engine in the game is mended too
+    if engineFailed and not (type(car.engineDamage) == 'table' and (car.engineDamage.rings or car.engineDamage.knock
+        or car.engineDamage.gasket)) then
+      M.overhaulMend()
+    end
   end
   return garageSay(ok, msg)
 end
+-- After an overhaul: the game's own engine failures (worn piston rings, rod knock, a blown head gasket) stay on the car
+-- until it is reset, and the game's reset snapshot brings them back even then (Codex review). So its snapshot goes,
+-- then the car is mended in place like a patch-up: every dent is put back, the engine's state starts fresh.
+M.OVERHAUL_SKIP = '__cargoEarthOverhaul'   -- a skip list naming no part: every dent comes back, the lua state is new
+function M.overhaulMend()
+  local g = S.career.garage
+  local car = g.car
+  if not car or not M.G.repair then return false end
+  if M.G.clearConditionSnapshot then pcall(M.G.clearConditionSnapshot) end
+  local ok, msg = M.afterCapture(function()
+    if g.car ~= car then return false end
+    if M.G.clearConditionSnapshot then pcall(M.G.clearConditionSnapshot) end   -- (again: nothing made a new one since)
+    if not M.mendInPlace({ [M.OVERHAUL_SKIP] = true }, g.repair or 0, true) then
+      return false, 'The engine could not be mended in the game. Reset the car once.'
+    end
+    return true
+  end)
+  if not ok and msg then say(msg, 6) end
+  return ok
+end
+
 -- Repair a worn component of the car you drive (an engine that misfires, a worn clutch and gearbox), where it is
 -- serviced: a fuel station, your home workshop or your headquarters.
 function M.garageFixFault(item)

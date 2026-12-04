@@ -662,6 +662,16 @@ function M.spawn(model, key, config, vehicleId, position)
 end
 
 -- vid: another vehicle (your own trailer); nil for the player's car.
+-- Drops the game's part-condition reset snapshot of your car, so the next reset does not bring back the engine
+-- failures it holds (worn piston rings, rod knock, a blown head gasket: the game only ever sets those, and its reset
+-- snapshot keeps them). cargoEarth/core applies the car's condition again after the reset.
+function M.clearConditionSnapshot()
+  local v = M.ownedVehicle and M.ownedVehicle() or playerVeh()
+  if not v or not v.queueLuaCommand then return false end
+  v:queueLuaCommand('if partCondition and partCondition.deleteConditionSnapshots then partCondition.deleteConditionSnapshots() end')
+  return true
+end
+
 function M.repair(vid)
   local v
   if vid then v = getObjectByID and getObjectByID(vid) else v = playerVeh() end
