@@ -4637,6 +4637,27 @@ test('the phone says when a newer release is out (the helper looks it up)', func
   assert(ok, why)
 end)
 
+test('a long job asks the helper once to build the areas around its destination', function()
+  local helper = require('cargoEarth/helper')
+  local ask = helper.ask
+  local asked = {}
+  helper.ask = function(path, cb) asked[#asked + 1] = { path, cb } end
+  local ok, why = pcall(function()
+    local core, s = fresh()
+    s.job = { id = 'near', to = { g = { 50.1, 14 } } }
+    core.prefetchTick({ lat = 50, lon = 14 })
+    assert(#asked == 0 and s.job.prefetchAsked, 'a job ending nearby needs nothing')
+    s.job = { id = 'far', to = { g = { 52.5, 13.4 } } }
+    core.prefetchTick({ lat = 50, lon = 14 })
+    core.prefetchTick({ lat = 50, lon = 14 })
+    assert(#asked == 1 and asked[1][1] == '/v1/prefetch?lat=52.50000&lon=13.40000', 'asked once: ' .. tostring(asked[1] and asked[1][1]))
+    asked[1][2](nil, 'HTTP 404: unknown path')   -- an older helper: nothing happens
+    core.prefetchTick(nil)
+  end)
+  helper.ask = ask
+  assert(ok, why)
+end)
+
 test('a rush taxi ride is never ended by a rough ride; only the speed counts', function()
   local core = fresh()
   assert(core.speedOnly({ taxi = { mode = 'rush' } }) and not core.speedOnly({ taxi = { mode = 'comfort' } }))

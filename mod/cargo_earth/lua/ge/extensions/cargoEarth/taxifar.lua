@@ -47,7 +47,7 @@ function M.tick(st, now, p, range, cities, ask)
         st.pending[path] = nil
         if not M.scheduled(st, w) then return end   -- picked again meanwhile
         if type(data) ~= 'table' then
-          if err == 'HTTP 404' then st.old = true end    -- a helper from before coach rides (0.10.4)
+          if tostring(err):find('HTTP 404', 1, true) then st.old = true end    -- a helper from before coach rides (0.10.4)
           w.nextAt, w.failed = now + M.FAILED_S, true
           return
         end

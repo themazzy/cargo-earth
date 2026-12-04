@@ -2013,6 +2013,25 @@ function M.taxiFarTick(p)
   if ready ~= S.taxiFarReady then S.taxiFarReady, S.offeredAt = ready, nil end
 end
 
+-- A long job's destination: once a job whose destination is over PREFETCH_KM away is taken, the helper builds the
+-- areas around it in the background (Jan, 2026-12-04), so work there is ready on arrival. An older helper answers
+-- 404 and nothing happens. (M. field: the main chunk is at Lua's 200-local limit)
+M.PREFETCH_KM = 25
+function M.prefetchTick(p)
+  local j = S.job
+  local g = j and j.to and j.to.g
+  if not (p and g and type(g[1]) == 'number' and type(g[2]) == 'number') or j.prefetchAsked then return end
+  j.prefetchAsked = true
+  if jobs.km(p.lat, p.lon, g[1], g[2]) <= M.PREFETCH_KM then return end
+  helper.ask(string.format('/v1/prefetch?lat=%.5f&lon=%.5f', g[1], g[2]), function(data, err)
+    if type(data) == 'table' then
+      log('I', 'cargoEarth', string.format('destination areas: %s ready, %s queued', tostring(data.ready), tostring(data.queued)))
+    elseif not tostring(err):find('HTTP 404', 1, true) then
+      log('W', 'cargoEarth', 'destination areas not queued: ' .. tostring(err))
+    end
+  end)
+end
+
 -- The coach rides for the phone (the Bus page's Coaches list).
 function M.coachState(p)
   local coach, bus = require('cargoEarth/coach'), require('cargoEarth/bus')
@@ -4044,6 +4063,7 @@ local function helperTick(p)
   M.busFetch(p)
   M.coachTick(p)
   M.taxiFarTick(p)
+  M.prefetchTick(p)
   M.longHaulTick(p)
   radioAlive()
   askUpdate()
