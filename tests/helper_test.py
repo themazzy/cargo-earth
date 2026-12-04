@@ -972,6 +972,24 @@ class NetworkAndStorageTests(unittest.TestCase):
         self.assertIn("1 ready", page)
         self.assertIn("no &lt;network&gt;", page)
 
+    def test_a_bug_in_a_request_still_answers_with_its_reason(self):
+        captured = []
+        def server(address, handler):
+            captured.append(handler)
+            return SimpleNamespace(serve_forever=lambda: None)
+        def broken(lat, lon):
+            raise TypeError("boom")
+        areas = SimpleNamespace(near=broken, budget=SimpleNamespace(stats={}))
+        with patch.object(helper, "ThreadingHTTPServer", side_effect=server):
+            helper.serve(areas, "test", 47820)
+        handler = object.__new__(captured[0])
+        handler.headers, handler.path = {"Host": "127.0.0.1:47820"}, "/v1/near?lat=50&lon=14"
+        result = []
+        handler._send = lambda code, body, ctype="application/json": result.append((code, body))
+        with patch.object(helper.sys, "stderr", io.StringIO()):
+            handler.do_GET()
+        self.assertEqual(result, [(500, {"error": "TypeError: boom"})])
+
     def test_stop_names_are_sent_as_utf8_instead_of_unicode_escape_sequences(self):
         captured = []
         def server(address, handler):

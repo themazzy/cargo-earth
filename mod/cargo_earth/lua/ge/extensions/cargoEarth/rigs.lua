@@ -259,8 +259,13 @@ local function leave(core, t, p)
     t.place, t.at = at, nil
     return
   end
+  if not (t.at and t.at.g) and not p then
+    -- nowhere known (gone before it was ever seen out): back home, as a reload does (M.onLoad), not left at 0, 0
+    t.place, t.at = 'home', nil
+    return
+  end
   t.place = 'left'
-  if not (t.at and t.at.g) then t.at = { n = 'Where you left it', g = p and { p.lat, p.lon } or { 0, 0 } } end
+  if not (t.at and t.at.g) then t.at = { n = 'Where you left it', g = { p.lat, p.lon } } end
   if t.at.n == 'Out with you' then t.at.n = 'Where you left it' end
 end
 

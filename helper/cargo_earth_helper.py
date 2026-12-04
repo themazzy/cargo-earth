@@ -2605,6 +2605,14 @@ def serve(areas, release, port, host="127.0.0.1", cameras=None, radio=None, play
                 return self._send(404, {"error": "unknown path"})
             except (KeyError, ValueError, OverflowError) as e:
                 return self._send(400, {"error": str(e)})
+            except (BrokenPipeError, ConnectionResetError):
+                return None  # the game hung up (a stream it stopped, a request it gave up)
+            except Exception as e:  # noqa: BLE001 - a bug here must still answer: else the game reads "unreadable answer"
+                sys.stderr.write("helper: %s failed: %r\n" % (u.path, e))
+                try:
+                    return self._send(500, {"error": "%s: %s" % (type(e).__name__, e)})
+                except OSError:
+                    return None
 
         def log_message(self, *a):
             pass

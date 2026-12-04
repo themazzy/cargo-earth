@@ -172,16 +172,16 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
   assert.equal(scope.tab, 'map')
   assert(commands.some(command => command.includes('cargoEarth_core.phoneTab("map")')), 'the other phone follows the Map tab')
   mapTimer.fn()
-  assert(commands.at(-1).includes('cargoEarth_core.phoneMap(null, false, true, false)'), 'the OSM map: no roads, by lat / lon')
+  assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneMap, null, false, true, false)'), 'the OSM map: no roads, by lat / lon')
   assert.equal(scope.lm.engine, 'osm')
   scope.mapEngine()
   assert.equal(scope.lm.engine, 'sketch')
   now += 300
   mapTimer.fn()
-  assert(commands.at(-1).includes('cargoEarth_core.phoneMap(null, false, false, false)'), 'the simple map: first ask, no roads yet')
+  assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneMap, null, false, false, false)'), 'the simple map: first ask, no roads yet')
   now += 300
   mapTimer.fn()
-  assert(commands.at(-1).includes('cargoEarth_core.phoneMap("t1", false, false, false)'), 'then the roads key it has')
+  assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneMap, "t1", false, false, false)'), 'then the roads key it has')
   scope.mapStats()
   now += 300
   mapTimer.fn()
@@ -195,7 +195,23 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
   scope.mapWhole()
   now += 300
   mapTimer.fn()
-  assert(commands.at(-1).endsWith(', false, false, true) or nil'), 'the whole way is asked for')
+  assert(commands.at(-1).includes(', false, false, true); if ok'), 'the whole way is asked for')
+  // an ask that never gets an answer (an error in the game's phoneMap used to mean none): asked again after 4 s
+  hold = true
+  now += 300
+  mapTimer.fn()
+  const mapAsks = commands.length
+  now += 300
+  mapTimer.fn()
+  assert.equal(commands.length, mapAsks, 'one map ask at a time')
+  now += 4000
+  mapTimer.fn()
+  assert.equal(commands.length, mapAsks + 1, 'a lost map answer is given up')
+  pending.splice(0).forEach(cb => cb({_phoneError: 'boom'}))
+  hold = false
+  now += 300
+  mapTimer.fn()
+  assert.equal(commands.length, mapAsks + 2, 'and the map keeps asking after an error')
   {
     // a 500 km haul: coarse tiles, never more in view than half the tile cache keeps
     const saved2 = answer
@@ -246,7 +262,7 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
   answer = {ok: true, msg: 'Route set to your headquarters.'}
   commands.length = 0
   scope.mapGo('hq')
-  assert.equal(commands[0], 'cargoEarth_core and cargoEarth_core.mapGo("hq") or nil')
+  assert(commands[0].includes('pcall(cargoEarth_core.mapGo, "hq")'), commands[0])
   assert.equal(scope.lm.goMsg, 'Route set to your headquarters.')
   later[later.length - 1]()
   assert(!scope.lm.goOpen && !scope.lm.goMsg, 'closes a moment after the route is set')
@@ -343,7 +359,7 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
     answer = {state: 'loading'}
     later.length = 0
     scope.osmMap.xhr('game?z=14&x=8848&y=5550', (status, buf) => got.push([status, buf && Array.from(new Uint8Array(buf))]))
-    assert(commands.at(-1).includes('cargoEarth_core.osmTile(14, 8848, 5550)'), commands.at(-1))
+    assert(commands.at(-1).includes('pcall(cargoEarth_core.osmTile, 14, 8848, 5550)'), commands.at(-1))
     assert.equal(got.length, 0, 'still loading')
     answer = {state: 'ok', b64: 'AQID'}
     later.shift()()
@@ -493,7 +509,7 @@ answer = {screen: 'offline', mode: 'taxi', canSwitch: true, taxi: {eligible: tru
 scope.s = {screen: 'offline', mode: 'trucking', canSwitch: true}
 scope.modePicker.work = true
 scope.chooseWorkMode('work', 'taxi')
-assert(commands.at(-1).includes('phoneAction("mode", "taxi")'))
+assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneAction, "mode", "taxi")'))
 assert.equal(scope.s.mode, 'taxi')
 assert(!scope.modePicker.work, 'Choosing a mode closes the dropdown')
 const modeCommandCount = commands.length
