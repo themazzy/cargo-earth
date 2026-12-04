@@ -17,8 +17,11 @@ function M.complete(token, id, ok)
   r.done(ok == true, data)
 end
 
-local function request(G, action, data, done)
-  if not G.vehicleState or not G.playerId or not G.playerId() then return false end
+-- vid: another vehicle than the player's car (your own trailer, cargoEarth/rigs).
+local function request(G, action, data, done, vid)
+  if not G.vehicleState then return false end
+  local target = vid or (G.playerId and G.playerId())
+  if not target then return false end
   serial = serial + 1
   local path = '/settings/cargoEarth/vehicleState/' .. session .. '_' .. serial .. '.json'
   if FS and FS.directoryCreate then FS:directoryCreate('/settings/cargoEarth/vehicleState/') end
@@ -26,8 +29,8 @@ local function request(G, action, data, done)
     local written, result = pcall(jsonWriteFile, path, data, false)
     if not written or result == false then return false end
   end
-  requests[serial] = {id = G.playerId(), path = path, done = done, at = clock}
-  local ok, sent = pcall(G.vehicleState, action, path, serial)
+  requests[serial] = {id = target, path = path, done = done, at = clock}
+  local ok, sent = pcall(G.vehicleState, action, path, serial, vid)
   if not ok or not sent then
     requests[serial] = nil
     if FS and FS.removeFile then FS:removeFile(path) end
@@ -58,6 +61,8 @@ function M.capture(G, g, done)
     ok = ok and type(data) == 'table' and data.format == 'v2' and car.damageRevision == revision
     if ok then
       car.physicalDamage = data
+      -- a new snapshot of the car as it is: the mended parts' exclusions belonged to the old one (cargoEarth/repairs)
+      car.restoreSkip, car.restoreFreshLua = nil, nil
       seen[car] = { damage = before, at = clock }
     end
     for _, callback in ipairs(callbacks) do callback(ok == true) end
@@ -90,8 +95,61 @@ function M.due(G, g)
   return math.abs(now - last.damage) > 1
 end
 
-function M.restore(G, g, done)
-  return request(G, 'restore', g.car.physicalDamage, done)
+-- skip: { [part name] = true } parts the restore leaves as new (cargoEarth/repairs: a drivable repair, a spare tyre).
+function M.restore(G, g, done, skip, freshLua)
+  local data = g.car.physicalDamage
+  if type(skip) == 'table' and next(skip) and type(data) == 'table' then
+    local copy = {}
+    for k, val in pairs(data) do copy[k] = val end
+    copy.cargoEarthSkip = skip
+    copy.cargoEarthFreshLua = freshLua and true or nil
+    data = copy
+  end
+  return request(G, 'restore', data, done)
+end
+
+-- Your own trailer (cargoEarth/rigs): its dents are kept the same way, on its pool row (t.physicalDamage), so a
+-- trailer taken out again, reset or towed keeps them until it is repaired.
+function M.captureTrailer(G, vid, t, done)
+  if capturing[t] then table.insert(capturing[t], done) return true end
+  -- a repair while it is written out (clear bumps the revision) makes this snapshot old (Codex)
+  local callbacks, revision = { done }, t.damageRevision
+  capturing[t] = callbacks
+  local sent = request(G, 'capture', nil, function(ok, data)
+    capturing[t] = nil
+    ok = ok and type(data) == 'table' and data.format == 'v2' and t.damageRevision == revision
+    if ok then t.physicalDamage, t.restoreSkip = data, nil end
+    for _, callback in ipairs(callbacks) do if callback then callback(ok == true) end end
+  end, vid)
+  if not sent then capturing[t] = nil end
+  return sent
+end
+
+-- Before the trailer goes (parked, towed, a pause): a capture taken now. One already on its way may have been taken
+-- before the latest knock, so this one waits for it and then takes another (Codex; like the car's fresh capture).
+-- still(): false when, by then, the trailer is no longer in a shape to keep (mended in place, its dents going back on):
+-- the capture just finished is the one that counts.
+function M.captureTrailerFresh(G, vid, t, done, still)
+  local waiting = capturing[t]
+  if not waiting then return M.captureTrailer(G, vid, t, done) end
+  table.insert(waiting, function(ok)
+    if still and not still() then done(ok) return end
+    if not M.captureTrailer(G, vid, t, done) then done(false) end
+  end)
+  return true
+end
+
+-- skipWords: parts whose name has one of these words stay as new (a new tyre on the trailer).
+function M.restoreTrailer(G, vid, t, done, skipWords)
+  local data = t.physicalDamage
+  if type(data) ~= 'table' then return false end
+  if type(skipWords) == 'table' and #skipWords > 0 then
+    local copy = {}
+    for k, val in pairs(data) do copy[k] = val end
+    copy.cargoEarthSkipWords = skipWords
+    data = copy
+  end
+  return request(G, 'restore', data, done or function() end, vid)
 end
 
 function M.clear(car)

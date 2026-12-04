@@ -147,6 +147,9 @@ local function eachCar(c, fn)
       for _, parked in ipairs(type(g.parked) == 'table' and g.parked or {}) do if type(parked) == 'table' then fn(parked) end end
     end
   end
+  -- your own trailers keep their dents the same way (cargoEarth/rigs)
+  local tl = type(c.trailers) == 'table' and c.trailers.list
+  for _, t in ipairs(type(tl) == 'table' and tl or {}) do if type(t) == 'table' then fn(t) end end
 end
 
 -- A new snapshot always goes to a new file: the one the saved career (and its backups) name stays as it is until the
@@ -217,6 +220,13 @@ local function withoutSnapshots(c, out)
     for k, v in pairs(c) do out[k] = v end
   end
   out.garage = stripGarage(c.garage)
+  if type(c.trailers) == 'table' and type(c.trailers.list) == 'table' then
+    local tr = {}
+    for k, v in pairs(c.trailers) do tr[k] = v end
+    tr.list = {}
+    for i, t in ipairs(c.trailers.list) do tr.list[i] = stripCar(t) end
+    out.trailers = tr
+  end
   local shift = out.employment
   if type(shift) == 'table' and type(shift.personalGarage) == 'table' then
     local copy = {}
