@@ -5886,10 +5886,15 @@ test('an old single save becomes Career 1 and more careers get their own names a
   assert(not s.pendingCareer and s.career.play == 'free' and not s.career.garage.started and st.freePlay)
   assert(disk['/settings/cargoEarth/career.json'].money == 5000, 'free play does not write over a career')
   assert(disk['/settings/cargoEarth/freeplay.json'].play == 'free')
-  st = core.phoneAction('careerInfo')
+  -- Settings' Switch save in free play: back to the start screen with the save list
+  st = core.settingsDo('switchSave')
+  assert(st.canSwitchFree == nil and not st.canPause, 'free play left')
+  st = core.phoneState()
   assert(st.screen == 'choose' and #st.saves == 1)
   core.phoneAction('loadSave', 1)
   assert(s.career.money == 5000 and s.career.garage.started)
+  -- and from the career: saved and paused, the list shows
+  assert(core.settingsState().canPause, 'a career can switch')
 end)
 
 test('a free-play save from before the slots gives only its settings; the first career is Career 1', function()

@@ -7017,9 +7017,12 @@ function M.settingsState()
   local bounds = M.jobSettings.bounds(id)
   local out = { mode = S.mode, jobType = id, jobTypes = M.jobSettings.types, careerEpoch = S.careerEpoch or 0,
     canSwitch = S.job == nil and not S.career.employment, canPause = S.career.savedAt ~= nil and S.career.garage.started == true, window = S.window,
+    canSwitchFree = (S.career.play == 'free' and not S.career.garage.started and not S.pendingCareer) or nil,
+    switchMsg = S.switchMsg,   -- (shown once)
     savingDamage = S.pauseSaving ~= nil, reviewingParts = S.parts ~= nil, paused = S.pendingCareer ~= nil, dark = M.uiPrefs().dark or false,
     text = M.uiPrefs().text or 'normal', look = M.lookPrefs(), items = {},
     canRestart = S.pendingCareer ~= nil or S.career.garage.started == true or nil, restartWord = M.RESTART_WORD }
+  S.switchMsg = nil
   local labels = M.jobSettings.labels(id)
   for _, key in ipairs({'nearKm', 'minKm', 'maxKm'}) do
     if bounds[key] then
@@ -7100,6 +7103,22 @@ function M.settingsDo(name, a, b)
   if S.parts then return M.settingsState() end
   if name == 'pause' then
     pauseCareer()
+    return M.settingsState()
+  end
+  -- Settings' one Switch save button: a career is saved and paused (the save list); free play goes back to the
+  -- start screen with the same list, once offline and between orders
+  if name == 'switchSave' then
+    S.switchMsg = nil
+    if S.career.garage.started then
+      pauseCareer()
+    elseif S.career.play == 'free' then
+      if S.job then S.switchMsg = 'Finish your order first.'
+      elseif S.career.employment then S.switchMsg = 'End company work first.'
+      else
+        S.phone.online, S.phone.incoming = false, nil
+        S.career.play = nil
+      end
+    end
     return M.settingsState()
   end
   if name == 'jobType' then
