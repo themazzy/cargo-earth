@@ -442,12 +442,12 @@ assert.equal(audios.length, 1, 'one player for the page')
 const player = timers.find(timer => timer.interval === 500).fn
 answer = {radio: {on: true, mode: 'page', station: stations[0], seq: 3, vol: 0.5}, stream: STREAM}
 now += 3000; player()
-assert(commands.at(-1).includes('cargoEarth_core.radioDo("page", -1, "idle"'))
+assert(commands.at(-1).includes('pcall(cargoEarth_core.radioDo, "page", -1, "idle"'))
 assert.equal(audios[0].src, STREAM + 'a', 'The game plays the station through the helper, not straight from the web')
 assert.equal(audios[0].volume, 0.5)
 audios[0].on.playing()
 now += 500; player()
-assert(commands.at(-1).includes('radioDo("page", 3, "playing"'), 'it says the sound is on')
+assert(commands.at(-1).includes('radioDo, "page", 3, "playing"'), 'it says the sound is on')
 audios[0].error = {code: 4}
 // a dropped stream is tried again twice, then the game hears of it (and the helper plays the station)
 asking = commands.length
@@ -461,7 +461,7 @@ audios[0].on.ended()
 later.splice(0).forEach(fn => fn())
 assert.equal(audios[0].src, STREAM + 'a', 'a live stream that ends has dropped too')
 audios[0].on.error()
-assert(commands.at(-1).includes('radioDo("page", 3, "error", "error 4")'), 'the third drop in a row is reported')
+assert(commands.at(-1).includes('radioDo, "page", 3, "error", "error 4")'), 'the third drop in a row is reported')
 later.splice(0).forEach(fn => fn())
 answer = {radio: {on: true, mode: 'helper', station: stations[0], seq: 3, vol: 0.5}, stream: STREAM}
 now += 500; player()
@@ -614,8 +614,24 @@ now += 500; poll()
 assert.equal(scope.s && scope.s.screen, 'active', 'The same answer comes back after the state was cleared')
 answer = {screen: 'offline'}
 poll(); now += 500; poll()
-scope.s = {screen: 'offline'}
+// A poll whose answer never comes (a Lua error in phoneState used to mean no callback) is given up after 4 s,
+// so the phone never freezes; the late answer is ignored, and an error keeps the last good screen
+assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneState)'), 'the state call is guarded')
 hold = true
+now += 500; poll()
+const polls = commands.length
+now += 1000; poll()
+assert.equal(commands.length, polls, 'one poll at a time')
+now += 3500; poll()
+assert.equal(commands.length, polls + 1, 'a lost answer is given up after 4 s')
+pending.shift()({screen: 'stale'})
+assert.notEqual(scope.s && scope.s.screen, 'stale', 'a late answer to a given-up poll is ignored')
+pending.shift()({_phoneError: 'boom'})
+assert.equal(scope.s.screen, 'offline', 'an error keeps the last screen')
+now += 500; poll()
+assert.equal(commands.length, polls + 2, 'after the error the phone keeps asking')
+pending.shift()({screen: 'offline'})
+scope.s = {screen: 'offline'}
 scope.setTab('career')
 // the phone first asks the game to show the Menu window elsewhere (the Menu app); no Menu app here, so it opens on the phone
 assert(commands[commands.length - 1].includes('cargoEarth_core.openMenu("career"'))

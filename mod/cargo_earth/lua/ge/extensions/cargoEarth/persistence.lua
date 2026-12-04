@@ -16,7 +16,7 @@ local function garage(g)
   for _, parked in ipairs(g.parked or {}) do if not car(parked) then return false end end
   return g.debt == nil or (finite(g.debt) and g.debt >= 0)
 end
-local tiers = {van = true, rigid = true, semi = true, car = true, suv = true}   -- (cargoEarth/haul tiers)
+local tiers = {van = true, rigid = true, semi = true, car = true, suv = true, trailer = true, drawbar = true, bus = true}   -- (cargoEarth/haul tiers, plus own-trailer and drawbar jobs)
 local function job(j)
   if not (type(j) == 'table' and type(j.id) == 'string'
     and type(j.from) == 'table' and point(j.from.g) and type(j.to) == 'table' and point(j.to.g)

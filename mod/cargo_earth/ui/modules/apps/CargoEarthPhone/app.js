@@ -93,7 +93,7 @@ function keepLook(min, dark, text, ease) {
 }
 function pagePlayer() {
   if (cargoEarthRadioPlayer || typeof Audio === 'undefined' || typeof bngApi === 'undefined') return cargoEarthRadioPlayer
-  var audio = new Audio(), me = {seq: -1, status: 'idle', why: '', busy: false, on: false, at: 0, retries: 0, retry: null}
+  var audio = new Audio(), me = {seq: -1, status: 'idle', why: '', busy: false, on: false, at: 0, retries: 0, retry: null, ask: 0}
   cargoEarthRadioPlayer = me
   audio.preload = 'none'
   audio.addEventListener('playing', function () { me.status = 'playing'; me.retries = 0 })
@@ -128,10 +128,13 @@ function pagePlayer() {
   function stop() { audio.pause(); audio.removeAttribute('src'); try { audio.load() } catch (e) { /* nothing loaded */ } }
   function tick() {
     var now = Date.now()
-    if (me.busy || (!me.on && now - me.at < 2000)) return // nothing playing: every 2 s is enough
+    if ((me.busy && now - me.at < 4000) || (!me.on && now - me.at < 2000)) return // nothing playing: every 2 s is enough
     me.busy = true; me.at = now
-    bngApi.engineLua('cargoEarth_core and cargoEarth_core.radioDo("page", ' + me.seq + ', "' + me.status + '", ' +
-      bngApi.serializeToLua(me.why) + ') or nil', function (r) {
+    var mine = ++me.ask
+    // pcall: an error in radioDo must still answer, or the page player would wait for that answer forever
+    bngApi.engineLua('(function() if not cargoEarth_core then return nil end; local ok, value = pcall(cargoEarth_core.radioDo, "page", ' +
+      me.seq + ', "' + me.status + '", ' + bngApi.serializeToLua(me.why) + '); if ok then return value end; return nil end)()', function (r) {
+      if (mine !== me.ask) return // a late answer to a call already given up
       me.busy = false
       var w = r && r.radio
       if (!w) return
@@ -964,7 +967,10 @@ var cargoEarthOsm = (function () {
 
 angular.module('beamng.apps')
 .directive('cargoEarthPhone', [function () {
-  var STATE = 'cargoEarth_core and cargoEarth_core.phoneState() or nil'
+  // pcall: an error inside phoneState() would otherwise mean no callback at all, and the phone would wait for it forever
+  var STATE = '(function() if not cargoEarth_core then return nil end; local ok, value = pcall(cargoEarth_core.phoneState); ' +
+    'if ok then return value end; return { _phoneError = tostring(value) } end)()'
+  var ANSWER_WAIT = 4000 // ms: a call with no answer by then is given up, so the next one can go out
   // the careers on the start screens (resume and first run): load one, delete one (asks first)
   var SAVES_HTML =
     '<div class="cep-label" ng-if="s.saves.length">Your careers</div>' +
@@ -3013,7 +3019,7 @@ angular.module('beamng.apps')
         if (!a) return 0
         return Math.max(2, Math.min(100, 100 * a.leftS / Math.max(1, a.minutes * 60)))
       }
-      var foldKnown = false, busy = false, destroyed = false, lastPoll = -Infinity, lastState = null, shown
+      var foldKnown = false, busy = false, busyAt = 0, pollSeq = 0, destroyed = false, lastPoll = -Infinity, lastState = null, shown
       // ---- speeding: a short chime when the car goes over the limit (the phone's sign turns red at the same moment).
       // Once per time over; again after 3 s back under. One phone chimes: the floating one, or the dash one while the
       // floating one is hidden. Tap the map's speedometer to turn it off or on (kept by the game for both phones).
@@ -3135,7 +3141,7 @@ angular.module('beamng.apps')
         return stop && stop.inZone ? 250 : 500
       }
       function poll() {
-        if (busy || destroyed) return
+        if (destroyed || (busy && Date.now() - busyAt < ANSWER_WAIT)) return
         if (scope.menuOnly && !scope.panel) return // the Menu app asks only while its window is open
         var now = Date.now()
         if (scope.panel === 'garage' && scope.gview === 'cars' && !(scope.g && scope.g.parts) && (!scope.min || scope.menuOnly) && now - marketPollAt >= 1000) scope.loadCars()
@@ -3143,8 +3149,14 @@ angular.module('beamng.apps')
         if (scope.panel === 'garage' && scope.gview === 'new' && (!scope.min || scope.menuOnly) && now - newPollAt >= 2000) scope.loadNew()
         if (now - lastPoll < pollGap()) return
         lastPoll = now
-        busy = true
-        bngApi.engineLua(STATE, function (r) { busy = false; apply(r) })
+        busy = true; busyAt = now
+        var mine = ++pollSeq
+        bngApi.engineLua(STATE, function (r) {
+          if (mine !== pollSeq) return // a late answer to a call already given up: a newer one is on its way
+          busy = false
+          if (r && r._phoneError) { note('phoneState', r._phoneError); return } // keep showing the last good screen
+          apply(r)
+        })
       }
       scope.badge = cargoEarthBadge
       scope.coachStatus = function (c) {
@@ -3462,13 +3474,16 @@ angular.module('beamng.apps')
         var a = (args || []).map(q).join(', ')
         bngApi.engineLua('(function() if not cargoEarth_core then return nil end; local ok, value = pcall(cargoEarth_core.' + fn +
           (a ? ', ' + a : '') + '); if ok then return value end; return { _phoneError = tostring(value) } end)()', function (r) {
-          if (r && r._phoneError) {      // kept for the support report
-            var sec = Math.floor(Date.now() / 1000) % 86400, two = function (n) { return (n < 10 ? '0' : '') + n }
-            phoneNotes.push(two(Math.floor(sec / 3600)) + ':' + two(Math.floor(sec / 60) % 60) + ':' + two(sec % 60) + ' UTC ' + fn + ': ' + String(r._phoneError).slice(0, 300))
-            if (phoneNotes.length > 10) phoneNotes.shift()
-          }
+          if (r && r._phoneError) note(fn, r._phoneError) // kept for the support report
           if (!destroyed) scope.$evalAsync(function () { cb(r) })
         })
+      }
+      function note(fn, err) {
+        var sec = Math.floor(Date.now() / 1000) % 86400, two = function (n) { return (n < 10 ? '0' : '') + n }
+        var line = two(Math.floor(sec / 3600)) + ':' + two(Math.floor(sec / 60) % 60) + ':' + two(sec % 60) + ' UTC ' + fn + ': ' + String(err).slice(0, 300)
+        if (phoneNotes[phoneNotes.length - 1] && phoneNotes[phoneNotes.length - 1].slice(13) === line.slice(13)) return // same error every poll: once is enough
+        phoneNotes.push(line)
+        if (phoneNotes.length > 10) phoneNotes.shift()
       }
       var phoneNotes = []
       scope.report = null
