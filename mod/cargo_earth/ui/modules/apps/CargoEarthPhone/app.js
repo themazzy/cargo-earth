@@ -11,6 +11,11 @@
 var cargoEarthRadioPlayer = null
 // The Menu window, one per page: the app whose window is open. Opening one closes any other, so two never lie over
 // each other, however many copies of an app the page holds (a layout reload can leave an old one listening).
+// Debt blocks every purchase: a clear warning with a button to Finances, where it is paid (Jan, 2026-12-04)
+var cargoEarthDebtWarn = '<div class="cep-debtwarn" role="alert" ng-if="s.debt > 0 && !s.company">' +
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18v.5"/></svg>' +
+  '<div><b>Debt {{ fmt.money(s.debt) }}</b><span>No buying until it is paid.</span></div>' +
+  '<button class="cep-sm" ng-click="openPanel(\'career\', \'money\')">Pay debt</button></div>'
 var cargoEarthMenu = {open: null, last: null} // last: the section shown last, where the Menu button reopens
 // A bus line's number badge: the line's own colours from the map data (OSM colour / text_colour). Light lines (white,
 // yellow) need dark text, so a missing or unreadable text colour is replaced by black or white, whichever reads better.
@@ -1153,6 +1158,23 @@ angular.module('beamng.apps')
     '.cep-sm.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}' +
     '.cep-sm[disabled],.cep-btn[disabled]{opacity:.4;cursor:default}' +
     '.cep-msg{font-size:12px;padding:8px 10px;border-radius:10px;background:#fff4e5;color:#6b4a00}' +
+    '.cep-debtwarn{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;margin:6px 0;flex-shrink:0;' +
+      'background:#ffe9e5;color:#8a1c0b;box-shadow:inset 0 0 0 1.5px var(--tomato)}' +
+    '.cep-debtwarn svg{flex:0 0 22px;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}' +
+    '.cep-debtwarn div{flex:1;min-width:0;display:flex;flex-direction:column}.cep-debtwarn b{font-size:15px}.cep-debtwarn span{font-size:12px}' +
+    '.cep-debtwarn button{flex:0 0 auto;background:var(--tomato);color:#fff}' +
+    '.dark .cep-debtwarn{background:#3d1a14;color:#ffb4a6}' +
+    // New cars: a grid of pictures; a tapped one opens its details across the grid's width
+    '.cep-newgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin:8px 0;flex-shrink:0}' +
+    '.cep-newtile{display:flex;flex-direction:column;gap:3px;padding:6px;border:0;border-radius:10px;background:var(--card);color:inherit;' +
+      'text-align:left;cursor:pointer;min-width:0;font:inherit}' +
+    '.cep-newtile.on{box-shadow:inset 0 0 0 2px var(--ok)}' +
+    '.cep-newtile .cep-thumb{width:100%;height:0;padding-top:58%;pointer-events:none}.cep-newtile .cep-thumb i{background-size:contain}' +
+    '.cep-newtile b{font-size:12px;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}' +
+    '.cep-newtile span{font-size:12px;font-weight:700}.cep-newtile small{font-size:10px;opacity:.75}' +
+    '.cep-newdetail{grid-column:1/-1;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:var(--card)}' +
+    '.cep-newdetail .cep-thumb.big{width:100%;max-width:340px;height:170px;padding-top:0;align-self:center}' +
+    '.cep-newdetail .cep-market-actions{display:flex;flex-direction:column;gap:6px}.cep-newdetail .cep-market-actions button{min-height:36px;width:100%}' +
     '.cep-update{display:flex;align-items:center;gap:6px;font-size:12px;padding:6px 8px 6px 10px;border-radius:10px;background:#e8f1ff;color:#123a73}' +
     '.cep-update{flex-shrink:0}.cep-update span{flex:1;min-width:0;overflow-wrap:anywhere}.cep-update .cep-sm{margin:0;padding:4px 8px;flex-shrink:0}' +
     '.cep-pump{font-size:12px;padding:6px 8px 8px 10px;border-radius:10px;background:#fff4dc;color:#5a3d00}' +
@@ -1283,7 +1305,7 @@ angular.module('beamng.apps')
     '.cem-pad button{border:0;border-radius:10px;padding:9px 4px;font:inherit;font-weight:700;background:#2b2825;color:#fff;cursor:pointer}' +
     '.cem-pad button:hover{background:#3a3631}.cem-pad button.ok{background:#e8452c}' +
     '.cem-pad-foot{display:flex;gap:6px;margin-top:8px}.cem-pad-foot button{flex:1}.cem-pad-error{margin-top:8px;color:#ff8a73;font-size:12px}' +
-    '.cem-panel{position:relative;width:92vw;max-width:980px;height:86vh;max-height:700px;display:flex;border-radius:20px;overflow:hidden;' +
+    '.cem-panel{position:relative;width:94vw;max-width:1560px;height:92vh;max-height:1040px;display:flex;border-radius:20px;overflow:hidden;' +
     'background:var(--paper);box-shadow:0 24px 60px rgba(0,0,0,.5),inset 0 0 0 1px #2b2926}' +
     '.cem-side{width:200px;flex-shrink:0;display:flex;flex-direction:column;gap:2px;padding:18px 12px;background:#141312;color:#f3eee8;overflow-y:auto}' +
     '.cem-brand{font-weight:800;font-size:19px;padding:0 8px}.cem-brand b{color:var(--tomato)}' +
@@ -1299,6 +1321,7 @@ angular.module('beamng.apps')
     '.cem-head h1{margin:0;min-width:0;overflow-wrap:anywhere;font-size:22px;font-weight:800}.cem-close{flex-shrink:0}' +
     '.cem-close{border:0;border-radius:10px;padding:8px 14px;font:inherit;font-size:13px;font-weight:700;background:var(--ink);color:#fff;cursor:pointer}' +
     '.cem .cep-body{padding:8px 24px 20px}.cem .cem-live{margin:4px 24px 0;width:auto}.cem .cep-name{white-space:normal;overflow-wrap:anywhere}' +
+    '.cem .cep-newgrid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}.cem .cep-newtile b{font-size:14px}.cem .cep-newtile span{font-size:14px}.cem .cep-newtile small{font-size:12px}' +
     '.cem .cep-scroll{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));align-content:start;gap:10px}' +
     '.cem .cep-scroll>.cep-label,.cem .cep-scroll>.cep-sub,.cem .cep-scroll>.cep-msg,.cem .cep-scroll>.cep-search,.cem .cep-scroll>.cep-sm,.cem .cep-scroll>.cep-chips,.cem .cep-scroll>div[ng-if]:not(.cep-card){grid-column:1/-1}' +
     '@media (max-width:620px){.cem-panel{flex-direction:column;width:100vw;height:100vh;max-height:none;border-radius:0}' +
@@ -1628,7 +1651,7 @@ angular.module('beamng.apps')
         '<b aria-hidden="true">&rsaquo;</b></button>' +
       '<div class="cep-body" ng-if="panel === \'career\' && careerView === \'firm\'">' +
         '<div class="cep-sub" ng-if="!firm">Loading…</div>' +
-        '<div class="cep-scroll" ng-if="firm">' +
+        '<div class="cep-scroll" ng-if="firm">' + cargoEarthDebtWarn +
           '<div class="cep-msg" ng-if="firm.msg">{{ fmt.text(firm.msg) }}</div>' +
           '<div class="cep-card" ng-if="!firm.founded"><div class="cep-label">Firm</div>' +
             '<div class="cep-big">Start a firm</div>' +
@@ -1770,7 +1793,7 @@ angular.module('beamng.apps')
       '<div class="cep-body" ng-if="(panel === \'home\' || panel === \'companies\')"><div class="cep-sub" ng-if="!places">{{ panel === "home" ? "Loading home garage." : "Loading company contracts." }}</div>' +
         '<div class="cep-msg" role="status" ng-if="places.msg">{{ fmt.text(places.msg) }}</div>' +
         '<div class="cep-scroll" ng-if="places && !places.blocked">' +
-          '<div ng-if="panel === \'home\'" style="display:flex;flex-direction:column;gap:8px">' +
+          '<div ng-if="panel === \'home\'" style="display:flex;flex-direction:column;gap:8px">' + cargoEarthDebtWarn +
           '<div class="cep-card" ng-if="places.home"><div class="cep-label">Home garage</div>' +
             '<div class="cep-name" style="white-space:normal">{{ places.home.name }}</div><div class="cep-sub" ng-if="places.home.town && places.home.name.indexOf(places.home.town) < 0">{{ places.home.town }}</div>' +
             '<div class="cep-sub">{{ places.used }} / {{ places.capacity || places.home.capacity }} owned vehicles. {{ places.atHome ? "You are home." : fmt.num(places.homeKm) + " km away." }}</div>' +
@@ -2027,7 +2050,7 @@ angular.module('beamng.apps')
           '</div></div>' +
         // your trailers (the pool you share with hired drivers): spots at home, take out / park, the shops
         '<div ng-if="g && g.started && gview === \'trailers\' && !g.parts" class="cep-scroll">' +
-          '<div class="cep-sub" ng-if="!tp">Loading…</div>' +
+          '<div class="cep-sub" ng-if="!tp">Loading…</div>' + cargoEarthDebtWarn +
           '<div class="cep-msg" ng-if="tp.msg">{{ fmt.text(tp.msg) }}</div>' +
           '<div class="cep-card" ng-if="tp && !tp.none"><div class="cep-label">Trailer spots</div>' +
             '<div class="cep-sub" ng-if="!tp.home">Set a home first.</div>' +
@@ -2088,42 +2111,59 @@ angular.module('beamng.apps')
               '<span ng-if="nc.d.dealer.here" style="background:var(--ok)">On the lot</span></div>' +
             '<button class="cep-sm" style="margin-top:6px" ng-if="!nc.d.dealer.here && !nc.d.dealer.factory" ng-click="ndo(\'route\', nc.d.dealer.id)">Route</button>' +
             '<div class="cep-sub" ng-if="nc.d.dealer.factory">{{ nc.d.dealer.deliver ? "+10 %, delivered only." : "Delivered only: get a home or HQ." }}</div>' +
-            '<div class="cep-sub" ng-if="!nc.d.dealer.here && !nc.d.dealer.factory">{{ nc.d.dealer.deliver ? "Buy on the lot, or have it delivered." : "Buy on the lot." }}</div></div>' +
-          '<label class="cep-sub" ng-if="nc.d.tradeIn > 0 && !nc.d.dealer.factory"><input type="checkbox" ng-model="purchase.keep" ng-disabled="nc.d.full"> Keep my car (goes home)</label>' +
-          '<div class="cep-sub" ng-if="nc.d.tradeIn > 0 && (!purchase.keep || nc.d.full) && !nc.d.dealer.factory">Trade-in: {{ fmt.money(nc.d.tradeIn) }}</div>' +
-          '<div class="cep-sub" ng-if="nc.d.debt > 0" style="color:var(--tomato)">Pay your debt first ({{ fmt.money(nc.d.debt) }}).</div>' +
-          '<div class="cep-chips" role="group" aria-label="Vehicle type" ng-if="nc.d.dealer.cars.length">' +
-            '<button class="cep-chip" ng-if="!nc.d.dealer.factory" ng-class="{on: !nc.order}" ng-click="nc.order = false">In stock</button>' +
-            '<button class="cep-chip" ng-if="hasOrders()" ng-class="{on: nc.order}" ng-click="nc.order = true">Order other makes</button>' +
-            '<button class="cep-chip" ng-class="{on: !nc.kind}" ng-click="nc.kind = null">All</button>' +
+            '</div>' +
+          cargoEarthDebtWarn +
+          '<label class="cep-sub" ng-if="nc.d.tradeIn > 0 && !nc.d.dealer.factory">' +
+            '<input type="checkbox" ng-model="purchase.keep" ng-disabled="nc.d.full"> Keep my car (goes home)' +
+            '<span ng-if="!purchase.keep || nc.d.full"> · trade-in {{ fmt.money(nc.d.tradeIn) }}</span></label>' +
+          '<div class="cep-chips" role="group" aria-label="Vehicle type" ng-if="nc.d.dealer.cars.length || hasTrailerShop()">' +
+            '<button class="cep-chip" ng-if="!nc.d.dealer.factory" ng-class="{on: !nc.order}" ng-click="nc.order = false; nc.detail = null">In stock</button>' +
+            '<button class="cep-chip" ng-if="hasOrders()" ng-class="{on: nc.order}" ng-click="nc.order = true; nc.detail = null">Order other makes</button>' +
+            '<button class="cep-chip" ng-class="{on: !nc.kind}" ng-click="nc.kind = null; nc.detail = null">All</button>' +
             '<button class="cep-chip" ng-repeat="k in newKinds() track by k.id" ng-class="{on: nc.kind === k.id}" ' +
-              'ng-click="nc.kind = (nc.kind === k.id ? null : k.id)">{{ k.name }}</button></div>' +
-          // a truck or trailer dealer also sells new trailers (the Trailers tab's list and prices; delivered to your yard)
-          '<div class="cep-label" ng-if="nc.d.dealer.trailers && tp.shop.length">New trailers</div>' +
-          '<div class="cep-sub" ng-if="nc.d.dealer.trailers && tp.shop.length">Delivered home or to the HQ yard.</div>' +
-          '<div class="cep-card" ng-if="nc.d.dealer.trailers" ng-repeat="n in tp.shop track by n.id">' +
-            '<div class="cep-keyval"><strong style="white-space:normal">{{ n.name }}</strong><strong style="white-space:nowrap">{{ fmt.money(n.price) }}</strong></div>' +
-            '<div class="cep-pills"><span>{{ n.pulls === "semi" ? "Tractor" : n.pulls === "pintle" ? "Box truck, pintle hook" : "Tow hitch" }}</span><span ng-if="n.boxes">{{ n.boxes }} cargo boxes</span>' +
-              '<span ng-if="n.payload">{{ fmt.kg(n.payload) }}</span></div>' +
-            '<div class="cep-sub" ng-if="n.carries">{{ n.carries }}</div>' +
-            '<button class="cep-sm go" style="margin-top:6px" ng-disabled="!n.can" ng-click="tdo(\'buyNew\', n.id)">Buy new</button></div>' +
-          '<div class="cep-market-card" ng-repeat="c in newCars() track by (c.model + \'/\' + c.key)"><div style="flex:1;min-width:0">' +
-            '<div class="cep-cartop"><button class="cep-thumb" ng-click="nc.detail = (nc.detail === c.key ? null : c.key)" ' +
-              'aria-label="Show details" title="Show details"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></button><div>' +
-            '<div class="cep-name" style="white-space:normal">{{ c.name }} <span class="cep-adr" style="background:var(--ok)">NEW</span></div>' +
-            '<div class="cep-sub" ng-if="c.order || nc.d.dealer.factory">Factory order +10 %</div>' +
-            '<div class="cep-kind" ng-if="kindOf(c)"><b>{{ kindOf(c).name }}</b><span>{{ kindOf(c).fits }}</span></div></div></div>' +
-            '<div class="cep-pills"><span>0 km</span><span>No wear</span></div></div>' +
-            '<div class="cep-market-actions" style="align-items:stretch">' +
-            '<button class="cep-sm" ng-if="!nc.d.dealer.factory" ng-class="{ghost: !nc.d.dealer.here || newPrice(c) > nc.d.money}" ng-disabled="!nc.d.dealer.here || nc.busy" ng-click="buyNew(c)">' +
-              'Buy {{ fmt.money(newPrice(c)) }}</button>' +
-            '<button class="cep-sm ghost" ng-repeat="t in nc.d.dealer.deliver track by t.to" ng-disabled="nc.busy" ' +
-              'title="Delivered, +10 %" ng-click="deliverNew(c, t.to)">{{ t.name }} {{ fmt.money(c.deliverPrice) }}</button></div>' +
-            '<div class="cep-cardetail" ng-if="nc.detail === c.key">' +
+              'ng-click="nc.kind = (nc.kind === k.id ? null : k.id); nc.detail = null">{{ k.name }}</button>' +
+            '<button class="cep-chip" ng-if="hasTrailerShop()" ng-class="{on: nc.kind === \'trailers\'}" ' +
+              'ng-click="nc.kind = (nc.kind === \'trailers\' ? null : \'trailers\'); nc.detail = null">Trailers</button></div>' +
+          // brands (only with more than one) and the order
+          '<div class="cep-chips" role="group" aria-label="Brand" ng-if="nc.kind !== \'trailers\' && newBrands().length > 1">' +
+            '<button class="cep-chip" ng-class="{on: !nc.brand}" ng-click="nc.brand = null; nc.detail = null">All brands</button>' +
+            '<button class="cep-chip" ng-repeat="b in newBrands() track by b" ng-class="{on: nc.brand === b}" ' +
+              'ng-click="nc.brand = (nc.brand === b ? null : b); nc.detail = null">{{ b }}</button></div>' +
+          '<div class="cep-chips" role="group" aria-label="Sort" ng-if="nc.kind !== \'trailers\' && newCars().length > 1">' +
+            '<button class="cep-chip" ng-class="{on: (nc.sort || \'price\') === \'price\'}" ng-click="nc.sort = \'price\'">Cheapest</button>' +
+            '<button class="cep-chip" ng-class="{on: nc.sort === \'dear\'}" ng-click="nc.sort = \'dear\'">Dearest</button>' +
+            '<button class="cep-chip" ng-class="{on: nc.sort === \'name\'}" ng-click="nc.sort = \'name\'">A–Z</button></div>' +
+          // the cars: a grid of pictures, details only for the tapped one (Jan)
+          '<div class="cep-newgrid" ng-if="nc.kind !== \'trailers\' && newCars().length">' +
+            '<button class="cep-newtile" ng-repeat-start="c in newCars() track by (c.model + \'/\' + c.key)" ' +
+              'ng-class="{on: nc.detail === c.key}" ng-click="nc.detail = (nc.detail === c.key ? null : c.key)" aria-label="{{ c.name }}">' +
+              '<span class="cep-thumb" role="img"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></span>' +
+              '<b>{{ c.name }}</b><span>{{ fmt.money(c.price) }}</span><small ng-if="kindOf(c)">{{ kindOf(c).name }}</small></button>' +
+            '<div class="cep-newdetail" ng-repeat-end ng-if="nc.detail === c.key">' +
               '<div class="cep-thumb big" role="img" aria-label="{{ c.name }}"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></div>' +
+              '<div class="cep-name" style="white-space:normal">{{ c.name }} <span class="cep-adr" style="background:var(--ok)">NEW</span></div>' +
+              '<div class="cep-kind" ng-if="kindOf(c)"><b>{{ kindOf(c).name }}</b><span>{{ kindOf(c).fits }}</span></div>' +
+              '<div class="cep-pills"><span>0 km</span><span>No wear</span><span>Full tank</span>' +
+                '<span ng-if="c.order || nc.d.dealer.factory">Factory order +10 %</span></div>' +
               '<div class="cep-specs"><div ng-repeat="r in carSpecs(c) track by r[0]"><span>{{ r[0] }}</span><b>{{ r[1] }}</b></div></div>' +
-              '<button class="cep-sm ghost" style="width:100%;margin-top:6px;min-height:26px;padding:4px" ng-click="nc.detail = null">Hide ▴</button>' +
-            '</div></div>' +
+              '<div class="cep-market-actions">' +
+                '<button class="cep-sm" ng-if="!nc.d.dealer.factory" ng-class="{ghost: !nc.d.dealer.here || newPrice(c) > nc.d.money}" ' +
+                  'ng-disabled="!nc.d.dealer.here || nc.busy || s.debt > 0" ng-click="buyNew(c)">' +
+                  '{{ nc.d.dealer.here ? "Buy " + fmt.money(newPrice(c)) : "Buy on the lot · " + fmt.money(newPrice(c)) }}</button>' +
+                '<button class="cep-sm ghost" ng-repeat="t in nc.d.dealer.deliver track by t.to" ng-disabled="nc.busy || s.debt > 0" ' +
+                  'ng-click="deliverNew(c, t.to)">Deliver to {{ t.name }} · {{ fmt.money(c.deliverPrice) }}</button>' +
+                '<button class="cep-sm ghost" ng-click="nc.detail = null">Close</button></div></div></div>' +
+          '<div class="cep-sub" ng-if="nc.kind !== \'trailers\' && nc.d.dealer.cars.length && !newCars().length">Nothing of this kind here.</div>' +
+          // a truck or trailer dealer also sells new trailers, after the cars (or on their own chip)
+          '<div ng-if="hasTrailerShop() && (!nc.kind || nc.kind === \'trailers\')">' +
+            '<div class="cep-label">New trailers</div>' +
+            '<div class="cep-sub">Delivered home or to the HQ yard.</div>' +
+            '<div class="cep-card" ng-repeat="n in tp.shop track by n.id">' +
+              '<div class="cep-keyval"><strong style="white-space:normal">{{ n.name }}</strong><strong style="white-space:nowrap">{{ fmt.money(n.price) }}</strong></div>' +
+              '<div class="cep-pills"><span>{{ n.pulls === "semi" ? "Tractor" : n.pulls === "pintle" ? "Box truck, pintle hook" : "Tow hitch" }}</span><span ng-if="n.boxes">{{ n.boxes }} cargo boxes</span>' +
+                '<span ng-if="n.payload">{{ fmt.kg(n.payload) }}</span></div>' +
+              '<div class="cep-sub" ng-if="n.carries">{{ n.carries }}</div>' +
+              '<button class="cep-sm go" style="margin-top:6px" ng-disabled="!n.can" ng-click="tdo(\'buyNew\', n.id)">Buy new</button></div></div>' +
         '</div>' +
         '<div ng-if="g && g.started && gview === \'cars\' && !g.parts" class="cep-scroll cep-market-list">' +
           // the car being looked at stays on top of the list, so the next one is a tap away
@@ -2141,7 +2181,7 @@ angular.module('beamng.apps')
           '<label class="cep-sub" ng-if="market.tradeIn > 0 && !g.preview"><input type="checkbox" ng-model="purchase.keep" ng-disabled="market.full"> Keep my car (goes home)</label>' +
           '<div class="cep-sub" ng-if="market.tradeIn > 0 && !g.preview && market.full">No free spot: trade-in only.</div>' +
           '<div class="cep-sub" ng-if="market.tradeIn > 0 && (!purchase.keep || market.full) && !g.preview"><span ng-if="market.repair">Before repairs {{ fmt.money(market.tradeGross) }}, repair bill {{ fmt.money(market.repair) }}<br></span>Trade-in credit: {{ fmt.money(market.tradeIn) }}</div>' +
-          '<div class="cep-sub" ng-if="market.debt > 0" style="color:var(--tomato)">Debt first ({{ fmt.money(market.debt) }}).</div>' +
+          cargoEarthDebtWarn +
           '<div class="cep-sub" ng-if="g.preview">Back to your car first.</div>' +
           // filters: tap to pick (no typing needed); counts follow the other filters
           '<div class="cep-chips" role="group" aria-label="Vehicle type">' +
@@ -2153,46 +2193,52 @@ angular.module('beamng.apps')
             '<button class="cep-chip" ng-class="{on: cf.sort === \'price\'}" ng-click="cf.sort = \'price\'">Cheapest</button>' +
             '<button class="cep-chip" ng-class="{on: cf.sort === \'dear\'}" ng-click="cf.sort = \'dear\'">Dearest</button>' +
             '<button class="cep-chip" ng-class="{on: cf.sort === \'km\'}" ng-click="cf.sort = \'km\'">Fewest km</button>' +
-            '<button class="cep-chip" ng-class="{on: cf.sort === \'cond\'}" ng-click="cf.sort = \'cond\'">Best condition</button></div>' +
+            '<button class="cep-chip" ng-class="{on: cf.sort === \'cond\'}" ng-click="cf.sort = \'cond\'">Best condition</button>' +
+            '<button class="cep-chip" ng-class="{on: cf.sort === \'name\'}" ng-click="cf.sort = \'name\'">A–Z</button></div>' +
           '<div class="cep-sub" ng-if="!cars.length">None found.</div>' +
           '<div class="cep-sub" ng-if="cars.length && !shownCars().length">No car fits these filters. ' +
-            '<button class="cep-chip" ng-click="cf.kind = null; cf.afford = false">Show all</button></div>' +
-          '<div class="cep-market-card" ng-repeat="c in shownCars() track by c.id"><div style="flex:1;min-width:0">' +
-            // the picture and numbers come from the game's vehicle list: nothing is spawned (Look at it does that)
-            '<div class="cep-cartop"><button class="cep-thumb" ng-click="cf.detail = (cf.detail === c.id ? null : c.id)" ' +
-              'aria-label="Show details" title="Show details"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></button><div>' +
-            '<div class="cep-name" style="white-space:normal">{{ c.name }} <span class="cep-adr" ng-if="c.isNew" style="background:var(--ok)">NEW</span></div>' +
-            '<div class="cep-kind" ng-if="kindOf(c)"><b>{{ kindOf(c).name }}</b>' +
-              '<button class="cep-q" ng-class="{on: cf.help === c.id}" ng-click="cf.help = (cf.help === c.id ? null : c.id)" ' +
-                'aria-label="Jobs this vehicle can do" title="Jobs this vehicle can do">?</button>' +
-              '<span>{{ kindOf(c).fits }}</span></div></div></div>' +
-            '<div class="cep-jobs" ng-if="cf.help === c.id && kindOf(c)"><div class="cep-label">Jobs it can do</div>' +
-              '<ul><li ng-repeat="j in kindOf(c).jobs">{{ j }}</li></ul>' +
-              '<div class="cep-sub" ng-if="kindOf(c).locked">{{ kindOf(c).locked }}</div></div>' +
-            '<div class="cep-pills"><span>{{ fmt.int(c.km) }} km</span><span>Condition {{ fmt.cond(c.condition) }}</span>' +
-              '<span ng-if="c.missing !== undefined && c.missing !== null" ng-class="{warn: c.missing > 0}">{{ c.missing }} parts missing</span>' +
-              '<span ng-repeat="f in c.faults track by f.id" class="warn" title="{{ f.text }} Fixing it: about {{ fmt.money(f.cost) }}.">{{ f.name }}</span></div>' +
-            '<div class="cep-sub" ng-if="c.at">Seller: {{ c.at.n }}<span ng-if="c.at.town">, {{ c.at.town }}</span><span ng-if="c.at.km !== undefined && c.at.km !== null"> · {{ c.at.km }} km</span>' +
-              '<b ng-if="c.here && c.at" style="color:var(--ok)"> · Here</b></div>' +
-            '<div class="cep-sub" ng-if="c.deliveryOnly">Delivery only</div>' +
-            '<div class="cep-sub cep-market-expiry">{{ c.held ? "Reserved while you look" :  c.reserved ? "Reserved for you" : "Expires in " + carExpiry(c) + " of play" }}</div>' +
-            '<div class="cep-time" style="height:4px;margin-top:5px" ng-class="{warn: c.condition < 0.6, late: c.condition < 0.35}"><i ng-style="{width: (c.condition * 100) + \'%\'}"></i></div></div>' +
-            // while looking at a car, only that car can be bought (from the card above) and the deal is fixed
-            '<div class="cep-market-actions" style="align-items:stretch" ng-if="!g.preview">' +
-            '<button class="cep-sm" ng-if="c.at && !c.here" ng-click="gdo(\'usedRoute\', c.id)">Route</button>' +
-            '<button class="cep-sm" ng-if="!c.deliveryOnly" ng-class="{ghost: !c.here || carPrice(c) > market.money}" ng-disabled="!c.here" ng-click="buyCar(c.id)">' +
-              'Buy {{ fmt.money(carPrice(c)) }}</button>' +
-            '<button class="cep-sm ghost" ng-click="look(c.id)">Look at it</button>' +
-            '<button class="cep-sm ghost" ng-repeat="t in c.deliver track by t.to" ng-click="gdo(\'usedDeliver\', c.id, t.to)" ' +
-              'title="Delivered, +15 %">Deliver {{ t.name }} {{ fmt.money(c.deliverPrice) }}</button></div>' +
-            '<button class="cep-sm ghost" style="flex:0 0 100%;min-height:26px;padding:4px" ng-if="cf.detail !== c.id" ' +
-              'ng-click="cf.detail = c.id">Details ▾</button>' +
-            '<div class="cep-cardetail" ng-if="cf.detail === c.id">' +
+            '<button class="cep-chip" ng-click="cf.kind = null; cf.afford = false; cf.brand = null">Show all</button></div>' +
+          // brands with more than one, then the cars as a grid of pictures: a tapped one opens its details (Jan)
+          '<div class="cep-chips" role="group" aria-label="Brand" ng-if="usedBrands().length > 1">' +
+            '<button class="cep-chip" ng-class="{on: !cf.brand}" ng-click="cf.brand = null; cf.detail = null">All brands</button>' +
+            '<button class="cep-chip" ng-repeat="b in usedBrands() track by b" ng-class="{on: cf.brand === b}" ' +
+              'ng-click="cf.brand = (cf.brand === b ? null : b); cf.detail = null">{{ b }}</button></div>' +
+          '<div class="cep-newgrid" ng-if="shownCars().length">' +
+            '<button class="cep-newtile" ng-repeat-start="c in shownCars() track by c.id" ng-class="{on: cf.detail === c.id}" ' +
+              'ng-click="cf.detail = (cf.detail === c.id ? null : c.id)" aria-label="{{ c.name }}">' +
+              '<span class="cep-thumb" role="img"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></span>' +
+              '<small ng-if="brandLine(c)">{{ brandLine(c) }}</small><b>{{ c.name }}</b><span>{{ fmt.money(carPrice(c)) }}</span>' +
+              '<small>{{ fmt.int(c.km) }} km · {{ fmt.cond(c.condition) }}<span ng-if="c.faults.length" style="color:var(--tomato)"> · {{ c.faults.length }} fault{{ c.faults.length > 1 ? "s" : "" }}</span></small>' +
+              '<small ng-if="c.at && c.at.km !== undefined && c.at.km !== null">{{ c.here ? "Here" : c.at.km + " km away" }}</small>' +
+              '<small ng-if="c.deliveryOnly">Delivery only</small></button>' +
+            '<div class="cep-newdetail" ng-repeat-end ng-if="cf.detail === c.id">' +
               '<div class="cep-thumb big" role="img" aria-label="{{ c.name }}"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></div>' +
+              '<div class="cep-name" style="white-space:normal">{{ c.name }} <span class="cep-adr" ng-if="c.isNew" style="background:var(--ok)">NEW</span></div>' +
+              '<div class="cep-kind" ng-if="kindOf(c)"><b>{{ kindOf(c).name }}</b>' +
+                '<button class="cep-q" ng-class="{on: cf.help === c.id}" ng-click="cf.help = (cf.help === c.id ? null : c.id)" ' +
+                  'aria-label="Jobs this vehicle can do" title="Jobs this vehicle can do">?</button>' +
+                '<span>{{ kindOf(c).fits }}</span></div>' +
+              '<div class="cep-jobs" ng-if="cf.help === c.id && kindOf(c)"><div class="cep-label">Jobs it can do</div>' +
+                '<ul><li ng-repeat="j in kindOf(c).jobs">{{ j }}</li></ul>' +
+                '<div class="cep-sub" ng-if="kindOf(c).locked">{{ kindOf(c).locked }}</div></div>' +
+              '<div class="cep-pills"><span>{{ fmt.int(c.km) }} km</span><span>Condition {{ fmt.cond(c.condition) }}</span>' +
+                '<span ng-if="c.missing !== undefined && c.missing !== null" ng-class="{warn: c.missing > 0}">{{ c.missing }} parts missing</span>' +
+                '<span ng-repeat="f in c.faults track by f.id" class="warn" title="{{ f.text }} Fixing it: about {{ fmt.money(f.cost) }}.">{{ f.name }}</span></div>' +
+              '<div class="cep-time" style="height:4px" ng-class="{warn: c.condition < 0.6, late: c.condition < 0.35}"><i ng-style="{width: (c.condition * 100) + \'%\'}"></i></div>' +
+              '<div class="cep-sub" ng-if="c.at">Seller: {{ c.at.n }}<span ng-if="c.at.town">, {{ c.at.town }}</span><span ng-if="c.at.km !== undefined && c.at.km !== null"> · {{ c.at.km }} km</span>' +
+                '<b ng-if="c.here && c.at" style="color:var(--ok)"> · Here</b></div>' +
+              '<div class="cep-sub" ng-if="c.deliveryOnly">Delivery only</div>' +
+              '<div class="cep-sub cep-market-expiry">{{ c.held ? "Reserved while you look" :  c.reserved ? "Reserved for you" : "Expires in " + carExpiry(c) + " of play" }}</div>' +
               '<div class="cep-specs"><div ng-repeat="r in carSpecs(c) track by r[0]"><span>{{ r[0] }}</span><b>{{ r[1] }}</b></div></div>' +
-              '<div class="cep-sub" ng-if="!carSpecs(c).length">No details.</div>' +
-              '<button class="cep-sm ghost" style="width:100%;margin-top:6px;min-height:26px;padding:4px" ng-click="cf.detail = null">Hide details ▴</button>' +
-            '</div></div>' +
+              // while looking at a car, only that car can be bought (from the card above) and the deal is fixed
+              '<div class="cep-market-actions" ng-if="!g.preview">' +
+                '<button class="cep-sm" ng-if="c.at && !c.here" ng-click="gdo(\'usedRoute\', c.id)">Route to the seller</button>' +
+                '<button class="cep-sm" ng-if="!c.deliveryOnly" ng-class="{ghost: !c.here || carPrice(c) > market.money}" ng-disabled="!c.here || s.debt > 0" ng-click="buyCar(c.id)">' +
+                  '{{ c.here ? "Buy " : "Buy at the seller · " }}{{ fmt.money(carPrice(c)) }}</button>' +
+                '<button class="cep-sm ghost" ng-click="look(c.id)">Look at it</button>' +
+                '<button class="cep-sm ghost" ng-repeat="t in c.deliver track by t.to" ng-disabled="s.debt > 0" ng-click="gdo(\'usedDeliver\', c.id, t.to)" ' +
+                  'title="Delivered, +15 %">Deliver to {{ t.name }} · {{ fmt.money(c.deliverPrice) }}</button>' +
+                '<button class="cep-sm ghost" ng-click="cf.detail = null">Close</button></div></div></div>' +
         '</div>' +
         '<div class="cep-actionbar" aria-label="Garage car actions" ng-if="g.started && gview === \'home\' && !g.preview && !g.parts">' +
           '<button class="cep-btn" ng-if="g.car && !g.own" ng-click="gdo(\'bring\')">Bring my car</button>' +
@@ -3704,17 +3750,34 @@ angular.module('beamng.apps')
         ;(scope.cars || []).forEach(function (c) { if (carFits(c, kind)) n++ })
         return n
       }
+      // a car's brand: the game's Brand, else the first word of its name
+      var brandOf = function (c) { return c.brand || (c.info && c.info.brand) || String(c.name || '').split(' ')[0] }
       var shown = { key: null, list: [] }
+      // the brand above a used car's name, when the name does not start with it
+      scope.brandLine = function (c) {
+        var b = c.brand || (c.info && c.info.brand)
+        return b && String(c.name || '').indexOf(b) !== 0 ? b : null
+      }
+      scope.usedBrands = function () {
+        var have = {}, out = []
+        ;(scope.cars || []).forEach(function (c) {
+          if (!carFits(c, scope.cf.kind)) return
+          var b = brandOf(c)
+          if (b && !have[b]) { have[b] = true; out.push(b) }
+        })
+        return out.sort(function (a, b) { return a.localeCompare(b) })
+      }
       scope.shownCars = function () {
         var cf = scope.cf
-        var key = [cf.kind, cf.afford, cf.sort, scope.purchase.keep, scope.market.money].join('|')
+        var key = [cf.kind, cf.afford, cf.sort, cf.brand, scope.purchase.keep, scope.market.money].join('|')
         if (shown.src === scope.cars && shown.key === key) return shown.list
-        var list = (scope.cars || []).filter(function (c) { return carFits(c, cf.kind) })
+        var list = (scope.cars || []).filter(function (c) { return carFits(c, cf.kind) && (!cf.brand || brandOf(c) === cf.brand) })
         var by = {
           price: function (a, b) { return a.price - b.price },
           dear: function (a, b) { return b.price - a.price },
           km: function (a, b) { return a.km - b.km },
-          cond: function (a, b) { return b.condition - a.condition }
+          cond: function (a, b) { return b.condition - a.condition },
+          name: function (a, b) { return String(a.name).localeCompare(String(b.name)) }
         }[cf.sort] || function (a, b) { return a.price - b.price }
         list.sort(function (a, b) { return by(a, b) || a.id - b.id })
         shown.src = scope.cars; shown.key = key; shown.list = list
@@ -3775,7 +3838,7 @@ angular.module('beamng.apps')
         })
       }
       scope.openNew = function () { scope.gview = 'new'; scope.loadNew() }
-      scope.pickDealer = function (id) { scope.nc.id = id; scope.nc.kind = null; scope.nc.order = false; scope.loadNew() }
+      scope.pickDealer = function (id) { scope.nc.id = id; scope.nc.kind = null; scope.nc.brand = null; scope.nc.detail = null; scope.nc.order = false; scope.loadNew() }
       scope.ndo = function (name, id, c) {
         var keep = (scope.purchase.keep && !scope.nc.d.full) || !scope.nc.d.tradeIn
         var args = c ? [name, id, c.model, c.key, keep] : [name, id]
@@ -3800,19 +3863,40 @@ angular.module('beamng.apps')
       scope.hasOrders = function () {
         return ((scope.nc.d.dealer && scope.nc.d.dealer.cars) || []).some(function (c) { return c.order })
       }
+      scope.hasTrailerShop = function () {
+        return !!(scope.nc.d.dealer && scope.nc.d.dealer.trailers && scope.tp && scope.tp.shop && scope.tp.shop.length)
+      }
       scope.newKinds = function () {
         var have = {}, out = []
         ;((scope.nc.d.dealer && scope.nc.d.dealer.cars) || []).forEach(function (c) { have[c.kind] = true })
         ;(scope.nc.d.kinds || []).forEach(function (k) { if (have[k.id]) out.push(k) })
         return out
       }
-      var newShown = { src: null, kind: null, list: [] }
+      scope.newBrands = function () {
+        var have = {}, out = [], order = !!scope.nc.order
+        ;((scope.nc.d.dealer && scope.nc.d.dealer.cars) || []).forEach(function (c) {
+          if (!!c.order !== order || (scope.nc.kind && c.kind !== scope.nc.kind)) return
+          var b = brandOf(c)
+          if (b && !have[b]) { have[b] = true; out.push(b) }
+        })
+        return out.sort(function (a, b) { return a.localeCompare(b) })
+      }
+      var newShown = { src: null, list: [] }
       scope.newCars = function () {
         var cars = (scope.nc.d.dealer && scope.nc.d.dealer.cars) || []
-        var order = !!scope.nc.order
-        if (newShown.src === cars && newShown.kind === scope.nc.kind && newShown.order === order) return newShown.list
-        newShown = { src: cars, kind: scope.nc.kind, order: order, list: cars.filter(function (c) {
-          return (!scope.nc.kind || c.kind === scope.nc.kind) && !!c.order === order }) }
+        var order = !!scope.nc.order, sort = scope.nc.sort || 'price'
+        var key = [scope.nc.kind, order, scope.nc.brand, sort].join('|')
+        if (newShown.src === cars && newShown.key === key) return newShown.list
+        var list = cars.filter(function (c) {
+          return (!scope.nc.kind || c.kind === scope.nc.kind) && !!c.order === order && (!scope.nc.brand || brandOf(c) === scope.nc.brand)
+        })
+        // (a brand picked before a kind with none of it: the list shows them all again)
+        if (!list.length && scope.nc.brand) { scope.nc.brand = null; return scope.newCars() }
+        list = list.slice().sort(function (a, b) {
+          if (sort === 'name') return String(a.name).localeCompare(String(b.name)) || a.price - b.price
+          return sort === 'dear' ? b.price - a.price : a.price - b.price
+        })
+        newShown = { src: cars, key: key, list: list }
         return newShown.list
       }
       scope.openFleet = function () { scope.gview = 'fleet'; loadGarage() }

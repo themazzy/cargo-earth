@@ -631,7 +631,10 @@ local function addConfig(out, c, model, key)
   local agg = type(c.aggregates) == 'table' and c.aggregates or {}
   local value = tonumber(c.Value) or tonumber(c.value)
   if not value and type(agg.Value) == 'table' then value = tonumber(agg.Value.min) end
-  local name = (c.Name or model) .. (c.Configuration and (' ' .. c.Configuration) or '')
+  -- (some configs already carry their configuration in Name: not twice, player report 2026-12-04)
+  local base, conf = tostring(c.Name or model), c.Configuration
+  local name = base
+  if type(conf) == 'string' and conf ~= '' and not base:find(conf, 1, true) then name = base .. ' ' .. conf end
   local typ = c.Type
   if not typ and type(agg.Type) == 'table' then typ = next(agg.Type) end
   local style = c['Body Style']
