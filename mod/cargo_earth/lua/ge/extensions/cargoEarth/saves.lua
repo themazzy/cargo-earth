@@ -102,10 +102,12 @@ local function valid(idx)
 end
 
 -- The list of careers. Without saves.json, a save from before the slots (career.json) becomes the first career; a
--- free-play save there is only read for the player's settings. Returns the index, whether it must be written, and the
--- free-play save to take settings from (or nil).
+-- free-play save there is only read for the player's settings. A list that is missing or cannot be read is made again
+-- from the career files on disk (others: their paths), so no career-<n>.json drops off the list. Returns the index,
+-- whether it must be written, and the free-play save to take settings from (or nil).
 -- load(path) -> career, message: persistence.load; exists(path) -> bool or nil when the game cannot tell
-function M.open(reader, load, exists, now)
+-- others() -> paths of the career-<n>.json files (optional)
+function M.open(reader, load, exists, now, others)
   local ok, idx = pcall(reader, M.INDEX)
   if ok and valid(idx) then
     idx.next = math.max(tonumber(idx.next) or 1, 1)
@@ -114,15 +116,32 @@ function M.open(reader, load, exists, now)
     return idx, false
   end
   idx = blank()
+  local migrated, free = false, nil
   local old, why = load(M.LEGACY)
-  if old and not M.isCareer(old, true) then return idx, false, old end
-  if old or why or exists(M.LEGACY) then
+  if old and not M.isCareer(old, true) then
+    free = old
+  elseif old or why or exists(M.LEGACY) then
     -- a career, or a save that cannot be read (left as it is, the slot says so when it is picked)
     local slot = M.create(idx, M.MIGRATED_NAME, now)
-    slot.path = M.LEGACY
-    return idx, true
+    slot.path, migrated = M.LEGACY, true
   end
-  return idx, false
+  local found = {}
+  local okList, paths = pcall(others or function() return {} end)
+  for _, p in ipairs(okList and type(paths) == 'table' and paths or {}) do
+    local n = type(p) == 'string' and tonumber(p:match('career%-(%d+)%.json$'))
+    if n then found[#found + 1] = { n = n, path = M.DIR .. 'career-' .. n .. '.json' } end
+  end
+  table.sort(found, function(a, b) return a.n < b.n end)
+  for _, f in ipairs(found) do
+    if not pathTaken(idx, f.path) and #idx.slots < M.MAX then
+      local c, w = load(f.path)
+      if (c and M.isCareer(c)) or (not c and w) then
+        local slot = M.create(idx, nil, now)
+        slot.path, slot.created, migrated = f.path, now, true
+      end
+    end
+  end
+  return idx, migrated, free
 end
 
 function M.write(writer, idx)

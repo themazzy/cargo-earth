@@ -2,6 +2,9 @@
 local M = {}
 local requests, capturing, serial = {}, {}, 0
 local session, clock = tostring(os.time()), 0
+M.DIR = '/settings/cargoEarth/vehicleState/'
+M.LATE_S = 60   -- a request given up: its file may still come, and is removed this long after
+local late, swept = {}, false   -- late: { path, at } of requests given up
 -- What the car's damage was at its last snapshot, and when: { damage, at } per car table (gone with the car).
 local seen = setmetatable({}, { __mode = 'k' })
 -- An ordinary save takes a new snapshot only when the car was damaged since the last one, or this long after it
@@ -23,8 +26,17 @@ local function request(G, action, data, done, vid)
   local target = vid or (G.playerId and G.playerId())
   if not target then return false end
   serial = serial + 1
-  local path = '/settings/cargoEarth/vehicleState/' .. session .. '_' .. serial .. '.json'
-  if FS and FS.directoryCreate then FS:directoryCreate('/settings/cargoEarth/vehicleState/') end
+  local path = M.DIR .. session .. '_' .. serial .. '.json'
+  if FS and FS.directoryCreate then FS:directoryCreate(M.DIR) end
+  if not swept then
+    -- files left by an earlier game (a request given up while the game closed): never read again
+    swept = true
+    local okF, files = pcall(function() return FS and FS.findFiles and FS:findFiles(M.DIR, '*.json', 0, false, false) or {} end)
+    for _, f in ipairs(okF and type(files) == 'table' and files or {}) do
+      local name = type(f) == 'string' and f:match('([^/\\]+)$')
+      if name and name:sub(1, #session + 1) ~= session .. '_' and FS.removeFile then pcall(FS.removeFile, FS, M.DIR .. name) end
+    end
+  end
   if data then
     local written, result = pcall(jsonWriteFile, path, data, false)
     if not written or result == false then return false end
@@ -42,7 +54,13 @@ end
 function M.tick(dt)
   clock = clock + math.max(0, dt or 0)
   for token, r in pairs(requests) do
-    if clock - r.at > 10 then M.complete(token, r.id, false) end
+    if clock - r.at > 10 then
+      late[#late + 1] = { path = r.path, at = clock }   -- the vehicle may still write it
+      M.complete(token, r.id, false)
+    end
+  end
+  while late[1] and clock - late[1].at > M.LATE_S do
+    if FS and FS.removeFile then pcall(FS.removeFile, FS, table.remove(late, 1).path) else table.remove(late, 1) end
   end
 end
 

@@ -83,16 +83,75 @@ end
 -- The game's own pumps (stock levels and BeamNG.Earth's stations both go through freeroam/gasStations.lua refuelCar):
 -- wraps refuelCar so the career hears of a refuel before the game fills the tank. Called again every few seconds, it
 -- wraps a reloaded extension again and never wraps twice.
+--
+-- The game's refuelCar asks the vehicle for its tanks ('energyStorage' through core_vehicleBridge) and crashes on the
+-- answer when the vehicle's gameplayInterface has no fuel module registered ("Can't find module for system
+-- energyStorage", then gasStations.lua:130 bad argument to 'ipairs'; a player's report on I-76, 2026-12-04: no refuel
+-- at all). So the wrapper asks first; on that answer it registers the game's own module again on the vehicle and asks
+-- once more, and only hands over to the game once the vehicle answers with its tanks.
+M.ENERGY_REPAIR_VLUA = 'pcall(function() local gi = extensions.gameplayInterface '
+  .. 'if not (gi and gi.registerModule) then return end '
+  .. 'extensions.load("gameplayInterfaceModules/interactEnergyStorage") '
+  .. 'local m = rawget(extensions, "gameplayInterfaceModules_interactEnergyStorage") '
+  .. 'if m and m.requestRegistration then m.requestRegistration(gi) end end)'
+
+local function tanksReply(ret)
+  return type(ret) == 'table' and type(ret[1]) == 'table'
+end
+M.tanksReply = tanksReply
+
+local function pumpFailed()
+  local hooks = rawget(_G, 'guihooks')
+  if hooks and hooks.trigger then
+    pcall(hooks.trigger, 'Message', { msg = 'Refuel failed: the game cannot reach this vehicle\'s tank.',
+      category = 'refueling', icon = 'error', ttl = 8 })
+  end
+end
+
+-- A pump's question to the car with no answer (the car gone, its Lua stuck): told after this long, not silence.
+M.PUMP_WAIT_S = 4
+local pumpAsks = {}
+function M.pumpTick(dt)
+  for i = #pumpAsks, 1, -1 do
+    local p = pumpAsks[i]
+    if p.done then table.remove(pumpAsks, i)
+    else
+      p.left = p.left - (tonumber(dt) or 0)
+      if p.left <= 0 then p.done = true table.remove(pumpAsks, i) pumpFailed() end
+    end
+  end
+end
+
 local pumpWrapper
 function M.hookPumps(onRefuel)
   local gs = extensions and extensions.freeroam_gasStations or rawget(_G, 'freeroam_gasStations')   -- never loaded by us
   if type(gs) ~= 'table' or type(gs.refuelCar) ~= 'function' then return false end
   if gs.refuelCar == pumpWrapper then return true end
   local original = gs.refuelCar
+  local unpack = table.unpack or rawget(_G, 'unpack')
   pumpWrapper = function(station, fuelTypes, veh, ...)
     local ok, id = pcall(function() return veh and veh:getID() end)
     pcall(onRefuel, ok and id or nil, station, fuelTypes)
-    return original(station, fuelTypes, veh, ...)
+    local rest = { n = select('#', ...), ... }
+    local function refuel() return original(station, fuelTypes, veh, unpack(rest, 1, rest.n)) end
+    local bridge = ext('core_vehicleBridge')
+    if not (veh and type(veh) ~= 'number' and bridge and bridge.requestValue) then return refuel() end
+    local ask = { left = M.PUMP_WAIT_S }
+    local asked = pcall(bridge.requestValue, veh, function(ret)
+      if ask.done then return end
+      if tanksReply(ret) then ask.done = true return refuel() end
+      ask.left = M.PUMP_WAIT_S   -- asked again after the repair: its own wait
+      local resent = pcall(function() veh:queueLuaCommand(M.ENERGY_REPAIR_VLUA) end)
+      local again = resent and pcall(bridge.requestValue, veh, function(ret2)
+        if ask.done then return end
+        ask.done = true
+        if tanksReply(ret2) then return refuel() end
+        pumpFailed()
+      end, 'energyStorage')
+      if not again then ask.done = true pumpFailed() end
+    end, 'energyStorage')
+    if not asked then return refuel() end
+    if not ask.done then pumpAsks[#pumpAsks + 1] = ask end
   end
   gs.refuelCar = pumpWrapper
   return true
@@ -592,7 +651,10 @@ local function addConfig(out, c, model, key)
   local agg = type(c.aggregates) == 'table' and c.aggregates or {}
   local value = tonumber(c.Value) or tonumber(c.value)
   if not value and type(agg.Value) == 'table' then value = tonumber(agg.Value.min) end
-  local name = (c.Name or model) .. (c.Configuration and (' ' .. c.Configuration) or '')
+  -- (some configs already carry their configuration in Name: not twice, player report 2026-12-04)
+  local base, conf = tostring(c.Name or model), c.Configuration
+  local name = base
+  if type(conf) == 'string' and conf ~= '' and not base:find(conf, 1, true) then name = base .. ' ' .. conf end
   local typ = c.Type
   if not typ and type(agg.Type) == 'table' then typ = next(agg.Type) end
   local style = c['Body Style']
@@ -956,12 +1018,31 @@ end
 
 -- A black screen while play time passes (the game's own fade, as its career uses for teleports): title and text
 -- show on it. Returns whether the game could fade.
-function M.fade(title, text, seconds)
+-- The screen goes black and the mod brings it back itself (M.fadeTick), not the game's fade cycle: that waits for the
+-- UI to report the pause is over, and when that report never came the screen stayed black (Jan, 2026-12-04, a repair).
+local fadeLeft
+local function fadeScreen()
   local fs = ui_fadeScreen or (extensions and extensions.ui_fadeScreen)
   if not fs and extensions and extensions.load then pcall(extensions.load, 'ui_fadeScreen') fs = ui_fadeScreen or extensions.ui_fadeScreen end
-  if not fs or type(fs.cycle) ~= 'function' then return false end
-  return pcall(fs.cycle, 0.4, math.max(0.5, seconds or 1.6), 0.6, { title = title, text = text })
+  return fs
 end
+function M.fade(title, text, seconds)
+  local fs = fadeScreen()
+  if not fs or type(fs.fadeToBlack) ~= 'function' or type(fs.fadeFromBlack) ~= 'function' then return false end
+  if not pcall(fs.fadeToBlack, 0.4, { title = title, text = text }) then return false end
+  fadeLeft = 0.4 + math.max(0.5, seconds or 1.6)
+  return true
+end
+-- Each frame (cargoEarth/core onUpdate, real seconds): the black screen goes once its time is up.
+function M.fadeTick(dt)
+  if not fadeLeft then return end
+  fadeLeft = fadeLeft - (tonumber(dt) or 0)
+  if fadeLeft > 0 then return end
+  fadeLeft = nil
+  local fs = fadeScreen()
+  if fs and type(fs.fadeFromBlack) == 'function' then pcall(fs.fadeFromBlack, 0.6) end
+end
+function M.fading() return fadeLeft ~= nil end
 
 -- The game's road graph (BeamNG.Earth's traffic graph) and the road edge nearest a world point: graph, a, b, metres.
 function M.road(x, y, z)

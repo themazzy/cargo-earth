@@ -555,6 +555,21 @@ test('full contract loads native freight, holds pay, returns car and settles onc
   assert(s.career.companies['company:yard'].reputation == 10)
 end)
 
+test('cargo boxes that never answer: the phone says so instead of loading for ever', function()
+  local core, s = fresh()
+  start(core)
+  local answer = core.G.readCargoBoxes
+  core.G.readCargoBoxes = function() return true end   -- asked, never answered
+  pose.lat, pose.lon = s.job.from.g[1], s.job.from.g[2]
+  advance(core, 4)
+  assert(s.phase == 'toPickup' and s.freightStatus == 'Loading freight…', tostring(s.freightStatus))
+  advance(core, 30)
+  assert(s.phase == 'toPickup' and s.freightStatus:find('do not answer'), tostring(s.freightStatus))
+  core.G.readCargoBoxes = answer                         -- it answers again: loading goes on
+  advance(core)
+  assert(s.phase == 'toDelivery')
+end)
+
 test('reload in a loaded van restores the contract, cargo and held wages', function()
   local core, s = fresh()
   start(core)
@@ -1580,6 +1595,87 @@ test('the game pump hook wraps refuelCar once and still refuels', function()
   rawset(_G, 'freeroam_gasStations', had)
 end)
 
+test('before Career or Free play is chosen the mod stays out of the game', function()
+  local core, s = fresh()
+  local dash = require('cargoEarth/dash')
+  s.career.garage = {started = false, inventory = {}, parked = {}, debt = 0, repair = 0}
+  s.career.play = nil
+  local hooked = 0
+  core.G.hookPumps = function() hooked = hooked + 1 return true end
+  advance(core, 40)
+  assert(not core.chosen() and not dash.isReady() and hooked == 0, 'no dash phone, no pump hook before the choice')
+  core.phoneAction('freePlay')
+  advance(core, 40)
+  assert(core.chosen() and dash.isReady(), 'Free play starts the mod')
+  s.career.play = nil
+  s.career.garage = {started = true, car = {model = 'pigeon', key = 'base', name = 'My Pigeon', config = {parts = {body = 'pigeon'}}, km = 1},
+    repair = 0, debt = 0, inventory = {}, parked = {}, priceV = 2}
+  advance(core, 40)
+  assert(core.chosen() and hooked > 0, 'a career hooks the pumps')
+  -- a saved career waiting on the resume screen is not chosen yet either
+  s.pendingCareer = copy(s.career)
+  advance(core, 2)
+  assert(not core.chosen() and not dash.isReady())
+  -- Load: the car is built with the phone's slot (dash ready at the spawn), not respawned for it afterwards
+  local spawn, readyAtSpawn = core.G.spawn, nil
+  core.G.spawn = function(...) readyAtSpawn = dash.isReady() return spawn(...) end
+  core.phoneAction('resume')
+  core.G.spawn = spawn
+  assert(readyAtSpawn == true and core.chosen(), 'ready when the career car spawns')
+  -- while the saved damage is going back on, the dash phone does not respawn the car
+  s.career.garage.restoringDamage = {car = s.career.garage.car}
+  assert(core.dashBusy(), 'no dash respawn while the saved damage goes back on')
+  s.career.garage.restoringDamage = nil
+  s.career.garage.car.restorePending = true
+  assert(core.dashBusy())
+  s.career.garage.car.restorePending = nil
+  assert(not core.dashBusy())
+  s.career.garage.restoringDamage = nil
+end)
+
+test('a vehicle without the game\'s fuel module gets it back before the game pump refuels', function()
+  local gamecar = require('cargoEarth/gamecar')
+  local had, hadExt, hadHooks = rawget(_G, 'freeroam_gasStations'), rawget(_G, 'extensions'), rawget(_G, 'guihooks')
+  local replies, asked, sent, filled, shown = {}, 0, {}, 0, {}
+  local bridge = {requestValue = function(_, cb, system)
+    assert(system == 'energyStorage')
+    asked = asked + 1
+    cb(table.remove(replies, 1))
+  end}
+  rawset(_G, 'extensions', {core_vehicleBridge = bridge})
+  rawset(_G, 'guihooks', {trigger = function(_, m) shown[#shown + 1] = m end})
+  local gs = {refuelCar = function(_, _, _, extra) assert(extra == 'x') filled = filled + 1 end}
+  rawset(_G, 'freeroam_gasStations', nil)
+  _G.extensions.freeroam_gasStations = gs
+  assert(gamecar.hookPumps(function() end))
+  local veh = {getID = function() return 9 end, queueLuaCommand = function(_, cmd) sent[#sent + 1] = cmd end}
+  local failed = {failReason = 'Received unknown system "energyStorage" with request id 1'}
+  -- a healthy vehicle: one question, then the game's own refuel
+  replies = {{{{name = 'mainTank'}}}}
+  gs.refuelCar({}, {any = true}, veh, 'x')
+  assert(asked == 1 and filled == 1 and #sent == 0)
+  -- the module is missing: registered again, asked again, then refuelled
+  replies = {failed, {{{name = 'mainTank'}}}}
+  gs.refuelCar({}, {any = true}, veh, 'x')
+  assert(asked == 3 and filled == 2 and sent[1] == gamecar.ENERGY_REPAIR_VLUA)
+  -- still missing: no game refuel (it would crash), a message instead
+  replies = {failed, failed}
+  gs.refuelCar({}, {any = true}, veh, 'x')
+  assert(asked == 5 and filled == 2 and #sent == 2 and shown[1] and shown[1].icon == 'error')
+  -- the car never answers: after a short wait the pump says so (it used to do nothing at all)
+  bridge.requestValue = function() asked = asked + 1 end
+  gs.refuelCar({}, {any = true}, veh, 'x')
+  gamecar.pumpTick(gamecar.PUMP_WAIT_S - 1)
+  assert(#shown == 1, 'still waiting')
+  gamecar.pumpTick(2)
+  assert(#shown == 2 and shown[2].icon == 'error' and filled == 2, 'no answer: told, not refuelled')
+  gamecar.pumpTick(10)
+  assert(#shown == 2, 'told once')
+  rawset(_G, 'freeroam_gasStations', had)
+  rawset(_G, 'extensions', hadExt)
+  rawset(_G, 'guihooks', hadHooks)
+end)
+
 test('refuelling away from a station is refused; delivery works anywhere and can go on debt', function()
   local core, s = fresh()
   fuelAdapter(core)
@@ -1987,6 +2083,8 @@ test('a car parcel round and an SUV parts run can be saved', function()
       haul = { tier = tier, kind = 'parcel', amount = 10, kg = 80, density = 8 } } } } }
   end
   assert(persistence.valid(career('car')) and persistence.valid(career('suv')) and persistence.valid(career('van')))
+  -- own trailer (home deliveries) and box truck + drawbar jobs: every save failed during them in 0.13.0
+  assert(persistence.valid(career('trailer')) and persistence.valid(career('drawbar')) and persistence.valid(career('semi')))
   assert(not persistence.valid(career('boat')))
 end)
 
@@ -4308,6 +4406,7 @@ test('a bus shift: the lent bus, doors at every stop, the line paid and your car
   advance(core, 4)
   local shift = c.employment
   assert(shift and shift.tier == 'bus' and c.garage.car.model == 'citybus' and c.garage.car.loaner, 'the city lends a bus: ' .. tostring(s.placesMsg) .. ' ' .. tostring(shift and shift.tier) .. ' ' .. tostring(c.garage.car.model))
+  assert(c.garage.car.key == 'city', 'the bus keeps its config key')
   advance(core, 2)
   local j = s.job
   assert(j and j.bus and s.phase == 'toPickup' and j.from.n == 'Stop A')
@@ -5826,6 +5925,27 @@ test('a career list that could not be written is written again before the save c
   assert(st.screen == 'resume' and not st.resumeBlocked)
 end)
 
+test('a career list that cannot be read is made again from every career file, not only career.json', function()
+  local saves = require('cargoEarth/saves')
+  local dir = saves.DIR
+  local files = {
+    [dir .. 'career.json'] = { garage = { started = true } },
+    [dir .. 'career-3.json'] = { garage = { started = true } },
+    [dir .. 'career-2.json'] = { garage = { started = true } },
+    [dir .. 'career-4.json'] = false,               -- a deleted career: no slot
+  }
+  local function load(p) local c = files[p] if c then return c end return nil end
+  local idx, migrated = saves.open(function() error('broken saves.json') end, load, function(p) return files[p] ~= nil end, 50,
+    function() return { 'settings/cargoEarth/career-3.json', '/settings/cargoEarth/career-2.json', dir .. 'career-4.json', dir .. 'career-9.json.pending' } end)
+  assert(migrated and #idx.slots == 3, 'three careers: ' .. #idx.slots)
+  assert(idx.slots[1].path == dir .. 'career.json' and idx.slots[2].path == dir .. 'career-2.json' and idx.slots[3].path == dir .. 'career-3.json')
+  local names = {}
+  for _, sl in ipairs(idx.slots) do names[sl.name] = true end
+  assert(names['Career 1'] and names['Career 2'] and names['Career 3'], 'each gets a name of its own')
+  local new = saves.create(idx, 'Next', 60, function(p) return files[p] ~= nil end)
+  assert(new.path ~= dir .. 'career-2.json' and new.path ~= dir .. 'career-3.json', 'a new career never takes a found file')
+end)
+
 test('a career saved without a name gets a slot; a missing save is said, not loaded', function()
   local saves = require('cargoEarth/saves')
   assert(saves.cleanName(string.rep('ř', 20)) == string.rep('ř', 16), 'names are cut between letters')
@@ -5860,6 +5980,32 @@ test('cancelling a picked-up meal takes its weight out of the car', function()
   assert(s.phase == 'toDelivery' and boxes[1].currentVolume > 0, 'the meal is in the box')
   core.cancel()
   assert(not s.job and boxes[1].currentVolume == 0, 'cancelled: the box is empty again')
+end)
+
+test('an order whose payment was already made (saved in between) ends, paid only once', function()
+  local marker = package.loaded['cargoEarth/marker']
+  marker.PICKUP_RADIUS, marker.PICKUP_RANGE, marker.pickupDistance = 5, 250, function() return nil end
+  local core, s = fresh()
+  s.career.garage.debt = 0
+  s.fidx = food.index({restaurants = {{'r1', 50, 14, 50, 14, 'Test Pizza', 'pizza', 'Town'}}, cats = {'pizza'}, tile = 0.05},
+    function() return {{50.02, 14, 50.02, 14, 'Street 5', 'Town'}} end)
+  advance(core, 2)
+  core.phoneAction('online')
+  for _ = 1, 40 do
+    advance(core, 2)
+    if core.phoneState().screen == 'incoming' then break end
+  end
+  core.phoneAction('accept')
+  local job = s.job
+  assert(job and job.kind == 'food' and job.paymentId)
+  pose.lat, pose.lon = job.from.g[1], job.from.g[2]
+  advance(core)
+  assert(s.phase == 'toDelivery')
+  economy.post(s.career, 100, 'delivery', job.paymentId, 'paid before the order ended')
+  local money = s.career.money
+  pose.lat, pose.lon = job.to.g[1], job.to.g[2]
+  advance(core)
+  assert(s.job ~= job and s.career.money == money, 'the order ended without a second payment')
 end)
 
 test('cancelling a loaded parcel route empties the van', function()
@@ -6352,6 +6498,26 @@ test('a save whose car mod is gone: another owned car, else a base Pigeon; the m
   assert(garage.fallbackCar(G, g) == nil and g.car.model == 'modcar')
 end)
 
+
+test('a repair\'s black screen is lifted by the mod itself, not left to the game\'s fade cycle', function()
+  local gamecar = require('cargoEarth/gamecar')
+  local old = ui_fadeScreen
+  local calls = {}
+  ui_fadeScreen = { fadeToBlack = function(t, data) calls[#calls + 1] = 'black:' .. data.title end,
+    fadeFromBlack = function() calls[#calls + 1] = 'back' end,
+    cycle = function() calls[#calls + 1] = 'cycle' end }
+  local ok, err = pcall(function()
+    assert(gamecar.fade('Repairing', '+44 min', 1.6) and gamecar.fading())
+    gamecar.fadeTick(1)
+    assert(#calls == 1 and calls[1] == 'black:Repairing', 'still black')
+    gamecar.fadeTick(1.1)
+    assert(calls[2] == 'back' and not gamecar.fading(), 'the screen comes back')
+    gamecar.fadeTick(5)
+    assert(#calls == 2, 'once')
+  end)
+  ui_fadeScreen = old
+  assert(ok, err)
+end)
 
 test('a vehicle\'s wheel count comes from its loaded data (trailers too, not a guess by size)', function()
   local gamecar = require('cargoEarth/gamecar')
@@ -7099,8 +7265,11 @@ test('tow chooser: nearest workshops, home and HQ always, paid or the insured fr
   assert(tow.list[4].km > 100 and tow.list[1].cost > 200, 'home is far, a tow costs fee + km')
   c.money = 100000
   local money = c.money
+  local fades, t0 = 0, c.activeSeconds or 0
+  core.G.fade = function() fades = fades + 1 return true end
   local out = core.garageDo('towTo', 'shop1')
   assert(out.msg:find('Towed to Near shop'), tostring(out.msg))
+  assert(fades == 0 and (c.activeSeconds or 0) > t0, 'a tow: time passes, but no fade over the teleport (its timed fade-in would lift the loading screen)')
   assert(pose.lat == 50.05 and c.money == money - tow.list[1].cost, 'towed and paid')
   -- an insured car: the free call covers the first 40 km
   g.car.insured = { since = 0 }
@@ -7657,4 +7826,38 @@ test('an overhaul mends the game\'s engine failures too: reset snapshot dropped,
   end)
   st.autoIdx, core.mendInPlace, core.afterCapture, core.G.repair = nil, realMend, realAfter, realRepair
   assert(ok, err)
+end)
+
+test('an error in one part of the frame is logged once and the rest goes on', function()
+  local core = fresh()
+  CARGO_EARTH_TESTS = nil
+  local calls = 0
+  local ok1 = core.guard('boom', function() calls = calls + 1 error('broken') end)
+  local ok2 = core.guard('boom', function() calls = calls + 1 error('broken') end)
+  local ok3, v = core.guard('fine', function(a) return a end, 7)
+  CARGO_EARTH_TESTS = true
+  assert(not ok1 and not ok2 and calls == 2 and ok3 and v == 7)
+  assert(core.state().tickErrs.boom and not core.state().tickErrs.fine, 'kept once for the report')
+  assert(not pcall(core.guard, 'strict', function() error('x') end), 'the tests still see errors')
+end)
+
+test('a damage snapshot given up: its late file is removed later, and old games\' files once', function()
+  package.loaded['cargoEarth/damage'] = nil
+  local damage = require('cargoEarth/damage')
+  local oldFS, removed = FS, {}
+  FS = { findFiles = function() return { damage.DIR .. '123_4.json', 'settings/cargoEarth/vehicleState/77_1.json' } end,
+    removeFile = function(_, p) removed[#removed + 1] = p end, directoryCreate = function() end }
+  local result
+  local G = { playerId = function() return 1 end, vehicleState = function() return true end }   -- never answers
+  local g = { car = { name = 'x' } }
+  assert(damage.capture(G, g, function(ok) result = ok end))
+  assert(#removed == 2, 'files from earlier games swept once: ' .. #removed)
+  damage.tick(11)
+  assert(result == false and #removed == 3, 'given up after 10 s')
+  damage.tick(30)
+  assert(#removed == 3)
+  damage.tick(31)
+  assert(#removed == 4 and removed[4] == removed[3], 'removed again once a late answer could have written it')
+  FS = oldFS
+  package.loaded['cargoEarth/damage'] = nil
 end)

@@ -24,7 +24,7 @@ assert(directive.template.includes('ng-click="claimHome()"') && !directive.templ
 assert(directive.template.includes('startCompany'))
 // while looking at a car the deal is fixed: no keep-car toggle, no Buy on other rows
 assert(directive.template.includes('market.tradeIn > 0 && !g.preview"><input type="checkbox" ng-model="purchase.keep"'), 'keep-car toggle hidden during a preview')
-assert(directive.template.includes('align-items:stretch" ng-if="!g.preview"'), 'listing Buy buttons hidden during a preview')
+assert(directive.template.includes('<div class="cep-market-actions" ng-if="!g.preview">'), 'listing Buy buttons hidden during a preview')
 // Validate template nesting independently of the string concatenation used to author it.
 const voids = new Set(['input', 'br', 'img', 'hr', 'meta', 'link'])
 const stack = []
@@ -172,16 +172,16 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
   assert.equal(scope.tab, 'map')
   assert(commands.some(command => command.includes('cargoEarth_core.phoneTab("map")')), 'the other phone follows the Map tab')
   mapTimer.fn()
-  assert(commands.at(-1).includes('cargoEarth_core.phoneMap(null, false, true, false)'), 'the OSM map: no roads, by lat / lon')
+  assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneMap, null, false, true, false)'), 'the OSM map: no roads, by lat / lon')
   assert.equal(scope.lm.engine, 'osm')
   scope.mapEngine()
   assert.equal(scope.lm.engine, 'sketch')
   now += 300
   mapTimer.fn()
-  assert(commands.at(-1).includes('cargoEarth_core.phoneMap(null, false, false, false)'), 'the simple map: first ask, no roads yet')
+  assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneMap, null, false, false, false)'), 'the simple map: first ask, no roads yet')
   now += 300
   mapTimer.fn()
-  assert(commands.at(-1).includes('cargoEarth_core.phoneMap("t1", false, false, false)'), 'then the roads key it has')
+  assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneMap, "t1", false, false, false)'), 'then the roads key it has')
   scope.mapStats()
   now += 300
   mapTimer.fn()
@@ -195,7 +195,23 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
   scope.mapWhole()
   now += 300
   mapTimer.fn()
-  assert(commands.at(-1).endsWith(', false, false, true) or nil'), 'the whole way is asked for')
+  assert(commands.at(-1).includes(', false, false, true); if ok'), 'the whole way is asked for')
+  // an ask that never gets an answer (an error in the game's phoneMap used to mean none): asked again after 4 s
+  hold = true
+  now += 300
+  mapTimer.fn()
+  const mapAsks = commands.length
+  now += 300
+  mapTimer.fn()
+  assert.equal(commands.length, mapAsks, 'one map ask at a time')
+  now += 4000
+  mapTimer.fn()
+  assert.equal(commands.length, mapAsks + 1, 'a lost map answer is given up')
+  pending.splice(0).forEach(cb => cb({_phoneError: 'boom'}))
+  hold = false
+  now += 300
+  mapTimer.fn()
+  assert.equal(commands.length, mapAsks + 2, 'and the map keeps asking after an error')
   {
     // a 500 km haul: coarse tiles, never more in view than half the tile cache keeps
     const saved2 = answer
@@ -246,7 +262,7 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
   answer = {ok: true, msg: 'Route set to your headquarters.'}
   commands.length = 0
   scope.mapGo('hq')
-  assert.equal(commands[0], 'cargoEarth_core and cargoEarth_core.mapGo("hq") or nil')
+  assert(commands[0].includes('pcall(cargoEarth_core.mapGo, "hq")'), commands[0])
   assert.equal(scope.lm.goMsg, 'Route set to your headquarters.')
   later[later.length - 1]()
   assert(!scope.lm.goOpen && !scope.lm.goMsg, 'closes a moment after the route is set')
@@ -343,7 +359,7 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
     answer = {state: 'loading'}
     later.length = 0
     scope.osmMap.xhr('game?z=14&x=8848&y=5550', (status, buf) => got.push([status, buf && Array.from(new Uint8Array(buf))]))
-    assert(commands.at(-1).includes('cargoEarth_core.osmTile(14, 8848, 5550)'), commands.at(-1))
+    assert(commands.at(-1).includes('pcall(cargoEarth_core.osmTile, 14, 8848, 5550)'), commands.at(-1))
     assert.equal(got.length, 0, 'still loading')
     answer = {state: 'ok', b64: 'AQID'}
     later.shift()()
@@ -442,12 +458,12 @@ assert.equal(audios.length, 1, 'one player for the page')
 const player = timers.find(timer => timer.interval === 500).fn
 answer = {radio: {on: true, mode: 'page', station: stations[0], seq: 3, vol: 0.5}, stream: STREAM}
 now += 3000; player()
-assert(commands.at(-1).includes('cargoEarth_core.radioDo("page", -1, "idle"'))
+assert(commands.at(-1).includes('pcall(cargoEarth_core.radioDo, "page", -1, "idle"'))
 assert.equal(audios[0].src, STREAM + 'a', 'The game plays the station through the helper, not straight from the web')
 assert.equal(audios[0].volume, 0.5)
 audios[0].on.playing()
 now += 500; player()
-assert(commands.at(-1).includes('radioDo("page", 3, "playing"'), 'it says the sound is on')
+assert(commands.at(-1).includes('radioDo, "page", 3, "playing"'), 'it says the sound is on')
 audios[0].error = {code: 4}
 // a dropped stream is tried again twice, then the game hears of it (and the helper plays the station)
 asking = commands.length
@@ -461,7 +477,7 @@ audios[0].on.ended()
 later.splice(0).forEach(fn => fn())
 assert.equal(audios[0].src, STREAM + 'a', 'a live stream that ends has dropped too')
 audios[0].on.error()
-assert(commands.at(-1).includes('radioDo("page", 3, "error", "error 4")'), 'the third drop in a row is reported')
+assert(commands.at(-1).includes('radioDo, "page", 3, "error", "error 4")'), 'the third drop in a row is reported')
 later.splice(0).forEach(fn => fn())
 answer = {radio: {on: true, mode: 'helper', station: stations[0], seq: 3, vol: 0.5}, stream: STREAM}
 now += 500; player()
@@ -493,7 +509,7 @@ answer = {screen: 'offline', mode: 'taxi', canSwitch: true, taxi: {eligible: tru
 scope.s = {screen: 'offline', mode: 'trucking', canSwitch: true}
 scope.modePicker.work = true
 scope.chooseWorkMode('work', 'taxi')
-assert(commands.at(-1).includes('phoneAction("mode", "taxi")'))
+assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneAction, "mode", "taxi")'))
 assert.equal(scope.s.mode, 'taxi')
 assert(!scope.modePicker.work, 'Choosing a mode closes the dropdown')
 const modeCommandCount = commands.length
@@ -614,8 +630,24 @@ now += 500; poll()
 assert.equal(scope.s && scope.s.screen, 'active', 'The same answer comes back after the state was cleared')
 answer = {screen: 'offline'}
 poll(); now += 500; poll()
-scope.s = {screen: 'offline'}
+// A poll whose answer never comes (a Lua error in phoneState used to mean no callback) is given up after 4 s,
+// so the phone never freezes; the late answer is ignored, and an error keeps the last good screen
+assert(commands.at(-1).includes('pcall(cargoEarth_core.phoneState)'), 'the state call is guarded')
 hold = true
+now += 500; poll()
+const polls = commands.length
+now += 1000; poll()
+assert.equal(commands.length, polls, 'one poll at a time')
+now += 3500; poll()
+assert.equal(commands.length, polls + 1, 'a lost answer is given up after 4 s')
+pending.shift()({screen: 'stale'})
+assert.notEqual(scope.s && scope.s.screen, 'stale', 'a late answer to a given-up poll is ignored')
+pending.shift()({_phoneError: 'boom'})
+assert.equal(scope.s.screen, 'offline', 'an error keeps the last screen')
+now += 500; poll()
+assert.equal(commands.length, polls + 2, 'after the error the phone keeps asking')
+pending.shift()({screen: 'offline'})
+scope.s = {screen: 'offline'}
 scope.setTab('career')
 // the phone first asks the game to show the Menu window elsewhere (the Menu app); no Menu app here, so it opens on the phone
 assert(commands[commands.length - 1].includes('cargoEarth_core.openMenu("career"'))

@@ -107,7 +107,8 @@ local function parse(raw, plain)
   if not head then return nil, 'bad response' end
   local code = tonumber(head:match('^HTTP/%d%.%d (%d+)'))
   if code ~= 200 then
-    if plain and #body < 2000 then         -- the helper's own reason, when it sent one
+    -- the helper's own reason, when it sent one (and always for its own failures, 500: else only "HTTP 500" is known)
+    if (plain or (code or 0) >= 500) and #body < 2000 then
       local ok, d = pcall(jsonDecode, body)
       if ok and type(d) == 'table' and d.error then return nil, 'HTTP ' .. tostring(code) .. ': ' .. tostring(d.error) end
     end

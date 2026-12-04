@@ -5,7 +5,7 @@
 -- Everything is clicked on the phone (the UI app): orders, the garage and the settings. The debug window opens from
 -- the phone's settings (or the console: extensions.cargoEarth_core.toggleWindow()). No key bindings.
 local M = {}
-M.VERSION = '0.13.0'      -- the mod's version (package.json has the same; the support report shows it)
+M.VERSION = '0.13.1'      -- the mod's version (package.json has the same; the support report shows it)
 M.CAMERAS_PAUSED = true  -- temporarily suspended: no downloads, alerts, fines or lost stars
 M.dependencies = { 'ui_imgui' }
 
@@ -372,6 +372,7 @@ end
 
 -- A requested bridge update is followed by a new read, so a pickup or drop-off only completes after
 -- BeamNG has moved the physical load. Numeric container IDs are only kept for the current vehicle instance.
+M.FREIGHT_SILENT_S = 8   -- no answer from the cargo boxes for this long: the phone says so
 local function workFreight(job, unload)
   local v, tier = freightCarrier()
   if not v or not M.tierFits(tier, job.haul) or (job.haul.model and v.model ~= job.haul.model) then
@@ -395,7 +396,7 @@ local function workFreight(job, unload)
   local state = S.freightLoad
   if not state or state.job ~= job or state.id ~= id or state.data ~= data then
     if state then clearFreight() end
-    state = { job = job, id = id, data = data, readAt = 0 }
+    state = { job = job, id = id, data = data, readAt = 0, heardAt = S.clock }
     S.freightLoad = state
   end
   -- A parcel route loads what is still to deliver, and each stop but the last takes out only its own parcels.
@@ -412,9 +413,13 @@ local function workFreight(job, unload)
   end
   if S.clock >= state.readAt then
     state.readAt = S.clock + 0.65
-    G.readCargoBoxes(id, function(rows) if S.freightLoad == state then state.rows = rows end end)
+    G.readCargoBoxes(id, function(rows) if S.freightLoad == state then state.rows, state.heardAt = rows, S.clock end end)
   end
   S.freightStatus = unload and (job.route and not job.route.fill and 'Unloading parcels…' or 'Unloading freight…') or 'Loading freight…'
+  -- the vehicle never answers (its cargo module missing or broken): say so, not "Loading…" for ever; it keeps asking
+  if not state.rows and S.clock - (state.heardAt or S.clock) > M.FREIGHT_SILENT_S then
+    S.freightStatus = 'The cargo boxes do not answer. Respawn the vehicle and try again.'
+  end
   if not state.rows then return false end
   if not state.plan then
     state.plan = haul.plan(state.rows, job.haul)
@@ -681,6 +686,9 @@ end
 
 local function spawnCareerCar(g, vehicleId, position)
   if not g.car then return true end
+  -- a career car comes only after the choice (a Load, a new career, a shift): the car is built with the phone's slot
+  -- now, not respawned for it a moment later (onUpdate turns it off again if the load fails)
+  dash.setReady(true)
   local note = garage.fallbackCar(M.G, g)   -- the saved car's vehicle mod is gone: another owned car or a Pigeon
   if note then say(note, 12) end
   local car = g.car
@@ -857,7 +865,8 @@ function M.saveIndex()
   if not S.saves then
     local saves = require('cargoEarth/saves')
     local idx, migrated, free = saves.open(jsonReadFile, function(p) return persistence.load(jsonReadFile, p) end,
-      function(p) return FS and FS.fileExists and FS:fileExists(p) or false end, os.time())
+      function(p) return FS and FS.fileExists and FS:fileExists(p) or false end, os.time(),
+      function() return FS and FS.findFiles and FS:findFiles(saves.DIR, 'career-*.json', 0, false, false) or {} end)
     S.saves, S.freeSave = idx, free
     if migrated and not M.writeIndex() then problem('W', 'Could not write the list of careers (saves.json).') end
   end
@@ -1837,7 +1846,14 @@ local function finishDelivery(force)
   if j.companyShift then
     if not employment.delivered(c, j, pay + tip) then return end
   else
-    if economy.isSettled(c, j.paymentId) then return end
+    if economy.isSettled(c, j.paymentId) then
+      -- already paid (the save after the payment came, the order's end did not): the order ends now, paid once
+      local free = dropOrder(j)
+      saveCareer()
+      syncStorage()
+      if free and not c.employment then M.generate() end
+      return
+    end
     toDebt = garage.takeForDebt(c.garage, pay + tip, 'Delivery to ' .. tostring(j.to.n))
     if not economy.post(c, pay + tip - toDebt, 'delivery', j.paymentId, j.cargoName) then return end
   end
@@ -3030,7 +3046,8 @@ local function companyStart(id, independent)
   if want == 'bus' then
     local key
     local lent = offer.coach and haul.loaners.coach or haul.loaners.bus
-    config, key = M.G.busLoanerConfig and M.G.busLoanerConfig(offer.coach)
+    -- (an 'and' here would keep only the first answer: the config, never its key)
+    if M.G.busLoanerConfig then config, key = M.G.busLoanerConfig(offer.coach) end
     preset = { model = lent.model, key = key, name = lent.name, label = lent.label }
   else
     config = M.G.freightLoanerConfig and M.G.freightLoanerConfig(preset.model, preset.key)
@@ -5462,12 +5479,14 @@ function M.partValues(rep)
 end
 
 -- Play time passes (a fix, a repair, waiting for help): order timers run on, the screen fades with what happens.
-function M.passTime(minutes, what)
+-- noFade: no black screen (a tow: BeamNG.Earth shows its own loading for the teleport, and the fade's own timed
+-- fade-in would lift that loading screen while the new place still loads).
+function M.passTime(minutes, what, noFade)
   local repairs = require('cargoEarth/repairs')
   local c = S.career
   local t = repairs.timeText(what, minutes)
   c.activeSeconds = (c.activeSeconds or 0) + t.minutes * 60
-  if M.G.fade then pcall(M.G.fade, t.title, t.text, 1.6) end
+  if M.G.fade and not noFade then pcall(M.G.fade, t.title, t.text, 1.6) end
   S.phone.timeSkip = { title = t.title, text = t.text, untilT = S.clock + 3 }
   S.dirtyAt = S.dirtyAt or (S.clock + 5)
   return t
@@ -5729,7 +5748,7 @@ function M.towTo(id)
   if paid > 0 then economy.post(c, -paid, 'upkeep', economy.nextId(c, 'upkeep'), label) end
   if paid < pick.cost then owed = pick.cost - paid garage.addDebt(g, owed, 'roadside', label) end
   car.insWreck, S.phone.wreck, S.towCache = nil, nil, nil
-  M.passTime(pick.min, 'Towing')
+  M.passTime(pick.min, 'Towing', true)
   saveCareer()
   return true, string.format('Towed to %s%s %s%s.', pick.name, pick.town and (', ' .. pick.town) or '', pick.cost > 0 and string.format('(-%d CZK)', pick.cost) or '(free)',
     owed > 0 and string.format(' (%d CZK to debt)', owed) or '')
@@ -7764,6 +7783,7 @@ function M.onExtensionLoaded()
     if type(free) == 'table' then M.freshFree(free) end
   end
   S.freeSave = nil
+  dash.setReady(M.chosen())
   if S.loadError then problem('E', S.loadError) end
 end
 
@@ -7950,8 +7970,13 @@ end
 
 local function dashBusy()
   local G = M.G
-  return G.spawning or G.applyingParts or S.parts ~= nil or (G.partsEditorOpen and G.partsEditorOpen()) or false
+  local g = S.career and S.career.garage
+  -- also while the saved damage is going back on: a respawn now would lose it (a restore only scheduled, conditionAt,
+  -- is fine: the dash respawn schedules it again after itself)
+  local restoring = (g and (g.restoringDamage or (g.car and g.car.restorePending))) and true or false
+  return G.spawning or G.applyingParts or S.parts ~= nil or (G.partsEditorOpen and G.partsEditorOpen()) or restoring
 end
+M.dashBusy = dashBusy
 
 -- Puts the phone into the player's car (on) or takes it out, by respawning the car. opts.measure measures the car
 -- again; opts.rebuild respawns even when the phone is already in (it moved). Returns ok, why.
@@ -8146,13 +8171,38 @@ function M.freeRestoreTick()
   else problem('W', 'Free play vehicle not restored: ' .. tostring(why)) end
 end
 
+-- The player has picked Career (a career is loaded) or Free play. Before that the mod stays out of the game (Jan,
+-- 2026-12-04): no dash phone in cars, no pump hook, no signs, cameras, rings or work; only the phone with its choice
+-- screen and the radio.
+function M.chosen()
+  if S.pendingCareer then return false end
+  local c = S.career
+  return (c.garage and c.garage.started) or c.play == 'free' or c.employment ~= nil or false
+end
+
+-- One part of the frame's work, guarded: an error there each frame is logged once (and kept for the support report)
+-- and the rest goes on, above all the autosave and the save retry.
+function M.guard(key, fn, ...)
+  local ok, err = pcall(fn, ...)
+  if not ok then
+    if rawget(_G, 'CARGO_EARTH_TESTS') then error(err, 0) end   -- the tests see every error
+    S.tickErrs = S.tickErrs or {}
+    if not S.tickErrs[key] then S.tickErrs[key] = true problem('W', key .. ': ' .. tostring(err)) end
+  end
+  return ok, err
+end
+
 function M.onUpdate(dtReal, dtSim)
+  if M.G.fadeTick then pcall(M.G.fadeTick, dtReal) end   -- a repair's black screen always goes again
+  if M.G.pumpTick then pcall(M.G.pumpTick, dtReal) end   -- a game pump's refuel that heard nothing back says so
   require('cargoEarth/damage').tick(dtReal)
-  dashTick(dtReal)
+  local chosen = M.chosen()
+  if dash.setReady(chosen) and chosen then M.dashCheckSoon() end
+  if chosen then dashTick(dtReal) end
   M.freeRestoreTick()
-  if S.pendingCareer then
+  if not chosen then
     stopForceWatch()
-    updateResume(dtReal)
+    if S.pendingCareer then updateResume(dtReal) end
     -- the phone's Radio works before the save is loaded: its presses, its station list and the helper's player
     S.clock = S.clock + (dtReal or 0)
     if helper.commanding() then helper.pump(S.clock) end
@@ -8290,7 +8340,7 @@ function M.onUpdate(dtReal, dtSim)
         saveCareer()
       end
     end
-    if ready then helperTick(earth.pose()) end
+    if ready then M.guard('helper', helperTick, earth.pose()) end
     if ready and dt > 0 then M.busDepotTick(earth.pose(), dt) end
     if ready then countryTick(earth.pose()) end
     -- Returning a saved company vehicle must not depend on the geographic data cache.
@@ -8300,12 +8350,12 @@ function M.onUpdate(dtReal, dtSim)
       S.inCareerWorld = true
       local pose = earth.pose()
       rememberLocation(pose)
-      if S.job and not S.parts and dt > 0 then tick(dt) end
-      if S.trailerOffersWait then M.trailerOffersTick() end
-      if S.phone.online and dt > 0 then phoneTick()
-      elseif not S.job and not S.offeredAt and not S.career.employment then M.generate() end
+      if S.job and not S.parts and dt > 0 then M.guard('job', tick, dt) end
+      if S.trailerOffersWait then M.guard('trailer offers', M.trailerOffersTick) end
+      if S.phone.online and dt > 0 then M.guard('phone', phoneTick)
+      elseif not S.job and not S.offeredAt and not S.career.employment then M.guard('offers', M.generate) end
     end
-    syncStorage()
+    M.guard('storage', syncStorage)
     if ready and S.sweepWanted then M.sweepCargo() end
     if S.saveRetryAt and S.clock >= S.saveRetryAt then saveCareer() end
     if dt > 0 and g.started and not S.parts and not g.preview and not g.pendingUsed
@@ -8316,6 +8366,11 @@ function M.onUpdate(dtReal, dtSim)
       end
     end
   end
+  M.guard('markers', M.drawFrame, pose, worldReady, inPartsEditor)
+end
+
+-- What onUpdate draws each frame: the stop marker and bar, the debug window, the parts editor's exit.
+function M.drawFrame(pose, worldReady, inPartsEditor)
   if S.job and worldReady then
     local d, p = target(), pose or earth.pose()   -- (pose is nil only while the career clock stands)
     updateForceWatch(p)
@@ -8343,7 +8398,7 @@ function M.onBeamNGEarthWorldReady()
   local okL, placed = pcall(uiLayout.ensure, uiLayout.gameApi(), uiLayout.gameFlag())
   if okL and placed == 'added' then say('Cargo Earth phone added.', 8)
   elseif not okL then log('W', 'cargoEarth', 'layout: ' .. tostring(placed)) end
-  if S.pendingCareer then return end
+  if not M.chosen() then return end
   S.inCareerWorld = true
   if not S.job then M.generate() end
   if S.job then gpsToTarget() end

@@ -78,7 +78,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from contextlib import contextmanager
 
-VERSION = "0.13.0"
+VERSION = "0.13.1"
 SITES_CACHE_VERSION = "2"  # /v1/sites: far workplaces for long-distance freight (2: catalogue types "k")
 SITE_GRID = 0.05           # a far town's point is snapped to this grid (one cached box per grid point)
 SITE_HALF = 0.12           # half the size of that box, degrees (about 27 x 17 km in central Europe)
@@ -2605,6 +2605,14 @@ def serve(areas, release, port, host="127.0.0.1", cameras=None, radio=None, play
                 return self._send(404, {"error": "unknown path"})
             except (KeyError, ValueError, OverflowError) as e:
                 return self._send(400, {"error": str(e)})
+            except (BrokenPipeError, ConnectionResetError):
+                return None  # the game hung up (a stream it stopped, a request it gave up)
+            except Exception as e:  # noqa: BLE001 - a bug here must still answer: else the game reads "unreadable answer"
+                sys.stderr.write("helper: %s failed: %r\n" % (u.path, e))
+                try:
+                    return self._send(500, {"error": "%s: %s" % (type(e).__name__, e)})
+                except OSError:
+                    return None
 
         def log_message(self, *a):
             pass
