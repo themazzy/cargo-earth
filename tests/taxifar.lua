@@ -67,4 +67,6 @@ taxifar.tick(village, 0, p, range, cities, function(path, done) done({state = 'r
 local centres = taxifar.places(village, p.lat, p.lon, 0, 300)
 assert(#centres == 2 and centres[1].id:find('farstation:town:', 1, true) == 1 and centres[1].far, 'town centres')
 assert(#taxifar.places(old, p.lat, p.lon, 0, 300) == 2, 'an old helper still gets town centres')
+taxifar.tick(old, 10, {lat = 17.0, lon = 78.0}, {nearKm = 5, minKm = 20, maxKm = 100}, cities, function() error('no asks') end)
+assert(old.towns[1] and old.towns[1].city.n == 'Hyderabad', 'an old helper still picks towns again after moving')
 print('Taxi long rides: wider settings, far stations, open-road timing and long fares passed')

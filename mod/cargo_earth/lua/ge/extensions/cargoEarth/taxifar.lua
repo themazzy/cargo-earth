@@ -24,7 +24,7 @@ end
 -- One step, from the helper tick. st: this module's state (kept by the caller). p: the player { lat, lon }. range:
 -- the taxi job settings { minKm, maxKm } (road km). cities: longhaul.cities(). ask(path, onDone): the helper call.
 function M.tick(st, now, p, range, cities, ask)
-  if not (p and finite(p.lat) and finite(p.lon) and M.wanted(range)) or st.old then return end
+  if not (p and finite(p.lat) and finite(p.lon) and M.wanted(range)) then return end
   local lo = math.max(M.FROM_KM, range.minKm or 0)
   local ringKey = string.format('%d-%d', math.floor(lo), math.floor(range.maxKm))
   if st.ring ~= ringKey or not st.at or jobs.km(st.at.lat, st.at.lon, p.lat, p.lon) > M.MOVE_KM then
@@ -33,6 +33,8 @@ function M.tick(st, now, p, range, cities, ask)
       st.towns[#st.towns + 1] = { city = c, nextAt = 0 }
     end
   end
+  -- a helper from before stations: the towns are still picked again on moving, only their centres are used
+  if st.old then return end
   st.pending = st.pending or {}
   local flying = 0
   for path, at in pairs(st.pending) do
