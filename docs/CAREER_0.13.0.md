@@ -43,6 +43,7 @@ BeamNG.Earth 1.9.0-beta or newer.
 - A new engine or gearbox from the Parts shop is as new; the old one keeps its wear as a spare.
 
 ## Other changes
+- **Shorter texts** across the phone, Menu, HQ and notices: short labels and one fact per notice.
 - **Delivery map** on the real OSM map (the simple map stays when chosen or without the helper).
 - **Moving home** costs about half an hour of pay and then waits two hours of play (the first home is free).
 - **Settings:** brightness for the phone and the dash phone, phone sounds, speeding chime, moving effects, 12-hour
