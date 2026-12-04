@@ -8147,6 +8147,7 @@ function M.freeRestoreTick()
 end
 
 function M.onUpdate(dtReal, dtSim)
+  if M.G.fadeTick then pcall(M.G.fadeTick, dtReal) end   -- a repair's black screen always goes again
   require('cargoEarth/damage').tick(dtReal)
   dashTick(dtReal)
   M.freeRestoreTick()

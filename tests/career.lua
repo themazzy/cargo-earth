@@ -6353,6 +6353,26 @@ test('a save whose car mod is gone: another owned car, else a base Pigeon; the m
 end)
 
 
+test('a repair\'s black screen is lifted by the mod itself, not left to the game\'s fade cycle', function()
+  local gamecar = require('cargoEarth/gamecar')
+  local old = ui_fadeScreen
+  local calls = {}
+  ui_fadeScreen = { fadeToBlack = function(t, data) calls[#calls + 1] = 'black:' .. data.title end,
+    fadeFromBlack = function() calls[#calls + 1] = 'back' end,
+    cycle = function() calls[#calls + 1] = 'cycle' end }
+  local ok, err = pcall(function()
+    assert(gamecar.fade('Repairing', '+44 min', 1.6) and gamecar.fading())
+    gamecar.fadeTick(1)
+    assert(#calls == 1 and calls[1] == 'black:Repairing', 'still black')
+    gamecar.fadeTick(1.1)
+    assert(calls[2] == 'back' and not gamecar.fading(), 'the screen comes back')
+    gamecar.fadeTick(5)
+    assert(#calls == 2, 'once')
+  end)
+  ui_fadeScreen = old
+  assert(ok, err)
+end)
+
 test('a vehicle\'s wheel count comes from its loaded data (trailers too, not a guess by size)', function()
   local gamecar = require('cargoEarth/gamecar')
   local oldExt, oldVm = extensions, core_vehicle_manager
