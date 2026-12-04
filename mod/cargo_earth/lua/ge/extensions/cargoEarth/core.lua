@@ -5462,12 +5462,14 @@ function M.partValues(rep)
 end
 
 -- Play time passes (a fix, a repair, waiting for help): order timers run on, the screen fades with what happens.
-function M.passTime(minutes, what)
+-- noFade: no black screen (a tow: BeamNG.Earth shows its own loading for the teleport, and the fade's own timed
+-- fade-in would lift that loading screen while the new place still loads).
+function M.passTime(minutes, what, noFade)
   local repairs = require('cargoEarth/repairs')
   local c = S.career
   local t = repairs.timeText(what, minutes)
   c.activeSeconds = (c.activeSeconds or 0) + t.minutes * 60
-  if M.G.fade then pcall(M.G.fade, t.title, t.text, 1.6) end
+  if M.G.fade and not noFade then pcall(M.G.fade, t.title, t.text, 1.6) end
   S.phone.timeSkip = { title = t.title, text = t.text, untilT = S.clock + 3 }
   S.dirtyAt = S.dirtyAt or (S.clock + 5)
   return t
@@ -5729,7 +5731,7 @@ function M.towTo(id)
   if paid > 0 then economy.post(c, -paid, 'upkeep', economy.nextId(c, 'upkeep'), label) end
   if paid < pick.cost then owed = pick.cost - paid garage.addDebt(g, owed, 'roadside', label) end
   car.insWreck, S.phone.wreck, S.towCache = nil, nil, nil
-  M.passTime(pick.min, 'Towing')
+  M.passTime(pick.min, 'Towing', true)
   saveCareer()
   return true, string.format('Towed to %s%s %s%s.', pick.name, pick.town and (', ' .. pick.town) or '', pick.cost > 0 and string.format('(-%d CZK)', pick.cost) or '(free)',
     owed > 0 and string.format(' (%d CZK to debt)', owed) or '')

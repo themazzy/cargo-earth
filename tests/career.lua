@@ -2021,6 +2021,8 @@ test('a car parcel round and an SUV parts run can be saved', function()
       haul = { tier = tier, kind = 'parcel', amount = 10, kg = 80, density = 8 } } } } }
   end
   assert(persistence.valid(career('car')) and persistence.valid(career('suv')) and persistence.valid(career('van')))
+  -- own trailer (home deliveries) and box truck + drawbar jobs: every save failed during them in 0.13.0
+  assert(persistence.valid(career('trailer')) and persistence.valid(career('drawbar')) and persistence.valid(career('semi')))
   assert(not persistence.valid(career('boat')))
 end)
 
@@ -7153,8 +7155,11 @@ test('tow chooser: nearest workshops, home and HQ always, paid or the insured fr
   assert(tow.list[4].km > 100 and tow.list[1].cost > 200, 'home is far, a tow costs fee + km')
   c.money = 100000
   local money = c.money
+  local fades, t0 = 0, c.activeSeconds or 0
+  core.G.fade = function() fades = fades + 1 return true end
   local out = core.garageDo('towTo', 'shop1')
   assert(out.msg:find('Towed to Near shop'), tostring(out.msg))
+  assert(fades == 0 and (c.activeSeconds or 0) > t0, 'a tow: time passes, but no fade over the teleport (its timed fade-in would lift the loading screen)')
   assert(pose.lat == 50.05 and c.money == money - tow.list[1].cost, 'towed and paid')
   -- an insured car: the free call covers the first 40 km
   g.car.insured = { since = 0 }
