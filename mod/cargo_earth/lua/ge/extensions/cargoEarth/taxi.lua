@@ -15,6 +15,9 @@ M.SPEED_KMH, M.SLACK_MIN = 35, 6
 M.OFFERS = 3
 M.TRIES = 8
 M.DEST_TRIES = 16 -- road routing stays bounded even when a city has many inaccessible destinations
+-- Long rides (a far town's station, cargoEarth/taxifar): past LONG_KM road km the ride is open road, so it is timed at
+-- LONG_KMH and each further km pays LONG_PER_KM (about the same money per hour as a ride in town).
+M.LONG_KM, M.LONG_KMH, M.LONG_PER_KM = 15, 70, 8
 
 -- What a passenger wants (Jan, 2026-11-15). comfort: no hurry, a smooth ride is everything (rough driving costs much
 -- more, a smooth one earns a big tip, speed earns nothing). rush: late for something, only speed counts (tighter time,
@@ -43,16 +46,22 @@ function M.mode(job)
   return M.MODES[m] or M.MODES.comfort, M.MODES[m] and m or 'comfort'
 end
 
+-- Minutes a ride of roadKm takes at the usual pace: town speed, then open road past LONG_KM.
+function M.driveMinutes(roadKm)
+  return (math.min(roadKm, M.LONG_KM) / M.SPEED_KMH + math.max(0, roadKm - M.LONG_KM) / M.LONG_KMH) * 60
+end
+
 local function round5(value) return math.floor(value / 5 + 0.5) * 5 end
 
 -- Store the accepted quote with the ride. Loading an older ride must not recalculate its agreed fare.
 function M.quote(roadKm, people, mode)
   local rules = M.MODES[mode] or M.MODES.comfort
-  local raw = M.BASE + M.PER_KM * roadKm
+  local raw = M.BASE + M.PER_KM * math.min(roadKm, M.LONG_KM) + M.LONG_PER_KM * math.max(0, roadKm - M.LONG_KM)
   local passengerRate = M.PASSENGER_BONUS * math.max(0, people - 1)
   local baseFare, groupFare = round5(raw), round5(raw * (1 + passengerRate))
   local fare = round5(raw * (1 + passengerRate) * rules.pay)
-  return {base = M.BASE, perKm = M.PER_KM, baseFare = baseFare,
+  return {base = M.BASE, perKm = M.PER_KM, longPerKm = roadKm > M.LONG_KM and M.LONG_PER_KM or nil,
+    longFromKm = roadKm > M.LONG_KM and M.LONG_KM or nil, baseFare = baseFare,
     passengerRate = passengerRate, passengerBonus = groupFare - baseFare,
     modeRate = rules.pay - 1, modeBonus = fare - groupFare, fare = fare}
 end
@@ -107,7 +116,9 @@ function M.offers(near, sights, lat, lon, rnd, roadKm, range, seats)
     if pickupOK then
       for _, d in ipairs(sights(pick.p.g[1], pick.p.g[2], 0, maxRoad) or {}) do
         if type(d) == 'table' and type(d.g) == 'table' and type(d.n) == 'string' and d.id ~= nil and not used[d.id] then
-          cands[#cands + 1] = d
+          -- a place whose road cannot reach the shortest ride (road is at most 4x straight + 5 km here) is left out
+          local s = km(pick.p.g[1], pick.p.g[2], d.g[1], d.g[2])
+          if s * 4 + 5 >= minRoad and s <= maxRoad then cands[#cands + 1] = d end
         end
       end
     end
@@ -118,7 +129,9 @@ function M.offers(near, sights, lat, lon, rnd, roadKm, range, seats)
       tries = tries + 1
       local cand = table.remove(cands, rnd(#cands))
       local s = km(pick.p.g[1], pick.p.g[2], cand.g[1], cand.g[2])
-      local r = roadKm and roadKm(pick.p.g, cand.g, math.min(s * 4 + 5, maxRoad + 1))
+      -- a far town is past the loaded roads: its road km is estimated
+      local r
+      if roadKm and not cand.far then r = roadKm(pick.p.g, cand.g, math.min(s * 4 + 5, maxRoad + 1)) end
       if r ~= false then
         if type(r) ~= 'number' or r ~= r or r < s then r = s * M.ROAD_FACTOR end
         if r >= minRoad and r <= maxRoad then drop, straight, road = cand, s, r end
@@ -134,10 +147,10 @@ function M.offers(near, sights, lat, lon, rnd, roadKm, range, seats)
         id = 'taxi:' .. pick.p.id .. '>' .. tostring(drop.id), kind = 'taxi', cargo = 'passengers',
         cargoName = people == 1 and 'Passenger' or (people .. ' passengers'), handling = 'Fragile',
         taxi = { people = people, mode = mode, fare = quote, pickupRoadKm = pickupRoad, pickupEstimated = pickupEstimated },
-        from = pick.p, to = { id = drop.id, n = drop.n, town = drop.town or '', g = { drop.g[1], drop.g[2] } },
+        from = pick.p, to = { id = drop.id, n = drop.n, town = drop.town or '', g = { drop.g[1], drop.g[2] }, far = drop.far or nil },
         straightKm = straight, km = road, pickupKm = pick.pickupKm,
         pay = quote.fare,
-        minutes = math.max(3, math.ceil(((road + pickupRoad) / M.SPEED_KMH * 60 + M.SLACK_MIN) * rules.time)),
+        minutes = math.max(3, math.ceil((M.driveMinutes(road) + pickupRoad / M.SPEED_KMH * 60 + M.SLACK_MIN) * rules.time)),
       }
     end
   end

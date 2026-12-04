@@ -2643,7 +2643,7 @@ angular.module('beamng.apps')
           '<div class="cep-card" aria-label="Taxi fare breakdown" ng-if="s.incoming.taxi.fare">' +
             '<div class="cep-label">Fare breakdown</div>' +
             '<div class="cep-keyval"><span>Base + trip distance</span><strong>{{ fmt.money(s.incoming.taxi.fare.baseFare) }}</strong></div>' +
-            '<div class="cep-sub">{{ fmt.money(s.incoming.taxi.fare.base) }} base + {{ fmt.money(s.incoming.taxi.fare.perKm) }}/km</div>' +
+            '<div class="cep-sub">{{ fmt.money(s.incoming.taxi.fare.base) }} base + {{ fmt.money(s.incoming.taxi.fare.perKm) }}/km<span ng-if="s.incoming.taxi.fare.longPerKm">, {{ fmt.money(s.incoming.taxi.fare.longPerKm) }}/km after {{ s.incoming.taxi.fare.longFromKm }} km</span></div>' +
             '<div class="cep-keyval" ng-if="s.incoming.taxi.fare.passengerRate > 0"><span>Extra passengers +{{ fmt.pct(s.incoming.taxi.fare.passengerRate) }}</span>' +
               '<strong>+{{ fmt.money(s.incoming.taxi.fare.passengerBonus) }}</strong></div>' +
             '<div class="cep-keyval" ng-if="s.incoming.taxi.fare.modeRate > 0"><span>Rush +{{ fmt.pct(s.incoming.taxi.fare.modeRate) }}</span>' +

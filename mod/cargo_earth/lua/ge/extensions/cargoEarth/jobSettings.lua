@@ -1,6 +1,7 @@
 -- Independent distance profiles. Defaults describe normal jobs; editable limits are separate.
 local M = {}
 M.MAX_KM = 800
+M.COURIER_MAX_KM = 20
 M.NEAR_MAX = {courier = 25, taxi = 15, tow_light = 25, tow_heavy = 25, parcels = 30, parts = 50}
 M.types = {
   {id = 'courier', name = 'Food and groceries', mode = 'courier'},
@@ -55,7 +56,10 @@ end
 
 function M.bounds(id)
   if id == 'bus' then return {} end
-  local max = id == 'courier' and 8 or id == 'taxi' and 15.6 or id == 'parcels' and 100 or M.MAX_KM
+  -- Defaults stay as they are; these are only how far a player may set them (Jan, 2026-12-04). Food orders need
+  -- customer addresses, which reach about 20 km around a restaurant at most; taxi rides past 25 km go to far towns
+  -- (cargoEarth/taxifar), so a taxi may go as far as freight.
+  local max = id == 'courier' and M.COURIER_MAX_KM or id == 'parcels' and 100 or M.MAX_KM
   -- Pickup radius: address-based jobs (taxi, tow, parcels) copy every address in that radius on each refresh, so
   -- they stay local; depot-based work (freight, contracts, fuel) may look further.
   if id == 'coach' then return {nearKm = {1, 30}, minKm = {10, M.MAX_KM}, maxKm = {10, M.MAX_KM}} end

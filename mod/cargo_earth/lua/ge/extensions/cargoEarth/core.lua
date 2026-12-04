@@ -447,6 +447,8 @@ local function rules(job)
 end
 local function arrivalRadius(job)
   if job and job.kind == 'food' and S.phase == 'toPickup' then return marker.PICKUP_RADIUS end
+  -- a far town's station: its point is the middle of the building or yard, as a coach's
+  if job and job.taxi and job.to and job.to.far and S.phase == 'toDelivery' then return M.RULES.coach.arriveM end
   return rules(job).arriveM
 end
 
@@ -1227,6 +1229,10 @@ function M.generate()
           local d = row.station
           out[#out + 1] = { id = 'sight:' .. d.id, n = d.n, town = d.town, g = d.g }
         end
+        -- long rides: far towns' stations (cargoEarth/taxifar)
+        for _, d in ipairs(S.taxiFar and require('cargoEarth/taxifar').places(S.taxiFar, lat, lon, a, b) or {}) do
+          out[#out + 1] = d
+        end
         return out
       end
       S.offers = require('cargoEarth/taxi').offers(near, sights, p.lat, p.lon, M.random, roadKmFn(p), M.jobOptions('taxi'), state.seats)
@@ -1987,6 +1993,21 @@ function M.coachTick(p)
   local range = M.jobOptions('coach')
   coach.tick(S.coach, S.clock, p, range, S.cities, helper.ask)
   S.coachBoard, S.coachFrom = coach.board(S.coach, p, range)
+end
+
+-- Long taxi rides (cargoEarth/taxifar): far towns' stations from the helper while Taxi is on and the longest ride
+-- goes past taxifar.FROM_KM. (M. field: the main chunk is at Lua's 200-local limit)
+function M.taxiFarTick(p)
+  if S.mode ~= 'taxi' or S.job or not p then return end
+  local taxifar = require('cargoEarth/taxifar')
+  local range = M.jobOptions('taxi')
+  if not taxifar.wanted(range) then S.taxiFar = nil return end
+  if not S.cities then
+    local ok, data = pcall(jsonReadFile, DATA_DIR .. 'cities.json')
+    S.cities = require('cargoEarth/longhaul').cities(ok and data or nil)
+  end
+  S.taxiFar = S.taxiFar or {}
+  taxifar.tick(S.taxiFar, S.clock, p, range, S.cities, helper.ask)
 end
 
 -- The coach rides for the phone (the Bus page's Coaches list).
@@ -4019,6 +4040,7 @@ local function helperTick(p)
   local wantCameras = camerasOn() and onHelperCameras or nil
   M.busFetch(p)
   M.coachTick(p)
+  M.taxiFarTick(p)
   M.longHaulTick(p)
   radioAlive()
   askUpdate()
@@ -7040,6 +7062,7 @@ function M.settingsState()
   if id ~= 'bus' and id ~= 'coach' then
     out.jobHint = out.jobHint .. ((profile.tier and id ~= 'parcels')
       and ' Over 120 km: real towns.'
+      or id == 'taxi' and ' Over 25 km: far towns.'
       or ' Only loaded areas.')
   end
   out.dash = dash.state(M.G.vehicle and M.G.vehicle() or nil)

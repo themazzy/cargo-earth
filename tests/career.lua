@@ -490,8 +490,8 @@ test('The old jobs window writes the profile new offers use, after the phone sav
   core.setOption('minKm', 7)
   local r = core.jobOptions('courier')
   assert(r.minKm == 7 and r.maxKm == 7, 'shortest past longest drags the longest along')
-  core.setOption('maxKm', 20)
-  assert(core.jobOptions('courier').maxKm == 8, 'clamped to the profile bounds')
+  core.setOption('maxKm', 50)
+  assert(core.jobOptions('courier').maxKm == core.jobSettings.COURIER_MAX_KM, 'clamped to the profile bounds')
   core.setOption('count', 4)
   assert(s.opts.count == 4, 'other options keep their old place')
   s.mode, s.opts = 'trucking', s.optsByMode.trucking
