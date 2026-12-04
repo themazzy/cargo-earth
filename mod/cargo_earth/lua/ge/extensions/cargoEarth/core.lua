@@ -1843,7 +1843,14 @@ local function finishDelivery(force)
   if j.companyShift then
     if not employment.delivered(c, j, pay + tip) then return end
   else
-    if economy.isSettled(c, j.paymentId) then return end
+    if economy.isSettled(c, j.paymentId) then
+      -- already paid (the save after the payment came, the order's end did not): the order ends now, paid once
+      local free = dropOrder(j)
+      saveCareer()
+      syncStorage()
+      if free and not c.employment then M.generate() end
+      return
+    end
     toDebt = garage.takeForDebt(c.garage, pay + tip, 'Delivery to ' .. tostring(j.to.n))
     if not economy.post(c, pay + tip - toDebt, 'delivery', j.paymentId, j.cargoName) then return end
   end
@@ -3036,7 +3043,8 @@ local function companyStart(id, independent)
   if want == 'bus' then
     local key
     local lent = offer.coach and haul.loaners.coach or haul.loaners.bus
-    config, key = M.G.busLoanerConfig and M.G.busLoanerConfig(offer.coach)
+    -- (an 'and' here would keep only the first answer: the config, never its key)
+    if M.G.busLoanerConfig then config, key = M.G.busLoanerConfig(offer.coach) end
     preset = { model = lent.model, key = key, name = lent.name, label = lent.label }
   else
     config = M.G.freightLoanerConfig and M.G.freightLoanerConfig(preset.model, preset.key)
@@ -8168,6 +8176,7 @@ end
 
 function M.onUpdate(dtReal, dtSim)
   if M.G.fadeTick then pcall(M.G.fadeTick, dtReal) end   -- a repair's black screen always goes again
+  if M.G.pumpTick then pcall(M.G.pumpTick, dtReal) end   -- a game pump's refuel that heard nothing back says so
   require('cargoEarth/damage').tick(dtReal)
   dashTick(dtReal)
   M.freeRestoreTick()

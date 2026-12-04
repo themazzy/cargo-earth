@@ -1624,6 +1624,15 @@ test('a vehicle without the game\'s fuel module gets it back before the game pum
   replies = {failed, failed}
   gs.refuelCar({}, {any = true}, veh, 'x')
   assert(asked == 5 and filled == 2 and #sent == 2 and shown[1] and shown[1].icon == 'error')
+  -- the car never answers: after a short wait the pump says so (it used to do nothing at all)
+  bridge.requestValue = function() asked = asked + 1 end
+  gs.refuelCar({}, {any = true}, veh, 'x')
+  gamecar.pumpTick(gamecar.PUMP_WAIT_S - 1)
+  assert(#shown == 1, 'still waiting')
+  gamecar.pumpTick(2)
+  assert(#shown == 2 and shown[2].icon == 'error' and filled == 2, 'no answer: told, not refuelled')
+  gamecar.pumpTick(10)
+  assert(#shown == 2, 'told once')
   rawset(_G, 'freeroam_gasStations', had)
   rawset(_G, 'extensions', hadExt)
   rawset(_G, 'guihooks', hadHooks)
@@ -4359,6 +4368,7 @@ test('a bus shift: the lent bus, doors at every stop, the line paid and your car
   advance(core, 4)
   local shift = c.employment
   assert(shift and shift.tier == 'bus' and c.garage.car.model == 'citybus' and c.garage.car.loaner, 'the city lends a bus: ' .. tostring(s.placesMsg) .. ' ' .. tostring(shift and shift.tier) .. ' ' .. tostring(c.garage.car.model))
+  assert(c.garage.car.key == 'city', 'the bus keeps its config key')
   advance(core, 2)
   local j = s.job
   assert(j and j.bus and s.phase == 'toPickup' and j.from.n == 'Stop A')
@@ -5932,6 +5942,32 @@ test('cancelling a picked-up meal takes its weight out of the car', function()
   assert(s.phase == 'toDelivery' and boxes[1].currentVolume > 0, 'the meal is in the box')
   core.cancel()
   assert(not s.job and boxes[1].currentVolume == 0, 'cancelled: the box is empty again')
+end)
+
+test('an order whose payment was already made (saved in between) ends, paid only once', function()
+  local marker = package.loaded['cargoEarth/marker']
+  marker.PICKUP_RADIUS, marker.PICKUP_RANGE, marker.pickupDistance = 5, 250, function() return nil end
+  local core, s = fresh()
+  s.career.garage.debt = 0
+  s.fidx = food.index({restaurants = {{'r1', 50, 14, 50, 14, 'Test Pizza', 'pizza', 'Town'}}, cats = {'pizza'}, tile = 0.05},
+    function() return {{50.02, 14, 50.02, 14, 'Street 5', 'Town'}} end)
+  advance(core, 2)
+  core.phoneAction('online')
+  for _ = 1, 40 do
+    advance(core, 2)
+    if core.phoneState().screen == 'incoming' then break end
+  end
+  core.phoneAction('accept')
+  local job = s.job
+  assert(job and job.kind == 'food' and job.paymentId)
+  pose.lat, pose.lon = job.from.g[1], job.from.g[2]
+  advance(core)
+  assert(s.phase == 'toDelivery')
+  economy.post(s.career, 100, 'delivery', job.paymentId, 'paid before the order ended')
+  local money = s.career.money
+  pose.lat, pose.lon = job.to.g[1], job.to.g[2]
+  advance(core)
+  assert(s.job ~= job and s.career.money == money, 'the order ended without a second payment')
 end)
 
 test('cancelling a loaded parcel route empties the van', function()
@@ -7765,4 +7801,25 @@ test('an error in one part of the frame is logged once and the rest goes on', fu
   assert(not ok1 and not ok2 and calls == 2 and ok3 and v == 7)
   assert(core.state().tickErrs.boom and not core.state().tickErrs.fine, 'kept once for the report')
   assert(not pcall(core.guard, 'strict', function() error('x') end), 'the tests still see errors')
+end)
+
+test('a damage snapshot given up: its late file is removed later, and old games\' files once', function()
+  package.loaded['cargoEarth/damage'] = nil
+  local damage = require('cargoEarth/damage')
+  local oldFS, removed = FS, {}
+  FS = { findFiles = function() return { damage.DIR .. '123_4.json', 'settings/cargoEarth/vehicleState/77_1.json' } end,
+    removeFile = function(_, p) removed[#removed + 1] = p end, directoryCreate = function() end }
+  local result
+  local G = { playerId = function() return 1 end, vehicleState = function() return true end }   -- never answers
+  local g = { car = { name = 'x' } }
+  assert(damage.capture(G, g, function(ok) result = ok end))
+  assert(#removed == 2, 'files from earlier games swept once: ' .. #removed)
+  damage.tick(11)
+  assert(result == false and #removed == 3, 'given up after 10 s')
+  damage.tick(30)
+  assert(#removed == 3)
+  damage.tick(31)
+  assert(#removed == 4 and removed[4] == removed[3], 'removed again once a late answer could have written it')
+  FS = oldFS
+  package.loaded['cargoEarth/damage'] = nil
 end)
