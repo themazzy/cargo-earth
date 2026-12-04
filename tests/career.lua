@@ -7628,7 +7628,19 @@ test('an overhaul mends the game\'s engine failures too: reset snapshot dropped,
   st.autoIdx = fuel.index()
   fuel.addPack(st.autoIdx, { stations = { { 'g1', pose.lat, pose.lon, 'Auto Fix', 'g', 'Town' } } })
   local ok, err = pcall(function()
+    -- the capture fails (or another repair is on): nothing paid, the engine still on record
+    core.afterCapture = function() return false, 'Repair failed.' end
+    local money = st.career.money
     core.garageDo('service', 'current', 'engine')
+    assert(st.career.money == money and g.car.engineDamage and g.car.engineDamage.rings and not mended, 'nothing paid')
+    core.afterCapture = function(run) return run() end
+    -- the mend itself fails: nothing paid either
+    core.mendInPlace = function() return false end
+    core.garageDo('service', 'current', 'engine')
+    assert(st.career.money == money and g.car.engineDamage, 'nothing paid when the mend fails')
+    core.mendInPlace = function(skip, left, freshLua) mended = { skip = skip, left = left, fresh = freshLua } return true end
+    core.garageDo('service', 'current', 'engine')
+    assert(st.career.money < money, 'paid once mended')
     assert(not g.car.engineDamage and g.car.service.engine == 0, 'overhauled')
     assert(cleared >= 1 and mended and mended.fresh and mended.skip[core.OVERHAUL_SKIP] and not next(mended.skip, core.OVERHAUL_SKIP),
       'snapshot dropped, mended in place with every dent kept')

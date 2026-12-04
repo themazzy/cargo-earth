@@ -666,7 +666,10 @@ end
 -- failures it holds (worn piston rings, rod knock, a blown head gasket: the game only ever sets those, and its reset
 -- snapshot keeps them). cargoEarth/core applies the car's condition again after the reset.
 function M.clearConditionSnapshot()
-  local v = M.ownedVehicle and M.ownedVehicle() or playerVeh()
+  -- (ownedVehicle is a description of the car: its id gives the live vehicle, Codex)
+  local own = M.ownedVehicle and M.ownedVehicle()
+  local v = own and own.id and getObjectByID and getObjectByID(own.id) or nil
+  if not own then v = playerVeh() end
   if not v or not v.queueLuaCommand then return false end
   v:queueLuaCommand('if partCondition and partCondition.deleteConditionSnapshots then partCondition.deleteConditionSnapshots() end')
   return true
