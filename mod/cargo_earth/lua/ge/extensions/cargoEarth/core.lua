@@ -7764,6 +7764,7 @@ function M.onExtensionLoaded()
     if type(free) == 'table' then M.freshFree(free) end
   end
   S.freeSave = nil
+  dash.setReady(M.chosen())
   if S.loadError then problem('E', S.loadError) end
 end
 
@@ -8146,14 +8147,25 @@ function M.freeRestoreTick()
   else problem('W', 'Free play vehicle not restored: ' .. tostring(why)) end
 end
 
+-- The player has picked Career (a career is loaded) or Free play. Before that the mod stays out of the game (Jan,
+-- 2026-12-04): no dash phone in cars, no pump hook, no signs, cameras, rings or work; only the phone with its choice
+-- screen and the radio.
+function M.chosen()
+  if S.pendingCareer then return false end
+  local c = S.career
+  return (c.garage and c.garage.started) or c.play == 'free' or c.employment ~= nil or false
+end
+
 function M.onUpdate(dtReal, dtSim)
   if M.G.fadeTick then pcall(M.G.fadeTick, dtReal) end   -- a repair's black screen always goes again
   require('cargoEarth/damage').tick(dtReal)
-  dashTick(dtReal)
+  local chosen = M.chosen()
+  if dash.setReady(chosen) and chosen then M.dashCheckSoon() end
+  if chosen then dashTick(dtReal) end
   M.freeRestoreTick()
-  if S.pendingCareer then
+  if not chosen then
     stopForceWatch()
-    updateResume(dtReal)
+    if S.pendingCareer then updateResume(dtReal) end
     -- the phone's Radio works before the save is loaded: its presses, its station list and the helper's player
     S.clock = S.clock + (dtReal or 0)
     if helper.commanding() then helper.pump(S.clock) end
@@ -8344,7 +8356,7 @@ function M.onBeamNGEarthWorldReady()
   local okL, placed = pcall(uiLayout.ensure, uiLayout.gameApi(), uiLayout.gameFlag())
   if okL and placed == 'added' then say('Cargo Earth phone added.', 8)
   elseif not okL then log('W', 'cargoEarth', 'layout: ' .. tostring(placed)) end
-  if S.pendingCareer then return end
+  if not M.chosen() then return end
   S.inCareerWorld = true
   if not S.job then M.generate() end
   if S.job then gpsToTarget() end
