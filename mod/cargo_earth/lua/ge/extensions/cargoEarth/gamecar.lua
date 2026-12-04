@@ -995,12 +995,31 @@ end
 
 -- A black screen while play time passes (the game's own fade, as its career uses for teleports): title and text
 -- show on it. Returns whether the game could fade.
-function M.fade(title, text, seconds)
+-- The screen goes black and the mod brings it back itself (M.fadeTick), not the game's fade cycle: that waits for the
+-- UI to report the pause is over, and when that report never came the screen stayed black (Jan, 2026-12-04, a repair).
+local fadeLeft
+local function fadeScreen()
   local fs = ui_fadeScreen or (extensions and extensions.ui_fadeScreen)
   if not fs and extensions and extensions.load then pcall(extensions.load, 'ui_fadeScreen') fs = ui_fadeScreen or extensions.ui_fadeScreen end
-  if not fs or type(fs.cycle) ~= 'function' then return false end
-  return pcall(fs.cycle, 0.4, math.max(0.5, seconds or 1.6), 0.6, { title = title, text = text })
+  return fs
 end
+function M.fade(title, text, seconds)
+  local fs = fadeScreen()
+  if not fs or type(fs.fadeToBlack) ~= 'function' or type(fs.fadeFromBlack) ~= 'function' then return false end
+  if not pcall(fs.fadeToBlack, 0.4, { title = title, text = text }) then return false end
+  fadeLeft = 0.4 + math.max(0.5, seconds or 1.6)
+  return true
+end
+-- Each frame (cargoEarth/core onUpdate, real seconds): the black screen goes once its time is up.
+function M.fadeTick(dt)
+  if not fadeLeft then return end
+  fadeLeft = fadeLeft - (tonumber(dt) or 0)
+  if fadeLeft > 0 then return end
+  fadeLeft = nil
+  local fs = fadeScreen()
+  if fs and type(fs.fadeFromBlack) == 'function' then pcall(fs.fadeFromBlack, 0.6) end
+end
+function M.fading() return fadeLeft ~= nil end
 
 -- The game's road graph (BeamNG.Earth's traffic graph) and the road edge nearest a world point: graph, a, b, metres.
 function M.road(x, y, z)
