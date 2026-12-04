@@ -5363,6 +5363,13 @@ test('one radio for both phones: the UI page plays it while it checks in, else t
     assert(core.radioState().radio.mode == 'helper' and last():find('/v1/player/play?id=' .. two.id, 1, true))
     core.radioDo('stop')
     assert(last() == '/v1/player/stop' and not core.radioState().radio.on)
+    -- leaving the map for the main menu stops the radio (the page's player and the helper's)
+    core.radioDo('play', st)
+    assert(core.radioState().radio.on)
+    core.onClientEndMission()
+    assert(last() == '/v1/player/stop' and not core.radioState().radio.on, 'stopped on leaving the map')
+    assert(core.radioDo('page', core.radioState().radio.seq, 'playing', '').radio.on == false, 'the page hears it stopped')
+    advance(core, math.ceil(core.RADIO_PAGE_S / 0.5) + 2)   -- (the page went away with the menu)
     -- the helper failed (not running): Play on the same station tries again
     core.radioDo('play', st)
     cmds[#cmds][2](nil, 'connection refused')
