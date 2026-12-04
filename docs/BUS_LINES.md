@@ -92,8 +92,8 @@ to the bus station of a far town, one way, with all the passengers on board from
   terminal (many languages: Bus Station, ÚAN/AN, ZOB, Busbahnhof, Gare routière, Автовокзал...), 1 when it names a bus
   or a station, 0 otherwise. The mod takes a named bus station first, then a bus stop, then the railway station, a
   bus_station row with an unrelated name last; the nearest of the surest.
-- **Where to.** Far towns as for long-distance freight: Natural Earth towns of 30,000 people or more
-  (`data/cities.json`), the biggest per compass direction, 8 at a time; a town whose station box has nothing within
+- **Where to.** Far towns as for long-distance freight: towns of 5,000 people or more (Overture localities, plus Natural Earth)
+  (`data/cities.json`), spread by compass direction (bigger towns more likely), 8 at a time; a town whose station box has nothing within
   6 km of its centre gives way to the next one. The ride leaves from the surest station within *Coach station within*
   (default 15 km) of you; the helper is asked for as many boxes around you as it takes to cover that radius (9 at
   15 km in central Europe, the nearest first). The pickup marker at the start station is 60 m wide in radius (the

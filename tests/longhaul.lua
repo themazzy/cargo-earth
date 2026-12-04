@@ -19,9 +19,18 @@ local names = {}
 for _, c in ipairs(picked) do names[c.n] = true end
 assert(names.Wien and names.Berlin and names.Muenchen and not names.Brno and not names.Plzen and not names.Paris)
 assert(#longhaul.pick(cities, 50.08, 14.42, 300, 450, 2) == 2)
--- the same sector: the bigger town first (Vienna before Graz, both south-east)
-local one = longhaul.pick({cities[7], cities[1]}, 50.08, 14.42, 300, 600, 1)
-assert(one[1].n == 'Wien')
+-- the same sector: sizes are mixed, the bigger town comes more often (weight: square root of the population), and
+-- the same spot always draws the same town
+local pair = longhaul.cities({rows = {{'Big', 'XX', 48.0, 16.0, 400}, {'Small', 'XX', 48.01, 16.0, 25}}})
+local big, small = 0, 0
+for i = 0, 199 do
+  local lat, lon = 50 + (i % 20) * 0.5, 14 - math.floor(i / 20) * 0.5   -- 200 spots north-west, each its own square
+  local one = longhaul.pick(pair, lat, lon, 0, 5000, 1)
+  assert(#one == 1 and one[1].n == longhaul.pick({pair[2], pair[1]}, lat, lon, 0, 5000, 1)[1].n, 'steady per spot')
+  if one[1].n == 'Big' then big = big + 1 else small = small + 1 end
+end
+-- expected about 4:1 (sqrt 400 / sqrt 25)
+assert(big > 2 * small and small > 10, 'mixed sizes, bigger more often: ' .. big .. '/' .. small)
 
 -- the tick asks the helper, skips towns the pack covers, retries a loading town and keeps ready ones
 local asked, answers, added = {}, {}, {}

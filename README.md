@@ -120,7 +120,7 @@ rounds rather than adding more stops. Defaults and older saved settings are reta
 settings are independent.
 
 **Long hauls.** When an own-vehicle freight or company contract profile reaches past 120 km, the game picks up to
-8 real towns in that ring, spread by compass direction (a bundled Natural Earth list of towns over 30,000 people),
+8 real towns in that ring, spread by compass direction (a bundled list of towns over 5,000 people, mixed sizes),
 and the helper loads only their workplaces (warehouses, yards and stores; `/v1/sites`, cached on disk). They become
 delivery points; pickups stay near you. Workplaces are not checked for truck access (none are bundled any more): within 600 m of one,
 the phone offers **Load here** or **Hand over here** for 85 % of the pay (once a job) and no fee. Taxi, tow, parts, parcel and fuel jobs keep their
@@ -242,7 +242,7 @@ The helper fetches public Overture source data; busy areas and first visits may 
 
 ## Data attribution
 
-The mod bundles no map places. Places the helper loads come from **Overture Maps Foundation** (and OpenStreetMap through it) and keep their source metadata. The freight catalogue (`data/freight.json`: cargo, trailers, workplace types) is gameplay rules, not data about real businesses. Country borders (`data/borders.json`, for the local currency) are simplified from **Natural Earth** 1:10m admin 0 countries, which is in the public domain. Long-haul towns (`data/cities.json`) are Natural Earth 1:10m populated places, also public domain. No BeamNG game assets or proprietary runtime are included here.
+The mod bundles no map places. Places the helper loads come from **Overture Maps Foundation** (and OpenStreetMap through it) and keep their source metadata. The freight catalogue (`data/freight.json`: cargo, trailers, workplace types) is gameplay rules, not data about real businesses. Country borders (`data/borders.json`, for the local currency) are simplified from **Natural Earth** 1:10m admin 0 countries, which is in the public domain. Long-haul towns (`data/cities.json`, built by `tools/make-cities.py`) are **Overture Maps** localities of 5,000+ people (ODbL, © OpenStreetMap contributors) plus Natural Earth 1:10m populated places of 30,000+ (public domain). No BeamNG game assets or proprietary runtime are included here.
 
 Report bugs through [GitHub Issues](https://github.com/themazzy/cargo-earth/issues), with mod/helper version, reproduction steps and the relevant error excerpt. Remove home coordinates and other personal data before sharing a save or log.
 

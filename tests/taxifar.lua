@@ -61,4 +61,10 @@ assert(ride.minutes < ride.km / taxi.SPEED_KMH * 60, 'a long ride is timed at op
 -- a range starting far away leaves out the town's own places
 local local_ = function() return {{id = 'museum', n = 'Museum', g = {19.08, 72.9}}} end
 assert(#taxi.offers(near, local_, p.lat, p.lon, function(n) return n end, nil, {nearKm = 5, minKm = 100, maxKm = 300}, 4) == 0)
+-- a village with no station mapped: the ride goes to the town's centre; an old helper too
+local village = {}
+taxifar.tick(village, 0, p, range, cities, function(path, done) done({state = 'ready', stations = {}}) end)
+local centres = taxifar.places(village, p.lat, p.lon, 0, 300)
+assert(#centres == 2 and centres[1].id:find('farstation:town:', 1, true) == 1 and centres[1].far, 'town centres')
+assert(#taxifar.places(old, p.lat, p.lon, 0, 300) == 2, 'an old helper still gets town centres')
 print('Taxi long rides: wider settings, far stations, open-road timing and long fares passed')
