@@ -971,6 +971,12 @@ angular.module('beamng.apps')
   var STATE = '(function() if not cargoEarth_core then return nil end; local ok, value = pcall(cargoEarth_core.phoneState); ' +
     'if ok then return value end; return { _phoneError = tostring(value) } end)()'
   var ANSWER_WAIT = 4000 // ms: a call with no answer by then is given up, so the next one can go out
+  // cargoEarth_core.<fn>(<args>) for engineLua, guarded the same way: an error answers { _phoneError } instead of never
+  // (args: the arguments already written as Lua)
+  function guarded(fn, args) {
+    return '(function() if not cargoEarth_core then return nil end; local ok, value = pcall(cargoEarth_core.' + fn +
+      (args ? ', ' + args : '') + '); if ok then return value end; return { _phoneError = tostring(value) } end)()'
+  }
   // the careers on the start screens (resume and first run): load one, delete one (asks first)
   var SAVES_HTML =
     '<div class="cep-label" ng-if="s.saves.length">Your careers</div>' +
@@ -3080,7 +3086,8 @@ angular.module('beamng.apps')
       scope.mapGo = function (where) {
         lm.goMsg = 'Asking the GPS…'
         lm.goOk = true
-        bngApi.engineLua('cargoEarth_core and cargoEarth_core.mapGo(' + bngApi.serializeToLua(where) + ') or nil', function (r) {
+        bngApi.engineLua(guarded('mapGo', bngApi.serializeToLua(where)), function (r) {
+          if (r && r._phoneError) { note('mapGo', r._phoneError); r = null }
           scope.$evalAsync(function () {
             lm.goOk = !!(r && r.ok)
             lm.goMsg = r && r.msg ? r.msg : 'No answer from the game.'
@@ -3204,7 +3211,10 @@ angular.module('beamng.apps')
       scope.act = function (name, value) {
         scope.cancelAsk = false
         var arg = value === undefined ? '' : ', ' + bngApi.serializeToLua(value)
-        bngApi.engineLua('cargoEarth_core and cargoEarth_core.phoneAction("' + name + '"' + arg + ') or nil', apply)
+        bngApi.engineLua(guarded('phoneAction', '"' + name + '"' + arg), function (r) {
+          if (r && r._phoneError) { note('phoneAction ' + name, r._phoneError); return }   // the next poll shows the screen
+          apply(r)
+        })
       }
       // One row of buttons, no pop-up: native select pop-ups never reach the dashboard texture, and a list that scrolls on
       // its own cannot be scrolled with the holder's buttons in VR.
@@ -3654,7 +3664,7 @@ angular.module('beamng.apps')
       scope.togglePanel = function () {
         if (scope.panel) { scope.closePanel(); return }
         if (scope.menuOnly) { scope.openPanel(cargoEarthMenu.last || 'garage', undefined, true); return }
-        bngApi.engineLua('cargoEarth_core and cargoEarth_core.openMenu("toggle")', function (shown) {
+        bngApi.engineLua(guarded('openMenu', '"toggle"'), function (shown) {
           if (shown !== true) scope.$evalAsync(function () { scope.openPanel(cargoEarthMenu.last || 'garage', undefined, true) })
         })
       }
@@ -4295,11 +4305,24 @@ angular.module('beamng.apps')
       function tileFromGame(url, done) {
         var m = /[?&]z=(\d+)&x=(\d+)&y=(\d+)/.exec(url)
         if (!m) { done(400, null); return }
-        var t0 = Date.now()
+        var t0 = Date.now(), asks = 0, finished = false, askedAt = 0, waiting = false
+        var end = done
+        done = function (status, body) { if (finished) return; finished = true; end(status, body) }
+        // no answer at all (the game's side stuck): asked again; never answered for the whole wait: given up, so the map's
+        // few loading slots never stay taken for good
+        var watchdog = setInterval(function () {
+          if (finished || destroyed) { clearInterval(watchdog); return }
+          if (Date.now() - t0 > 160000) { clearInterval(watchdog); done(0, null) }
+          else if (waiting && Date.now() - askedAt > ANSWER_WAIT) poll()
+        }, 1000)
         function poll() {
-          if (destroyed) return
-          bngApi.engineLua('cargoEarth_core and cargoEarth_core.osmTile(' + m[1] + ', ' + m[2] + ', ' + m[3] + ') or nil', function (r) {
-            if (destroyed) return
+          if (destroyed || finished) return
+          var mine = ++asks
+          waiting = true; askedAt = Date.now()
+          bngApi.engineLua(guarded('osmTile', m[1] + ', ' + m[2] + ', ' + m[3]), function (r) {
+            if (destroyed || mine !== asks || finished) return
+            waiting = false
+            if (r && r._phoneError) r = {state: 'error', err: String(r._phoneError)}
             if (r && r.state === 'ok') {
               var bytes
               try { bytes = cargoEarthOsm.fromBase64(r.b64 || '') } catch (e) { done(200, null); return }
@@ -4318,7 +4341,7 @@ angular.module('beamng.apps')
       }
       scope.mapNoteClose = function () { lm.noteHidden = lm.note }
       function osmOn() { return lm.engine === 'osm' && !osmMap.failed }
-      var mapBusy = false, mapAskedAt = -Infinity
+      var mapBusy = false, mapBusyAt = 0, mapSeq = 0, mapAskedAt = -Infinity
       scope.mapZoom = function (d) {
         lm.zoom = Math.max(0, Math.min(MAP_VIEW.length - 1, lm.zoom + d))
         try { localStorage.setItem('cargoEarthMapZoom', String(lm.zoom)) } catch (e) {}
@@ -4341,17 +4364,20 @@ angular.module('beamng.apps')
         return c
       }
       function mapAsk() {
-        if (!mapOn() || mapBusy) return
         var now = Date.now()
+        if (!mapOn() || (mapBusy && now - mapBusyAt < ANSWER_WAIT)) return
         if (now - mapAskedAt < 250) return
         mapAskedAt = now
-        mapBusy = true
+        mapBusy = true; mapBusyAt = now
+        var mapMine = ++mapSeq
         var geo = osmOn()
         var sent = Date.now()
-        bngApi.engineLua('cargoEarth_core and cargoEarth_core.phoneMap(' + bngApi.serializeToLua(geo ? null : mapData.roadsKey) + ', ' +
-          (lm.stats ? 'true' : 'false') + ', ' + (geo ? 'true' : 'false') + ', ' + (lm.overview ? 'true' : 'false') + ') or nil', function (r) {
+        bngApi.engineLua(guarded('phoneMap', bngApi.serializeToLua(geo ? null : mapData.roadsKey) + ', ' +
+          (lm.stats ? 'true' : 'false') + ', ' + (geo ? 'true' : 'false') + ', ' + (lm.overview ? 'true' : 'false') + ''), function (r) {
+          if (mapMine !== mapSeq) return   // a late answer to an ask already given up
           mapBusy = false
           if (destroyed) return
+          if (r && r._phoneError) { note('phoneMap', r._phoneError); return }   // keep the last map, ask again
           if (lm.stats && r) {
             perfPush(perf.asks, Date.now() - sent)
             try { perf.bytes = JSON.stringify(r).length } catch (e) {}
