@@ -48,7 +48,7 @@ end
 function M.status() return st end
 local function unavailable(err)
   return 'Cargo Earth helper not answering on port ' .. M.PORT .. ' (' .. tostring(err)
-    .. '). Update both the mod and helper with CargoEarthSetup, then restart BeamNG.Earth.'
+    .. '). Update with CargoEarthSetup.'
 end
 -- ask again by time t (the helper was just started: no need to wait out RETRY_S)
 function M.retrySoon(t) if st.state == 'off' and t < nextAsk then nextAsk, nextCameras = t, math.min(nextCameras, t) end end
@@ -175,24 +175,24 @@ end
 
 -- One sentence on what is wrong with the helper, or nil when it answers.
 function M.describe(now)
-  if not M.enabled then return 'The Cargo Earth helper is turned off in Settings.' end
+  if not M.enabled then return 'Helper off in Settings.' end
   if st.state ~= 'off' or not st.err then return nil end
   local kind, port = st.errKind, M.PORT
   if kind == 'timeout' then
-    return string.format('The helper did not answer within %d s: it is busy or stuck. Restart it if this stays.', M.TIMEOUT_S)
+    return string.format('Helper slow (%d s). Restart it if this stays.', M.TIMEOUT_S)
   elseif kind == 'http' then
-    return 'The helper answered with an error (' .. st.err .. '). Update it with CargoEarthSetup.'
+    return 'Helper error (' .. st.err .. '). Update it with CargoEarthSetup.'
   elseif kind == 'bad' then
-    return 'The helper sent an answer the game could not read (' .. st.err .. '). Update it with CargoEarthSetup.'
+    return 'Helper answer unreadable (' .. st.err .. '). Update it with CargoEarthSetup.'
   elseif kind == 'socket' then
-    return 'The game could not open a connection to the helper (' .. st.err .. ').'
+    return 'Helper unreachable (' .. st.err .. ').'
   end
   if st.okAt then
     local mins = math.max(0, math.floor(((now or clockNow) - st.okAt) / 60))
-    return string.format('The helper stopped answering%s: it may have crashed. Start it again from BeamNG.Earth\'s Add-ons page.',
+    return string.format('Helper stopped%s. Restart it in Earth Add-ons.',
       mins >= 1 and string.format(' %d min ago', mins) or '')
   end
-  return string.format('The Cargo Earth helper is not running (nothing on port %d). Start it from BeamNG.Earth\'s Add-ons page.', port)
+  return string.format('Helper not running (port %d). Start it in Earth Add-ons.', port)
 end
 
 local function finish(data, err, now, lat, lon, onArea)

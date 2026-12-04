@@ -21,11 +21,11 @@ M.UPGRADES = {
   { id = 'bays', name = 'Parking bays', levels = { { cost = 3000, value = 2 }, { cost = 6750, value = 4 }, { cost = 13500, value = 6 } },
     text = function(v) return string.format('Room for %d more vehicles', v) end },
   { id = 'workshop', name = 'Workshop', levels = { { cost = 3750, value = 0.85 }, { cost = 9000, value = 0.7 } },
-    text = function(v) return string.format('Repairs at the headquarters cost %d %% less', math.floor((1 - v) * 100 + 0.5)) end },
+    text = function(v) return string.format('HQ repairs −%d %%', math.floor((1 - v) * 100 + 0.5)) end },
   { id = 'tank', name = 'Fuel tank', levels = { { cost = 5250, value = 0.85 } },
-    text = function(v) return string.format('Petrol and diesel at the headquarters for %d %% less', math.floor((1 - v) * 100 + 0.5)) end },
+    text = function(v) return string.format('HQ fuel −%d %%', math.floor((1 - v) * 100 + 0.5)) end },
   { id = 'office', name = 'Dispatch office', levels = { { cost = 4500, value = 1.15 }, { cost = 10500, value = 1.3 } },
-    text = function(v) return string.format('Hired drivers bring in %d %% more', math.floor((v - 1) * 100 + 0.5)) end },
+    text = function(v) return string.format('Drivers earn +%d %%', math.floor((v - 1) * 100 + 0.5)) end },
 }
 local byId = {}
 for _, u in ipairs(M.UPGRADES) do byId[u.id] = u end
@@ -38,15 +38,15 @@ M.VEHICLES = {
   { id = 'rigid', model = 'md_series', key = 'md_career_shuffleboard_cargobox', name = 'MD-Series box truck', fallback = 3700,
     text = 'Box truck business shipping' },
   { id = 'semi', model = 'us_semi', key = 'tc82_base', name = 'T-Series tractor', fallback = 5250,
-    text = 'Articulated freight; a hired driver needs one of your trailers' },
+    text = 'Trailer freight. Drivers need a trailer.' },
 }
 -- The firm's old trailers (before 2026-11-27): kept only to move old saves into your trailers (cargoEarth/trailerpool).
 M.TRAILERS = {
   { id = 'dryvan', name = 'Box trailer', price = 4500, text = 'Parcels, pallets and dry bulk' },
   { id = 'tanker', name = 'Tanker trailer', price = 6000, text = 'Milk, fuel and chemicals' },
-  { id = 'flatbed', name = 'Flatbed trailer', price = 5250, text = 'Tow jobs behind a tractor: two cars at a time. Take it out here' },
-  { id = 'cartrailer', name = 'Car trailer', price = 2500, text = 'Tow jobs behind a car with a tow hitch. Take it out here, so you need not borrow one' },
-  { id = 'smalltrailer', name = 'Small car trailer', price = 1200, text = 'Light tow jobs for small cars only. Take it out here, so you need not borrow one' },
+  { id = 'flatbed', name = 'Flatbed trailer', price = 5250, text = 'Tow 2 cars behind a tractor' },
+  { id = 'cartrailer', name = 'Car trailer', price = 2500, text = 'Tow behind a car with a hitch' },
+  { id = 'smalltrailer', name = 'Small car trailer', price = 1200, text = 'Light tows, small cars only' },
 }
 local trailerById = {}
 for _, t in ipairs(M.TRAILERS) do trailerById[t.id] = t end
@@ -137,7 +137,7 @@ function M.found(c, name, debt)
   if name == '' then name = M.defaultName(c) end
   if not economy.post(c, -M.FEE, 'firm', economy.nextId(c, 'firm'), 'Founded ' .. name) then return false, 'The payment failed.' end
   c.firm = { name = name, founded = os.date('%Y-%m-%d'), upgrades = {}, spent = M.FEE }
-  return true, name .. ' is founded. Choose its headquarters next.'
+  return true, name .. ' founded. Now pick an HQ.'
 end
 
 function M.rename(c, name)
@@ -159,13 +159,13 @@ function M.setHq(c, place, pose)
   local f = c.firm
   if not f then return false, 'Start a firm first.' end
   if type(pose) ~= 'table' or pose.camera or (pose.speed or 0) > 1.5 or not point({ pose.lat, pose.lon }) then
-    return false, 'Park your car where the headquarters should be.'
+    return false, 'Park where the HQ goes.'
   end
   if type(place) ~= 'table' or not point(place.g) then
-    return false, 'Park at a yard, a warehouse or your home garage to set up the headquarters.'
+    return false, 'Park at a yard, warehouse or home.'
   end
   local fee = f.hq and M.MOVE_FEE or 0
-  if fee > 0 and (c.money or 0) < fee then return false, string.format('Moving the headquarters costs %d CZK.', fee) end
+  if fee > 0 and (c.money or 0) < fee then return false, string.format('Moving HQ: %d CZK.', fee) end
   if fee > 0 then
     economy.post(c, -fee, 'firm', economy.nextId(c, 'firm'), 'Headquarters moved')
     f.spent = (f.spent or 0) + fee
@@ -188,7 +188,7 @@ function M.upgrade(c, id, debt)
   local f, u = c.firm, byId[id]
   if not f then return false, 'Start a firm first.' end
   if not u then return false, 'Unknown upgrade.' end
-  if not f.hq then return false, 'Choose the headquarters first.' end
+  if not f.hq then return false, 'No HQ yet.' end
   local nextLevel = u.levels[M.level(c, id) + 1]
   if not nextLevel then return false, u.name .. ' is fully built.' end
   if (debt or 0) > 0 then return false, 'Pay your debt first.' end

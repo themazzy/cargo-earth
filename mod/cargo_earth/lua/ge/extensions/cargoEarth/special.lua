@@ -9,11 +9,11 @@ local M = {}
 M.CHANCE = 0.3            -- share of freight offers that are special, when the load allows one
 M.KINDS = {
   fragile = { name = 'Fragile', bonus = 0.4, harshLoss = 8,
-    note = 'Every harsh moment costs %d %% of the load. Brake, accelerate and corner gently.' },
+    note = 'Each jolt −%d %%. Drive gently.' },
   chilled = { name = 'Chilled', bonus = 0.3, timeFactor = 0.8, lateLoss = 3,
-    note = 'It keeps cold for the time limit only: %d %% of the load spoils for every minute late.' },
+    note = '−%d %% per minute late.' },
   oversize = { name = 'Oversize', bonus = 0.5, maxKmh = 60, stepS = 10, stepLoss = 3, maxLoss = 60,
-    note = 'Escorted at up to %d km/h: every %d s faster costs %d %% of the pay.' },
+    note = 'Max %d km/h: every %d s over −%d %% pay.' },
 }
 M.ORDER = { 'fragile', 'chilled', 'oversize' }
 M.CHILLED = { milk = true, beer = true, food_dry = true, food_chilled = true }

@@ -215,7 +215,7 @@ test('describe tells a helper that never ran from one that stopped, a timeout an
   for t = 1, 400 do tick(t) end                    -- ...then nothing listens any more
   assert(client.status().state == 'off')
   local text = client.describe(400)
-  assert(text:find('stopped answering 6 min ago', 1, true) and text:find('crashed', 1, true), text)
+  assert(text:find('stopped 6 min ago', 1, true) and text:find('Restart', 1, true), text)
   client._reset()
   refuse, httpErr = false, true
   tick(0) tick(0.5) tick(1)
@@ -223,7 +223,7 @@ test('describe tells a helper that never ran from one that stopped, a timeout an
   assert(client.errorKind('timeout') == 'timeout' and client.errorKind('bad JSON') == 'bad'
     and client.errorKind('Connection refused') == 'down')
   client.configure({helper = false})
-  assert(client.describe(0):find('turned off', 1, true))
+  assert(client.describe(0):find('off in Settings', 1, true))
 end)
 
 client._reset()

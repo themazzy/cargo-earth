@@ -39,8 +39,8 @@ require('./phone-layout.cjs')(directive)
 const ons = {}
 const scope = {$evalAsync: fn => { digests++; fn() }, $watch: (name, fn) => { watches[name] = fn }, $on: (name, fn) => { if (name === '$destroy') destroy.push(fn); else ons[name] = fn }}
 directive.link(scope)
-assert(scope.busStatus({state: 'loading', progress: {queued: 2, loading: 2}}).includes('queued'))
-assert(scope.busStatus({state: 'failed'}).includes('error below'))
+assert(scope.busStatus({state: 'loading', progress: {queued: 2, loading: 2}}).includes('Queued'))
+assert(scope.busStatus({state: 'failed'}).includes('Search failed'))
 // any km from the game is rounded on the phone (a raw road length like 0.84466723609193 spilled out of the taxi offer)
 assert.equal(scope.fmt.km(0.84466723609193), '0,8 km')
 assert.equal(scope.fmt.km(12), '12 km')
@@ -48,8 +48,8 @@ assert.equal(scope.fmt.km(123.6), '124 km')
 assert.equal(scope.fmt.km(undefined), '–')
 assert(scope.busStatus({state: 'old'}).includes('Update'))
 assert(scope.busStatus({state: 'ready', lines: [], found: 6, radiusKm: 4, nearestKm: 8.25}).includes('8.3 km'))
-assert(scope.busStatus({state: 'ready', lines: [], found: 0}).includes('No usable bus routes'))
-assert(scope.busStatus({state: 'ready', lines: [{id: 1}]}).includes('Choose a line'))
+assert(scope.busStatus({state: 'ready', lines: [], found: 0}).includes('No lines here'))
+assert(scope.busStatus({state: 'ready', lines: [{id: 1}]}).includes('Pick a line'))
 scope.pdo('companyGps', 'Dlouhá \"12\"')
 assert(commands.some(command => command.includes('pcall(cargoEarth_core.placesDo, ' + JSON.stringify('companyGps') + ', ' + JSON.stringify('Dlouhá \"12\"'))))
 scope.places = null
@@ -108,7 +108,7 @@ assert(!scope.hqOpen)
 scope.setCareerView('money')
 assert(directive.template.includes('!g.fuel.station.at || !g.fuel.fill || g.fuel.fill.canCost <= 0'), 'Fuel delivery stays available at a station you cannot pay')
 assert(directive.template.includes('"Stops on the way" : "Parcel route" }}</div>'), 'Template is missing the parcel route card')
-for (const text of ['Open headquarters', 'Found the firm', 'Speed camera in', 'class="cehq"', 'Fill up']) {
+for (const text of ['Open HQ', 'Found the firm', 'Camera {{', 'class="cehq"', 'Fill up']) {
   assert(directive.template.includes(text), 'Template is missing: ' + text)
 }
 scope.setTab('home')
@@ -566,7 +566,7 @@ scope.setTab('orders')
 scope.setTab('invalid')
 assert.equal(scope.tab, 'orders')
 assert(directive.template.includes('aria-label="Phone sections"'))
-assert(directive.template.includes('Latest transactions'))
+assert(directive.template.includes('Transactions'))
 const poll = timers.find(timer => timer.interval === 250).fn
 const slow = timers.find(timer => timer.interval === 1000).fn
 scope.fold(true)
@@ -640,7 +640,7 @@ scope.retryGarage()
 pending.shift()({started: true, parts: {error: 'Unknown part', canBuy: false}})
 assert(scope.g.parts && !scope.g.parts.canBuy)
 assert.equal(scope.pageErrors.g, null)
-assert(directive.template.includes('Discard preview and restore car'))
+assert(directive.template.includes('>Discard<'))
 assert.equal(fs.readFileSync('mod/cargo_earth/lua/ge/extensions/cargoEarth/core.lua', 'utf8').match(/M\.VERSION = '([^']+)'/)[1],
   JSON.parse(fs.readFileSync('package.json', 'utf8')).version, 'core.lua VERSION matches package.json (bump both)')
 // Settings > Help: the support report carries the phone's own errors

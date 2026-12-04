@@ -92,7 +92,7 @@ function M.load(reader, path)
   for _, suffix in ipairs({'', '.backup1', '.backup2', '.legacy'}) do
     local ok, c = pcall(reader, path .. suffix)
     if ok and type(c) == 'table' and (tonumber(c.schemaVersion) or 1) > M.VERSION then
-      return nil, 'This career was saved by a newer Cargo Earth version.'
+      return nil, 'Saved by a newer version.'
     end
     if ok and valid(c) then return c, suffix ~= '' and 'Recovered career from ' .. suffix:sub(2) .. '.' or nil end
   end

@@ -77,12 +77,12 @@ end
 -- Why the car can't be insured now, or nil. ctx: { onJob, speed (m/s), own (the player sits in it) }.
 function M.buyBlock(g, car, ctx)
   ctx = ctx or {}
-  if not M.eligible(car) then return 'Only your own cars can be insured.' end
-  if M.insured(car) then return 'This car is already insured.' end
+  if not M.eligible(car) then return 'Own cars only.' end
+  if M.insured(car) then return 'Already insured.' end
   if not ctx.own then return 'Get in your car first.' end
-  if ctx.onJob then return 'Finish your current work first.' end
+  if ctx.onJob then return 'Finish your work first.' end
   if (ctx.speed or 0) > 1 then return 'Stop the car first.' end
-  if M.value(car) <= 0 then return 'The car\'s value is not known yet. Try again in a few seconds.' end
+  if M.value(car) <= 0 then return 'Value unknown yet. Try again.' end
 end
 
 -- Insures the car from `now` (play seconds) and charges its first day. Returns ok, message, charged.
@@ -91,13 +91,13 @@ function M.buy(g, career, car, ctx, now)
   if why then return false, why end
   local r = M.ensure(g)
   local day = M.hourPremium(g, car)
-  if (career.money or 0) < day then return false, string.format('Not enough money for the first hour (%d CZK).', day) end
+  if (career.money or 0) < day then return false, string.format('Not enough money (%d CZK).', day) end
   car.insured = { since = now or 0, paidUntil = (now or 0) + M.BILL_S }
   car.insCover = 0
   r.paid = r.paid + day
   if not r.cleanFrom then r.cleanFrom = now or 0 end
   note(r, 'Insured ' .. tostring(car.name or 'a car'), -day)
-  return true, string.format('%s is insured. %d CZK a week (%d CZK charged for the first hour).',
+  return true, string.format('%s insured: %d CZK/week (%d CZK now).',
     tostring(car.name or 'The car'), M.weekPremium(g, car), day), day
 end
 
@@ -105,7 +105,7 @@ function M.cancel(g, car)
   if not M.insured(car) then return false, 'This car is not insured.' end
   car.insured = nil
   note(M.ensure(g), 'Insurance ended: ' .. tostring(car.name or 'a car'), 0)
-  return true, string.format('Insurance on %s ended. Crashes already covered can still be claimed.', tostring(car.name or 'the car'))
+  return true, string.format('%s: insurance ended.', tostring(car.name or 'the car'))
 end
 
 -- The hours due since the last bill, for every insured car (cars: the one in use and the parked ones), and the
@@ -120,14 +120,14 @@ function M.bill(g, cars, now)
     if not at or at > now then sc.at = now kept[#kept + 1] = sc
     elseif now - at < M.SURCHARGE_S then kept[#kept + 1] = sc end
   end
-  if #kept < #r.surcharges then note(r, string.format('Claim surcharge ended: rate back to %g %%', math.min(M.RATE_MAX, r.rate + M.CLAIM_UP * #kept)), 0) end
+  if #kept < #r.surcharges then note(r, string.format('Surcharge over: %g %%', math.min(M.RATE_MAX, r.rate + M.CLAIM_UP * #kept)), 0) end
   r.surcharges = kept
   local due, any, names = 0, false, {}
   for _, car in ipairs(cars) do
     if M.insured(car) then
       if not M.eligible(car) then
         car.insured = nil
-        note(r, 'Insurance ended (a driver took the car): ' .. tostring(car.name or 'a car'), 0)
+        note(r, 'Insurance ended (driver took it): ' .. tostring(car.name or 'a car'), 0)
       else
         any = true
         local days = 0
@@ -152,7 +152,7 @@ function M.bill(g, cars, now)
       r.cleanFrom = r.cleanFrom + week
       if r.rate > M.RATE_MIN then
         r.rate = math.max(M.RATE_MIN, r.rate - M.CLEAN_DOWN)
-        note(r, string.format('A week without claims: rate down to %g %%', r.rate), 0)
+        note(r, string.format('No claims for a week: %g %%', r.rate), 0)
       end
     end
   end
@@ -209,7 +209,7 @@ function M.judge(hist, t, flashAt)
     end
   end
   if flashAt and t - flashAt >= 0 and t - flashAt <= M.CAMERA_S then
-    v.share, v.why = M.CUT, 'reckless driving just before the crash: claim cut in half'
+    v.share, v.why = M.CUT, 'reckless driving: claim halved'
   end
   return v
 end

@@ -18,7 +18,7 @@ local r = check({ mode = 'trucking', vehicle = { hint = 'This vehicle counts as 
 assert(r.log:find('model', 1, true) == nil and r.log:find('capsule', 1, true) and r.log:find('free parcel 12', 1, true), r.log)
 check({ mode = 'trucking', vehicle = van, helperNeeded = true, helper = { state = 'off' },
   helperText = 'The Cargo Earth helper is not running (nothing on port 47821).' }, 'helper', 'not running')
-check({ mode = 'trucking', vehicle = van, helperNeeded = true, helperOff = true }, 'helperOff', 'turned off')
+check({ mode = 'trucking', vehicle = van, helperNeeded = true, helperOff = true }, 'helperOff', 'Helper off')
 check({ mode = 'trucking', vehicle = van, helperNeeded = true, data = true, helper = { state = 'loading', loading = 3 } },
   'loading', '3 areas left')
 check({ mode = 'trucking', vehicle = van, helperNeeded = true, data = true, generated = true, stats = { pickups = 0 },
@@ -27,14 +27,14 @@ check({ mode = 'trucking', vehicle = van, helperNeeded = false, helper = { state
 check({ mode = 'trucking', vehicle = van, data = true }, 'searching')
 r = check({ mode = 'trucking', vehicle = van, helperNeeded = true, data = true, generated = true, nearKm = 15,
   stats = { pickups = 0, pairs = 0 }, helper = { state = 'ready' } }, 'empty', 'No depots within 15 km')
-assert(r.text:find('helper answered', 1, true) and r.log:find('data from helper', 1, true), r.log)
+assert(r.text:find('Helper found none', 1, true) and r.log:find('data from helper', 1, true), r.log)
 check({ mode = 'trucking', vehicle = van, data = true, generated = true, minKm = 50, maxKm = 80,
   stats = { pickups = 4, pairs = 0, noDest = 4 } }, 'filters', '50 km–80 km')
-check({ mode = 'trucking', vehicle = van, data = true, generated = true, stats = stats }, 'fit', 'free room')
+check({ mode = 'trucking', vehicle = van, data = true, generated = true, stats = stats }, 'fit', 'none fit')
 check({ mode = 'trucking', vehicle = van, data = true, generated = true, stats = { pickups = 3, pairs = 0, noDest = 0, noCargo = 3 } },
-  'fit', 'containers can take')
+  'fit', 'cargo space')
 check({ mode = 'trucking', vehicle = van, data = true, generated = true, stats = { parts = true, pairs = 0 } }, 'empty', 'parts runs')
-check({ mode = 'courier', foodRoom = 0, data = true }, 'room', 'boxes are full')
+check({ mode = 'courier', foodRoom = 0, data = true }, 'room', 'Boxes full')
 check({ mode = 'courier', helperNeeded = true, helper = { state = 'off' }, helperText = 'stopped answering' }, 'helper')
 check({ mode = 'courier', data = true, generated = true, nearKm = 3, stats = { pickups = 0, reachKm = 3 } }, 'empty',
   'No restaurants within 3 km')

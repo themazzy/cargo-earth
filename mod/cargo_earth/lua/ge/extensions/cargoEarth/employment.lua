@@ -113,11 +113,11 @@ function M.copyJobs(list)
 end
 
 function M.begin(c, offer, personal, companyGarage, mode, independent)
-  if c.employment then return false, 'Finish or end your company contract first.' end
+  if c.employment then return false, 'End your contract first.' end
   if not offer or #offer.jobs ~= (offer.jobCount or 2) then return false, 'Refresh the company board.' end
   local companyId = offer.companyId or offer.id
   local reputation = c.companies and c.companies[companyId] and c.companies[companyId].reputation or 0
-  if independent and reputation < M.INDEPENDENT_REP then return false, 'Build 20 reputation with this company to unlock independent contracts.' end
+  if independent and reputation < M.INDEPENDENT_REP then return false, 'Needs 20 reputation here.' end
   local shift = { id = economy.nextId(c, 'shift'), companyId = companyId, tier = offer.tier or 'van', companyName = offer.name, yard = offer.yard,
     jobs = M.copyJobs(offer.jobs), index = 1, completed = 0, failed = 0, quality = 0, vehicleDamage = 0, gross = 0, phase = independent and 'working' or 'preparing',
     personalGarage = personal, previousMode = mode, ownerOperator = independent == true, coach = offer.coach or nil, share = independent and 1 or M.shareFor(offer.tier or 'van', c) }

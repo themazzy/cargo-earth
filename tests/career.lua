@@ -434,7 +434,7 @@ test('Jobs settings selects profiles without changing work and saves only the re
   assert(out.rangeReset and core.jobOptions('freight_rigid').maxKm == 125)
   assert(core.jobOptions('company_rigid').maxKm == 100)
   out = core.settingsDo('jobType', 'bus')
-  assert(#out.items == 0 and out.jobHint:find('mapped'))
+  assert(#out.items == 0 and out.jobHint:find('line'))
 end)
 
 test('Long hauls: far profiles open the ring, and an unchecked far site can be handed over nearby', function()
@@ -1462,7 +1462,7 @@ test('a station sells part fills up to 25, 50 or 75 % of the tank', function()
   assert(s.career.accounts.history[1].category == 'fuel' and s.career.accounts.history[1].amount == -cost)
   fuelReport(core)
   assert(#core.garageState().fuel.partial == 0)
-  assert(core.garageDo('refuelTo', 50).msg == 'The tank is already above 50 %.' and s.career.money == money - cost)
+  assert(core.garageDo('refuelTo', 50).msg == 'Tank already over 50 %.' and s.career.money == money - cost)
 end)
 
 test('the Work screen offers fills at the pumps and Not now hides them at that station', function()
@@ -1587,7 +1587,7 @@ test('refuelling away from a station is refused; delivery works anywhere and can
   advance(core, 2)
   fuelReport(core)
   assert(not core.garageState().fuel.station.at)
-  assert(core.garageDo('refuel').msg:find('Park at a station') and tank.ratio == 0.5)
+  assert(core.garageDo('refuel').msg:find('Park at a fuel station') and tank.ratio == 0.5)
   pose.speed = 10
   assert(core.garageDo('fuelDelivery').msg == 'Stop the car.')
   pose.speed = 0
@@ -1640,7 +1640,7 @@ test('a loaner fills up on the company fuel card', function()
   advance(core, 2)
   fuelReport(core)
   assert(core.garageState().fuel.free and core.garageState().fuel.fill.cost == 0)
-  assert(core.garageDo('refuel').msg:find('company fuel card') and tank.ratio == 1 and s.career.money == 1000)
+  assert(core.garageDo('refuel').msg:find('fuel card') and tank.ratio == 1 and s.career.money == 1000)
 end)
 
 test('deliveries are rated, feed the right reputation and leave a dot on the map', function()
@@ -2218,7 +2218,7 @@ test('Taxi rejects missing, loaned, unsuitable and unverifiable passenger vehicl
   end
   freeSeats, s.freeSeats = nil, nil
   core.phoneAction('online')
-  assert(not s.phone.online and core.phoneState().taxi.hint:find('could not be verified'))
+  assert(not s.phone.online and core.phoneState().taxi.hint:find('seats not found'))
   freeSeats, s.freeSeats = 3, nil
   s.career.garage.car.loaner = true
   core.generate()
@@ -2285,7 +2285,7 @@ test('Taxi requests helper locations even with a complete restaurant pack and re
   helper.status = function() return {state = 'error', msg = 'Offline'} end
   assert(core.taxiState().search:find('Offline'), 'helper errors reach the Taxi screen')
   helper.status = function() return {state = 'loading'} end
-  assert(core.taxiState().search:find('Loading passenger'), 'search progress is specific to Taxi')
+  assert(core.taxiState().search:find('Loading rides'), 'search progress is specific to Taxi')
   helper.status, freeSeats = originalStatus, nil
 end)
 
@@ -2715,7 +2715,7 @@ test('the map\'s one-tap routes: home, headquarters, clear; not during a job', f
   local core, s = fresh()
   pose.x, pose.y, pose.z, pose.heading, pose.speed = 0, 0, 0, 0, 0
   local r = core.mapGo('home')
-  assert(not r.ok and r.msg:find('no home'), 'no home yet')
+  assert(not r.ok and r.msg:find('No home'), 'no home yet')
   s.career.home = {g = {50.01, 14.02}, name = 'Dlouha 1'}
   gps = nil
   r = core.mapGo('home')
@@ -2801,7 +2801,7 @@ test('drivers are hired by a firm with a headquarters; the office raises what th
   assert(not ok and why:find('Start a firm'))
   assert(firm.found(c, 'Kola'))
   ok, why = fleet.hire(g, c, 1)
-  assert(not ok and why:find('headquarters'))
+  assert(not ok and why:find('HQ'))
   assert(firm.setHq(c, {id = 'home', n = 'Home office', g = {50, 14}}, {lat = 50, lon = 14, speed = 0}))
   local calm = function() return 0.99 end   -- no incident
   local list = fleet.applicants(c.firm, 0, function() return 0.5 end)
@@ -3478,7 +3478,7 @@ test('a tractor gets resupply offers among its freight jobs', function()
   -- your own tractor work needs a trailer of yours on the hitch
   core.generate()
   assert(#s.offers == 0 and s.noRig, 'no trailer of yours: no freight')
-  assert(core.freightHint({}, 'semi', nil):find('home garage'), 'trailers need a home')
+  assert(core.freightHint({}, 'semi', nil):find('home'), 'trailers need a home')
   local rigs = require('cargoEarth/rigs')
   local pool = require('cargoEarth/trailerpool')
   local haulRig = rigs.haulRig
@@ -3580,7 +3580,7 @@ test('a tow job: the car goes on the trailer, slides off, is loaded again and to
   local spawned, distances, damage = 0, {}, 0
   local hitched = false
   trailers.recoverTowed = function()
-    if not hitched then return false, 'Hitch the job trailer to your vehicle first.' end
+    if not hitched then return false, 'Hitch the trailer first.' end
     distances = { 1 }
     return true
   end
@@ -3599,7 +3599,7 @@ test('a tow job: the car goes on the trailer, slides off, is loaded again and to
   local alive = true
   trailers.towedAlive = function() return alive and #distances or 0 end
   trailers.spawnRoadside = function(kind, cars) roadside = roadside + 1 distances = { 20 } alive = true return kind == 'cartrailer' and #cars == 1 end
-  trailers.towedNear = function() if nearTrailer then return true end return false, 'Park the trailer next to the broken-down car first.' end
+  trailers.towedNear = function() if nearTrailer then return true end return false, 'Park the trailer next to the car.' end
   trailers.loadTowed = function(cars) loaded = loaded + 1 distances = { 1 } return #cars == 1 end
   local here = { pose.lat, pose.lon }
   local ok, err = pcall(function()
@@ -4458,10 +4458,10 @@ test('local money: country borders, exchange rates and free exchange at the bord
   assert(s.career.currency == 'EUR' and s.career.country == 'DE')
   local state = core.phoneState()
   assert(state.currency.code == 'EUR' and state.currency.country == 'Germany' and state.money == s.career.money)
-  assert(s.log[1]:find('Money is shown in EUR', 1, true), s.log[1])
+  assert(s.log[1]:find('Money in EUR', 1, true), s.log[1])
   pose.lat, pose.lon = 49, 13
   advance(core, 30)
-  assert(s.career.currency == 'CZK' and s.log[1]:find('exchanged for free', 1, true) and s.log[1]:find('Kč', 1, true), s.log[1])
+  assert(s.career.currency == 'CZK' and s.log[1]:find('Welcome to', 1, true) and s.log[1]:find('Kč', 1, true), s.log[1])
   assert(currency.localize('+244 CZK + 24 CZK tip', 'EUR') == '+€10.00 + €0.98 tip')
   -- a saved career waiting to be resumed shows its money in its own currency
   s.pendingCareer = { money = 500, currency = 'USD', country = 'US' }
@@ -5821,7 +5821,7 @@ test('a career list that could not be written is written again before the save c
   assert(not s.saveError and disk['/settings/cargoEarth/saves.json'].slots[1].id == 1, 'the list is written on the retry')
   -- a resume that failed for a while can be tried again; an unreadable save cannot
   core.settingsDo('pause')
-  s.resumeError = 'The saved location did not load. Try again when the world is ready.'
+  s.resumeError = 'Saved location not loaded. Try again.'
   local st = core.phoneState()
   assert(st.screen == 'resume' and not st.resumeBlocked)
 end)
@@ -6313,18 +6313,18 @@ test('a save whose car mod is gone: another owned car, else a base Pigeon; the m
       { model = 'othermod', name = 'Other mod', fleetId = 3 },
       { model = 'van', name = 'Van', fleetId = 4, parkedRepair = 30 } } }
   local note = garage.fallbackCar(G, g)
-  assert(note and note:find('Mod car') and note:find('Now driving Van'), note)
+  assert(note and note:find('Mod car') and note:find('Driving Van'), note)
   assert(g.car.fleetId == 4 and g.repair == 30 and g.pendingUsed == nil)
   local kept
   for _, c in ipairs(g.parked) do if c.fleetId == 1 then kept = c end end
   assert(kept and kept.parkedRepair == 120 and #g.parked == 3, 'the missing car stays in My cars with its repairs')
   -- switching back while its mod is still gone says why
   local ok, why = garage.switchCar(G, g, 1)
-  assert(not ok and why:find('not installed'), why)
+  assert(not ok and why:find('missing mod'), why)
   -- no installed car at all: a base Pigeon stands in, worth nothing when sold
   g = { started = true, car = { model = 'modcar', name = 'Mod car' }, parked = { { model = 'othermod', name = 'Other' } } }
   note = garage.fallbackCar(G, g)
-  assert(note and note:find('stands in'), note)
+  assert(note and note:find('Using a'), note)
   assert(g.car.model == 'pigeon' and g.car.key == 'base' and g.car.standIn and #g.parked == 2)
   assert(garage.carWorth(G, g) == 0)
   garage.updateStarter(g)
