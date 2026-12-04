@@ -2148,10 +2148,10 @@ angular.module('beamng.apps')
           // the cars: a grid of pictures, details only for the tapped one (Jan)
           '<div class="cep-newgrid" ng-if="nc.kind !== \'trailers\' && newCars().length">' +
             '<button class="cep-newtile" ng-repeat-start="c in newCars() track by (c.model + \'/\' + c.key)" ' +
-              'ng-class="{on: nc.detail === (c.model + '/' + c.key)}" ng-click="nc.detail = (nc.detail === (c.model + '/' + c.key) ? null : (c.model + '/' + c.key))" aria-label="{{ c.name }}">' +
+              'ng-class="{on: nc.detail === (c.model+\'/\'+c.key)}" ng-click="nc.detail = (nc.detail === (c.model+\'/\'+c.key) ? null : (c.model+\'/\'+c.key))" aria-label="{{ c.name }}">' +
               '<span class="cep-thumb" role="img"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></span>' +
               '<b>{{ c.name }}</b><span>{{ fmt.money(c.price) }}</span><small ng-if="kindOf(c)">{{ kindOf(c).name }}</small></button>' +
-            '<div class="cep-newdetail" ng-repeat-end ng-if="nc.detail === (c.model + '/' + c.key)">' +
+            '<div class="cep-newdetail" ng-repeat-end ng-if="nc.detail === (c.model+\'/\'+c.key)">' +
               '<div class="cep-thumb big" role="img" aria-label="{{ c.name }}"><i ng-if="c.info.preview" ng-style="carPic(c)"></i></div>' +
               '<div class="cep-name" style="white-space:normal">{{ c.name }} <span class="cep-adr" style="background:var(--ok)">NEW</span></div>' +
               '<div class="cep-kind" ng-if="kindOf(c)"><b>{{ kindOf(c).name }}</b><span>{{ kindOf(c).fits }}</span></div>' +
