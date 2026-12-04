@@ -686,6 +686,9 @@ end
 
 local function spawnCareerCar(g, vehicleId, position)
   if not g.car then return true end
+  -- a career car comes only after the choice (a Load, a new career, a shift): the car is built with the phone's slot
+  -- now, not respawned for it a moment later (onUpdate turns it off again if the load fails)
+  dash.setReady(true)
   local note = garage.fallbackCar(M.G, g)   -- the saved car's vehicle mod is gone: another owned car or a Pigeon
   if note then say(note, 12) end
   local car = g.car
@@ -7780,6 +7783,7 @@ function M.onExtensionLoaded()
     if type(free) == 'table' then M.freshFree(free) end
   end
   S.freeSave = nil
+  dash.setReady(M.chosen())
   if S.loadError then problem('E', S.loadError) end
 end
 
@@ -7966,8 +7970,13 @@ end
 
 local function dashBusy()
   local G = M.G
-  return G.spawning or G.applyingParts or S.parts ~= nil or (G.partsEditorOpen and G.partsEditorOpen()) or false
+  local g = S.career and S.career.garage
+  -- also while the saved damage is going back on: a respawn now would lose it (a restore only scheduled, conditionAt,
+  -- is fine: the dash respawn schedules it again after itself)
+  local restoring = (g and (g.restoringDamage or (g.car and g.car.restorePending))) and true or false
+  return G.spawning or G.applyingParts or S.parts ~= nil or (G.partsEditorOpen and G.partsEditorOpen()) or restoring
 end
+M.dashBusy = dashBusy
 
 -- Puts the phone into the player's car (on) or takes it out, by respawning the car. opts.measure measures the car
 -- again; opts.rebuild respawns even when the phone is already in (it moved). Returns ok, why.
@@ -8162,6 +8171,15 @@ function M.freeRestoreTick()
   else problem('W', 'Free play vehicle not restored: ' .. tostring(why)) end
 end
 
+-- The player has picked Career (a career is loaded) or Free play. Before that the mod stays out of the game (Jan,
+-- 2026-12-04): no dash phone in cars, no pump hook, no signs, cameras, rings or work; only the phone with its choice
+-- screen and the radio.
+function M.chosen()
+  if S.pendingCareer then return false end
+  local c = S.career
+  return (c.garage and c.garage.started) or c.play == 'free' or c.employment ~= nil or false
+end
+
 -- One part of the frame's work, guarded: an error there each frame is logged once (and kept for the support report)
 -- and the rest goes on, above all the autosave and the save retry.
 function M.guard(key, fn, ...)
@@ -8178,11 +8196,13 @@ function M.onUpdate(dtReal, dtSim)
   if M.G.fadeTick then pcall(M.G.fadeTick, dtReal) end   -- a repair's black screen always goes again
   if M.G.pumpTick then pcall(M.G.pumpTick, dtReal) end   -- a game pump's refuel that heard nothing back says so
   require('cargoEarth/damage').tick(dtReal)
-  dashTick(dtReal)
+  local chosen = M.chosen()
+  if dash.setReady(chosen) and chosen then M.dashCheckSoon() end
+  if chosen then dashTick(dtReal) end
   M.freeRestoreTick()
-  if S.pendingCareer then
+  if not chosen then
     stopForceWatch()
-    updateResume(dtReal)
+    if S.pendingCareer then updateResume(dtReal) end
     -- the phone's Radio works before the save is loaded: its presses, its station list and the helper's player
     S.clock = S.clock + (dtReal or 0)
     if helper.commanding() then helper.pump(S.clock) end
@@ -8378,7 +8398,7 @@ function M.onBeamNGEarthWorldReady()
   local okL, placed = pcall(uiLayout.ensure, uiLayout.gameApi(), uiLayout.gameFlag())
   if okL and placed == 'added' then say('Cargo Earth phone added.', 8)
   elseif not okL then log('W', 'cargoEarth', 'layout: ' .. tostring(placed)) end
-  if S.pendingCareer then return end
+  if not M.chosen() then return end
   S.inCareerWorld = true
   if not S.job then M.generate() end
   if S.job then gpsToTarget() end

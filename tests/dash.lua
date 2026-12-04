@@ -1,4 +1,5 @@
 local dash = require('cargoEarth/dash')
+dash.setReady(true)
 local total = 0
 local function test(name, fn)
   local ok, why = pcall(fn)

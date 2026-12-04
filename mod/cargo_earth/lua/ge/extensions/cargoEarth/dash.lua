@@ -16,6 +16,15 @@
 -- The game stays in charge of everything else (flexbody, triggers, controller), exactly as for a part from a file.
 local M = {}
 local cfg_on -- set below: is the switch on
+-- Nothing is added to any car until the player has chosen Career or Free play (Jan, 2026-12-04: the mod stays out of
+-- the game before that). core.lua sets it every frame.
+local ready = false
+function M.setReady(on)
+  local was = ready
+  ready = on and true or false
+  return was ~= ready
+end
+function M.isReady() return ready end
 
 M.PART = 'cargo_earth_phone_auto'
 M.SLOT = 'cargo_earth_phone'
@@ -135,7 +144,7 @@ function M.captureLoading(objID, vehicle)
   if objID == nil then return end
   -- whatever was kept for this car no longer describes it, even when nothing new is kept
   M.dropLoaded(objID)
-  if not cfg_on() or type(vehicle) ~= 'table' then return end
+  if not ready or not cfg_on() or type(vehicle) ~= 'table' then return end
   local nodes = M.nodesOf(vehicle)
   if #nodes == 0 then return end
   if not loaded[objID] then loadedOrder[#loadedOrder + 1] = objID end
@@ -682,7 +691,7 @@ function M.install(io)
   local w = { io = io, orig = orig, enabled = true, hooks = {} }
   local function active(ioCtx)
     local model = modelOf(ioCtx)
-    return w.enabled and model and cfg.on and M.spot(model) and model or nil
+    return w.enabled and ready and model and cfg.on and M.spot(model) and model or nil
   end
   w.getPartWrapper = function(ioCtx, partName, ...)
     if not w.enabled then return orig.getPart(ioCtx, partName, ...) end

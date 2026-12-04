@@ -1595,6 +1595,44 @@ test('the game pump hook wraps refuelCar once and still refuels', function()
   rawset(_G, 'freeroam_gasStations', had)
 end)
 
+test('before Career or Free play is chosen the mod stays out of the game', function()
+  local core, s = fresh()
+  local dash = require('cargoEarth/dash')
+  s.career.garage = {started = false, inventory = {}, parked = {}, debt = 0, repair = 0}
+  s.career.play = nil
+  local hooked = 0
+  core.G.hookPumps = function() hooked = hooked + 1 return true end
+  advance(core, 40)
+  assert(not core.chosen() and not dash.isReady() and hooked == 0, 'no dash phone, no pump hook before the choice')
+  core.phoneAction('freePlay')
+  advance(core, 40)
+  assert(core.chosen() and dash.isReady(), 'Free play starts the mod')
+  s.career.play = nil
+  s.career.garage = {started = true, car = {model = 'pigeon', key = 'base', name = 'My Pigeon', config = {parts = {body = 'pigeon'}}, km = 1},
+    repair = 0, debt = 0, inventory = {}, parked = {}, priceV = 2}
+  advance(core, 40)
+  assert(core.chosen() and hooked > 0, 'a career hooks the pumps')
+  -- a saved career waiting on the resume screen is not chosen yet either
+  s.pendingCareer = copy(s.career)
+  advance(core, 2)
+  assert(not core.chosen() and not dash.isReady())
+  -- Load: the car is built with the phone's slot (dash ready at the spawn), not respawned for it afterwards
+  local spawn, readyAtSpawn = core.G.spawn, nil
+  core.G.spawn = function(...) readyAtSpawn = dash.isReady() return spawn(...) end
+  core.phoneAction('resume')
+  core.G.spawn = spawn
+  assert(readyAtSpawn == true and core.chosen(), 'ready when the career car spawns')
+  -- while the saved damage is going back on, the dash phone does not respawn the car
+  s.career.garage.restoringDamage = {car = s.career.garage.car}
+  assert(core.dashBusy(), 'no dash respawn while the saved damage goes back on')
+  s.career.garage.restoringDamage = nil
+  s.career.garage.car.restorePending = true
+  assert(core.dashBusy())
+  s.career.garage.car.restorePending = nil
+  assert(not core.dashBusy())
+  s.career.garage.restoringDamage = nil
+end)
+
 test('a vehicle without the game\'s fuel module gets it back before the game pump refuels', function()
   local gamecar = require('cargoEarth/gamecar')
   local had, hadExt, hadHooks = rawget(_G, 'freeroam_gasStations'), rawget(_G, 'extensions'), rawget(_G, 'guihooks')
