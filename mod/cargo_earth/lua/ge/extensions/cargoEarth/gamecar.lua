@@ -83,16 +83,55 @@ end
 -- The game's own pumps (stock levels and BeamNG.Earth's stations both go through freeroam/gasStations.lua refuelCar):
 -- wraps refuelCar so the career hears of a refuel before the game fills the tank. Called again every few seconds, it
 -- wraps a reloaded extension again and never wraps twice.
+--
+-- The game's refuelCar asks the vehicle for its tanks ('energyStorage' through core_vehicleBridge) and crashes on the
+-- answer when the vehicle's gameplayInterface has no fuel module registered ("Can't find module for system
+-- energyStorage", then gasStations.lua:130 bad argument to 'ipairs'; a player's report on I-76, 2026-12-04: no refuel
+-- at all). So the wrapper asks first; on that answer it registers the game's own module again on the vehicle and asks
+-- once more, and only hands over to the game once the vehicle answers with its tanks.
+M.ENERGY_REPAIR_VLUA = 'pcall(function() local gi = extensions.gameplayInterface '
+  .. 'if not (gi and gi.registerModule) then return end '
+  .. 'extensions.load("gameplayInterfaceModules/interactEnergyStorage") '
+  .. 'local m = rawget(extensions, "gameplayInterfaceModules_interactEnergyStorage") '
+  .. 'if m and m.requestRegistration then m.requestRegistration(gi) end end)'
+
+local function tanksReply(ret)
+  return type(ret) == 'table' and type(ret[1]) == 'table'
+end
+M.tanksReply = tanksReply
+
+local function pumpFailed()
+  local hooks = rawget(_G, 'guihooks')
+  if hooks and hooks.trigger then
+    pcall(hooks.trigger, 'Message', { msg = 'Refuel failed: the game cannot reach this vehicle\'s tank.',
+      category = 'refueling', icon = 'error', ttl = 8 })
+  end
+end
+
 local pumpWrapper
 function M.hookPumps(onRefuel)
   local gs = extensions and extensions.freeroam_gasStations or rawget(_G, 'freeroam_gasStations')   -- never loaded by us
   if type(gs) ~= 'table' or type(gs.refuelCar) ~= 'function' then return false end
   if gs.refuelCar == pumpWrapper then return true end
   local original = gs.refuelCar
+  local unpack = table.unpack or rawget(_G, 'unpack')
   pumpWrapper = function(station, fuelTypes, veh, ...)
     local ok, id = pcall(function() return veh and veh:getID() end)
     pcall(onRefuel, ok and id or nil, station, fuelTypes)
-    return original(station, fuelTypes, veh, ...)
+    local rest = { n = select('#', ...), ... }
+    local function refuel() return original(station, fuelTypes, veh, unpack(rest, 1, rest.n)) end
+    local bridge = ext('core_vehicleBridge')
+    if not (veh and type(veh) ~= 'number' and bridge and bridge.requestValue) then return refuel() end
+    local asked = pcall(bridge.requestValue, veh, function(ret)
+      if tanksReply(ret) then return refuel() end
+      local resent = pcall(function() veh:queueLuaCommand(M.ENERGY_REPAIR_VLUA) end)
+      local again = resent and pcall(bridge.requestValue, veh, function(ret2)
+        if tanksReply(ret2) then return refuel() end
+        pumpFailed()
+      end, 'energyStorage')
+      if not again then pumpFailed() end
+    end, 'energyStorage')
+    if not asked then return refuel() end
   end
   gs.refuelCar = pumpWrapper
   return true
