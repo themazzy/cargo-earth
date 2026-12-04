@@ -1,6 +1,6 @@
 -- cargoEarth/taxifar: far destinations for long taxi rides (a player in India asked for rides between states). The
 -- nearby helper areas reach only about 10 km, so when the taxi's longest ride goes past FROM_KM, this picks real towns
--- in that ring (data/cities.json, 5,000 people or more, as long-distance freight and coaches) and asks the helper for
+-- in that ring (data/cities.json, 2,000 people or more, as long-distance freight and coaches) and asks the helper for
 -- each town's station (/v1/stations, Overture places, worldwide): people take a taxi to the bus or railway station of a
 -- far town, or to its centre where none is mapped (villages; also with a helper from before stations). Pure rules plus a tick that is handed the helper call, so it runs without the game.
 local jobs = require('cargoEarth/jobs')

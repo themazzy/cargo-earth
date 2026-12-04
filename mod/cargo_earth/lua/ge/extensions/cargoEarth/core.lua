@@ -7080,7 +7080,7 @@ function M.settingsState()
     or profile.company and 'Per delivery, one way.'
     or id:find('tow_', 1, true) == 1 and 'Loaded distance.'
     or id == 'parcels' and 'Whole round.'
-    or id == 'coach' and 'Road km to towns of 5,000+.'
+    or id == 'coach' and 'Road km to towns of 2,000+.'
     or 'New offers only.'
   if id ~= 'bus' and id ~= 'coach' then
     out.jobHint = out.jobHint .. ((profile.tier and id ~= 'parcels')

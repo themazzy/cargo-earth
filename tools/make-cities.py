@@ -17,7 +17,7 @@ import fsspec
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-MIN_POP = 5000
+MIN_POP = 2000
 MERGE_KM = 5
 BUCKET = "https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com"
 OUT = os.path.join(os.path.dirname(__file__), "..", "mod", "cargo_earth", "lua", "ge", "extensions", "cargoEarth",

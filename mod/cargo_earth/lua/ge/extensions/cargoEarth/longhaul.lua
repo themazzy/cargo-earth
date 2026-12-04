@@ -1,6 +1,6 @@
 -- cargoEarth/longhaul: delivery points for long-distance freight. The nearby helper areas reach only about 15 km, so
 -- when a freight or contract distance setting goes far, this picks real towns in that ring (a bundled list of towns
--- of 5,000+ people, data/cities.json) and asks the helper for their workplaces (/v1/sites). They become delivery points only;
+-- of 2,000+ people, data/cities.json) and asks the helper for their workplaces (/v1/sites). They become delivery points only;
 -- pickups stay near the player. Pure rules plus a tick that is handed the helper call, so it runs without the game.
 local jobs = require('cargoEarth/jobs')
 
@@ -61,7 +61,7 @@ end
 
 -- Up to n towns whose road distance (straight x ROAD_FACTOR) is in [minKm, maxKm], spread over the compass sectors.
 -- Sizes are mixed (Jan, 2026-12-04: villages and small towns too): within a sector a town's draw is weighted by the
--- square root of its population, so a city of 1,000,000 comes about 14 times as often as a town of 5,000.
+-- square root of its population, so a city of 1,000,000 comes about 22 times as often as a town of 2,000.
 function M.pick(cities, lat, lon, minKm, maxKm, n)
   local sectors = {}
   for i = 1, M.SECTORS do sectors[i] = {} end
