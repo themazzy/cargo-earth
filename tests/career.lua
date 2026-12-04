@@ -1580,6 +1580,40 @@ test('the game pump hook wraps refuelCar once and still refuels', function()
   rawset(_G, 'freeroam_gasStations', had)
 end)
 
+test('a vehicle without the game\'s fuel module gets it back before the game pump refuels', function()
+  local gamecar = require('cargoEarth/gamecar')
+  local had, hadExt, hadHooks = rawget(_G, 'freeroam_gasStations'), rawget(_G, 'extensions'), rawget(_G, 'guihooks')
+  local replies, asked, sent, filled, shown = {}, 0, {}, 0, {}
+  local bridge = {requestValue = function(_, cb, system)
+    assert(system == 'energyStorage')
+    asked = asked + 1
+    cb(table.remove(replies, 1))
+  end}
+  rawset(_G, 'extensions', {core_vehicleBridge = bridge})
+  rawset(_G, 'guihooks', {trigger = function(_, m) shown[#shown + 1] = m end})
+  local gs = {refuelCar = function(_, _, _, extra) assert(extra == 'x') filled = filled + 1 end}
+  rawset(_G, 'freeroam_gasStations', nil)
+  _G.extensions.freeroam_gasStations = gs
+  assert(gamecar.hookPumps(function() end))
+  local veh = {getID = function() return 9 end, queueLuaCommand = function(_, cmd) sent[#sent + 1] = cmd end}
+  local failed = {failReason = 'Received unknown system "energyStorage" with request id 1'}
+  -- a healthy vehicle: one question, then the game's own refuel
+  replies = {{{{name = 'mainTank'}}}}
+  gs.refuelCar({}, {any = true}, veh, 'x')
+  assert(asked == 1 and filled == 1 and #sent == 0)
+  -- the module is missing: registered again, asked again, then refuelled
+  replies = {failed, {{{name = 'mainTank'}}}}
+  gs.refuelCar({}, {any = true}, veh, 'x')
+  assert(asked == 3 and filled == 2 and sent[1] == gamecar.ENERGY_REPAIR_VLUA)
+  -- still missing: no game refuel (it would crash), a message instead
+  replies = {failed, failed}
+  gs.refuelCar({}, {any = true}, veh, 'x')
+  assert(asked == 5 and filled == 2 and #sent == 2 and shown[1] and shown[1].icon == 'error')
+  rawset(_G, 'freeroam_gasStations', had)
+  rawset(_G, 'extensions', hadExt)
+  rawset(_G, 'guihooks', hadHooks)
+end)
+
 test('refuelling away from a station is refused; delivery works anywhere and can go on debt', function()
   local core, s = fresh()
   fuelAdapter(core)
