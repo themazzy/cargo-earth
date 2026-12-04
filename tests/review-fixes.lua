@@ -22,7 +22,7 @@ assert(r.pay == 0 and job.pay == 1000 and r.minutes == 30, 'company work: only t
 job = { haul = { tier = 'semi' }, km = 20, pickupKm = 5, pay = 1000, minutes = 60 }
 r = roadfix.apply(job, 'pickup', 13, 0, 55)
 assert(r.pay == 0 and r.minutes == 8 and job.pay == 1000, 'the pickup leg: time only')
-assert(roadfix.say('delivery', { minutes = 29, pay = 800, freeCancel = true }, 52):find('cancel this job for free', 1, true))
+assert(roadfix.say('delivery', { minutes = 29, pay = 800, freeCancel = true }, 52):find('Free cancel', 1, true))
 
 -- earthplaces: Earth's places become a helper area; pending answers wait, pages follow, a failure retries later
 local ep = require('cargoEarth/earthplaces')

@@ -361,10 +361,10 @@ end
 function M.buyNew(c, catId, home, debt)
   local e = byId[catId]
   if not e then return false, 'Unknown trailer.' end
-  if not c.home then return false, 'Trailers need a home: set your home garage first.' end
+  if not c.home then return false, 'Set a home first.' end
   if (debt or 0) > 0 then return false, 'Pay your debt first.' end
   local place = M.room(c, home) and M.homeFor(c, home)
-  if not place then return false, 'No free trailer spot. Build a bigger home or a Trailer yard.' end
+  if not place then return false, 'No free trailer spot.' end
   if (c.money or 0) < e.price then return false, string.format('Not enough money (%d CZK needed).', e.price) end
   if not economy.post(c, -e.price, 'trailer', economy.nextId(c, 'trailer'), 'New ' .. e.name:lower()) then return false, 'The payment failed.' end
   local t = add(c, e, { place = place })
@@ -451,9 +451,9 @@ end
 function M.buyUsed(c, id, home, debt)
   local l, i = M.listing(c, id)
   if not l then return false, 'That listing is gone.' end
-  if not c.home then return false, 'Trailers need a home: set your home garage first.' end
+  if not c.home then return false, 'Set a home first.' end
   if (debt or 0) > 0 then return false, 'Pay your debt first.' end
-  if not M.room(c, home) then return false, 'No free trailer spot. Build a bigger home or a Trailer yard.' end
+  if not M.room(c, home) then return false, 'No free trailer spot.' end
   if (c.money or 0) < l.price then return false, string.format('Not enough money (%d CZK needed).', l.price) end
   local e = byId[l.cat]
   if not economy.post(c, -l.price, 'trailer', economy.nextId(c, 'trailer'), 'Used ' .. e.name:lower()) then return false, 'The payment failed.' end
@@ -463,7 +463,7 @@ function M.buyUsed(c, id, home, debt)
   service.brakes = l.faults.brakes and 1700 or (1 - l.condition) * 1000
   local t = add(c, e, { km = l.km, condition = l.condition, repair = l.body or 0, paid = l.price, place = 'left',
     at = { n = l.seller.n, g = { l.seller.g[1], l.seller.g[2] }, seller = true }, service = service })
-  return true, string.format('%s bought. It waits at %s: drive there and take it, or have it delivered home.', e.name, l.seller.n), t
+  return true, string.format('%s bought. Waiting at %s.', e.name, l.seller.n), t
 end
 
 -- ===== Out and about =====

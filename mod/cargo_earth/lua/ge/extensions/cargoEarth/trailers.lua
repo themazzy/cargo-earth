@@ -182,7 +182,7 @@ end
 M.FREIGHT_LEN = 16   -- metres a company semi trailer takes behind the tractor
 -- The player's message when a trailer has no place behind them.
 function M.noRoom(why)
-  return 'No room for the trailer (' .. tostring(why) .. '). Pull forward onto open, level ground and stop again.'
+  return 'No room for the trailer (' .. tostring(why) .. '). Move to open, flat ground.'
 end
 
 function M.coupledIds(vehicleId, trailerId)
@@ -1252,19 +1252,19 @@ function M.spawnRoadside(kind, cars, wrecks)
       return true
     end
   end
-  return false, 'no free spot by the road here: move on a little and stop again'
+  return false, 'no space here: move on a bit'
 end
 
 -- Are the waiting cars near the trailer (within maxM)? True, or false and why.
 function M.towedNear(maxM)
   local trailer = obj()
-  if not trailer then return false, 'The trailer is gone. Stop again here to bring it back.' end
-  if #towed == 0 then return false, 'The broken-down car is gone. Stop again here to bring it back.' end
+  if not trailer then return false, 'Trailer gone. Stop again.' end
+  if #towed == 0 then return false, 'Car gone. Stop again.' end
   for _, tid in ipairs(towed) do
     local o = scenetree.findObjectById(tid)
-    if not o then return false, 'The broken-down car is gone. Stop again here to bring it back.' end
+    if not o then return false, 'Car gone. Stop again.' end
     if (o:getPosition() - trailer:getPosition()):length() > maxM then
-      return false, 'Park the trailer next to the broken-down car first.'
+      return false, 'Park the trailer next to the car.'
     end
   end
   return true
@@ -1300,7 +1300,7 @@ function M.recoverTowed(cars, wrecks)
   local trailer = obj()
   local player = getPlayerVehicle and getPlayerVehicle(0)
   if not (trailer and player and M.coupled(player:getID())) then
-    return false, 'Hitch the job trailer to your vehicle first.'
+    return false, 'Hitch the trailer first.'
   end
   local spots, dir = deckSpots(trailer, #cars)
   local frame = trailerFrame(trailer)
@@ -1309,18 +1309,18 @@ function M.recoverTowed(cars, wrecks)
     local car = tid and scenetree.findObjectById(tid)
     if not car then
       if not spawnCar(model, spots[i], dir, wrecks and wrecks[i], true, false, i) then
-        return false, 'Could not restore the missing car. Try again.'
+        return false, 'Car not restored. Try again.'
       end
       if tid and tid ~= towed[i] then loaded[tid], deckPose[tid], restorePose[tid] = nil, nil, nil end
     end
   end
   for i, tid in ipairs(towed) do
     local car = scenetree.findObjectById(tid)
-    if not car then return false, 'The car is unavailable. Try again.' end
+    if not car then return false, 'Car unavailable. Try again.' end
     if (car:getPosition() - frame.pos):length() > require('cargoEarth/tow').ON_BOARD_M then
       local target = centred(car, spots[i], dir)
       target.z = spots[i].z + lowestBelow(car)
-      if not moveKeep(car, target, dir) then return false, 'Could not reload the car. Try again.' end
+      if not moveKeep(car, target, dir) then return false, 'Reload failed. Try again.' end
       remember(frame, car)
       loaded[tid], lastTrailerPos = true, frame.pos
     end

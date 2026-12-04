@@ -88,7 +88,7 @@ module.exports = function auditPhoneLayout (directive) {
   assert.equal(workModes.length, 1, 'Work has one repeated job type button')
   assert(workModes[0].attrs['ng-disabled'].includes('canSwitch'), 'An active job or shift must lock its work category')
   assert(!scrollAncestor(workModes[0]), 'Work category must stay above the scroll area')
-  assert(template.includes('Finish or cancel the current job to switch.'), 'A locked switcher says why')
+  assert(template.includes('Finish your job first.'), 'A locked switcher says why')
   const jobSelect = nodes.filter(n => n.name === 'button' && n.classes.has('cep-mode-select'))
   assert.equal(jobSelect.length, 1, 'Jobs settings keeps its job type list')
   assert.equal(jobSelect[0].attrs['aria-label'], 'Job type to configure')

@@ -471,7 +471,7 @@ end
 
 function M.openParts()
   local router = ext('ui_router')
-  local failure = 'Could not open the parts editor. You can also open Vehicle Config > Parts from BeamNG’s menu.'
+  local failure = 'Parts editor failed. Use Vehicle Config > Parts.'
   if not router or not router.navigate then return false, failure end
   local id = M.playerId()
   if not M.ownsVehicleId(id) then return false, 'Sit in your career car first.' end
@@ -494,7 +494,7 @@ function M.leavePartsEditor()
   local ok, result = pcall(extensions.ui_router.navigate, 'play')
   -- The native editor can prompt to apply or discard un-applied selections before leaving.
   if ok and result and (result.success or result.reason == 'guard_blocked_exit') then return true end
-  return false, 'Use BeamNG’s Back control to leave Vehicle Config, then resume driving.'
+  return false, 'Press Back to leave Vehicle Config.'
 end
 
 function M.ownsVehicleId(id) return ownedId ~= nil and id == ownedId end

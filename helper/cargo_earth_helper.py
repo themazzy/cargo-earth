@@ -1818,7 +1818,7 @@ STREAM_LIVE_S = 10        # ... when its connection had been running at least th
 STREAM_TYPES = ("audio/", "application/ogg", "application/octet-stream")
 STREAMS = threading.BoundedSemaphore(STREAM_MAX)
 PLAYERS = ("mpv", "ffplay", "cvlc")   # outside Windows, the first one found plays
-NO_PLAYER = "no media player on this computer: install mpv, ffmpeg (ffplay) or VLC, then restart the helper"
+NO_PLAYER = "no media player: install mpv, ffmpeg or VLC, then restart the helper"
 RADIO_LOG = []            # the last radio events, for the status page (the console has them too)
 
 
@@ -2315,34 +2315,32 @@ def status_page(areas, release, port, updates=None, player=None):
             ("Python", sys.version.split()[0]),
             ("Python libraries", "missing: " + ", ".join(missing) if missing else "duckdb and fsspec found"),
             ("Areas", f"{ready} ready, {busy} loading, {len(errors)} failed" if states else
-             "none asked for yet (drive in BeamNG with Cargo Earth)"),
+             "none yet"),
             ("Downloads", f"{network.get('requests', 0)} requests, {network.get('bytes', 0) / 1048576:.1f} MiB"),
             ("Cache", f"{cache.get('bytes', 0) / 1048576:.0f} of {cache.get('limit', 0) / 1048576:.0f} MiB")]
     no_player = False
     if player:
         kind = player.available()
         no_player = not kind
-        rows.append(("Radio player", {"powershell": "Windows Media Player (through PowerShell)"}.get(kind, kind) if kind
-                     else "none found (the game's own player still works)"))
+        rows.append(("Radio player", {"powershell": "Windows Media Player"}.get(kind, kind) if kind
+                     else "none (game player only)"))
     up = updates.info() if updates else None
     if up and up["latest"]:
         rows.append(("Newest release", up["latest"] + (" (update available)" if up["helperOutdated"] else " (up to date)")))
     bad = missing or errors
-    head = ("Running, but with problems" if bad else "Running")
+    head = ("Running, with problems" if bad else "Running")
     body = "".join(f"<tr><th>{html.escape(k)}</th><td>{html.escape(v)}</td></tr>" for k, v in rows)
     notes = ""
     if missing:
-        notes += ("<p class=bad>Areas outside the bundled data can't be built without these libraries. Start the helper "
-                  "from BeamNG.Earth's Add-ons page (its Python has them), or run <code>python -m pip install duckdb "
-                  "fsspec</code>.</p>")
+        notes += ("<p class=bad>Missing libraries: start the helper from BeamNG.Earth Add-ons, or run "
+                  "<code>python -m pip install duckdb fsspec</code>.</p>")
     if up and up["helperOutdated"]:
         notes += (f"<p class=bad>Cargo Earth {html.escape(up['latest'])} is out: "
-                  f"<a href=\"{html.escape(up['page'])}\">download it from the release page</a>.</p>")
+                  f"<a href=\"{html.escape(up['page'])}\">download</a>.</p>")
     if no_player:
-        notes += (f"<p class=bad>Radio: {html.escape(NO_PLAYER)}. Without one, a station the game can't play (AAC, "
-                  "or no sound from the game's browser) stays silent.</p>")
+        notes += (f"<p class=bad>Radio: {html.escape(NO_PLAYER)}. Some stations stay silent.</p>")
     if radio_events:
-        notes += "<p>Radio, last events:</p><ul>" + "".join(f"<li>{html.escape(e)}</li>" for e in radio_events) + "</ul>"
+        notes += "<p>Radio log:</p><ul>" + "".join(f"<li>{html.escape(e)}</li>" for e in radio_events) + "</ul>"
     if errors:
         notes += "<p class=bad>Last errors:</p><ul>" + "".join(f"<li>{html.escape(e)}</li>" for e in errors[-5:]) + "</ul>"
     return f"""<!doctype html><html><head><meta charset=utf-8><meta http-equiv=refresh content=5>
@@ -2352,7 +2350,7 @@ h1{{font-size:20px}}.ok{{color:#17803d}}.bad{{color:#b42318}}th{{text-align:left
 td,th{{vertical-align:top}}code{{background:#eee;padding:1px 4px}}
 @media (prefers-color-scheme:dark){{body{{background:#1b1b1b;color:#ddd}}code{{background:#333}}.ok{{color:#5fd38a}}.bad{{color:#ff8a80}}}}</style>
 </head><body><h1>Cargo Earth helper: <span class={"bad" if bad else "ok"}>{head}</span></h1>
-<p>This page is only for checking the helper. The Cargo Earth mod talks to it by itself; keep it running while you play.</p>
+<p>Keep it running while you play.</p>
 <table>{body}</table>{notes}</body></html>""".encode()
 
 

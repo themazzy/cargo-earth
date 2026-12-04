@@ -4,7 +4,7 @@
   "types": [
     "ui.apps.categories.gameplay"
   ],
-  "description": "Your career phone: deliveries, company contracts, home garage, vehicles, progress and finances.",
+  "description": "Cargo Earth phone: jobs, map, radio.",
   "css": {
     "bottom": "60px",
     "right": "20px",

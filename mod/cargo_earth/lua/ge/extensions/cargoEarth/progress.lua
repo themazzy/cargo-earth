@@ -13,15 +13,15 @@ local ranks = {
 }
 
 -- What each rank opens, for the Progress page (only the Professional rank unlocks anything: the firm).
-M.RANK_PERKS = { Professional = 'Lets you found your own firm (with 4.0 stars and 4,500 CZK).' }
+M.RANK_PERKS = { Professional = 'Unlocks your firm (4.0 stars, 4,500 CZK).' }
 
 local milestones = {
   { id = 'family', name = 'Family meal',
-    detail = string.format('Deliver a family meal. It takes %d free slots in one box.', food.FAMILY_SLOTS) },
+    detail = string.format('Deliver a family meal (%d slots in one box).', food.FAMILY_SLOTS) },
   { id = 'batch', name = 'Batched order',
-    detail = 'Accept a second order while another is active, then deliver the second order.' },
+    detail = 'Carry 2 orders at once.' },
   { id = 'grocery', name = 'Grocery run',
-    detail = string.format('Deliver groceries. It takes %d free slots in one box and a store found by the helper.', food.GROCERY_SLOTS) },
+    detail = string.format('Deliver groceries (%d slots, helper).', food.GROCERY_SLOTS) },
 }
 
 local legacyOrderTypes = {
@@ -91,44 +91,44 @@ end
 -- vehicle you are in (left out: not known).
 M.WORK = {
   { id = 'food', mode = 'courier', name = 'Food delivery', perHour = 500,
-    what = 'Pick up a meal or groceries at a restaurant or shop and bring it to the customer before the timer runs out. Rough driving spoils food.',
-    needs = 'Any car you own. Family meals and groceries need free slots in a cargo box.' },
+    what = 'Restaurant to customer, on time. Drive smooth.',
+    needs = 'Any own car.' },
   { id = 'taxi', mode = 'taxi', name = 'Taxi rides', perHour = 550,
-    what = 'Pick up passengers near you and take them to a station, airport, hotel or sight. Comfort riders pay for a smooth ride, rush riders for a quick one. A nicer car earns up to 45 % more.',
-    needs = 'Your own car, SUV or van with a free passenger seat.' },
+    what = 'Passengers to stations, airports and hotels. Nicer car: up to +45 %.',
+    needs = 'Own car with a free seat.' },
   { id = 'bus', mode = 'bus', name = 'City bus lines', perHour = 550,
-    what = 'Take a lent city bus at the depot and drive a real line, stopping at every stop. The company pays when the line ends.',
+    what = 'Drive a real bus line, every stop.',
     needs = 'Nothing: the bus is lent.' },
   { id = 'tow', mode = 'trucking', name = 'Tow jobs', perHour = 600,
-    what = 'Load a broken-down car on a trailer and bring it to a workshop. Without a car trailer of your own you borrow one at the workshop first.',
-    needs = 'A vehicle with a tow hitch. Your own car trailer (Garage → Trailers) saves the trip to borrow one.' },
+    what = 'Broken-down car to a workshop, on a trailer.',
+    needs = 'Tow hitch.' },
   { id = 'company', mode = 'trucking', name = 'Company contracts', perHour = 630,
-    what = 'Take a company van, box truck or tractor at its yard, make two deliveries and bring it back. The company pays the fuel and repairs and keeps a share.',
-    needs = 'Nothing for the van. Box trucks after {van} van hauls, tractors after {rigid} box truck hauls.' },
+    what = 'Company vehicle, 2 deliveries, back to the yard.',
+    needs = 'Van: none. Box truck: {van} van hauls. Tractor: {rigid} box truck hauls.' },
   { id = 'parts', mode = 'trucking', name = 'Parts runs', perHour = 580, kind = 'suv',
-    what = 'Load car parts at a parts supplier and bring them to a repair workshop.',
-    needs = 'Your own SUV or pickup with cargo boxes.' },
+    what = 'Car parts to workshops.',
+    needs = 'Own SUV or pickup with boxes.' },
   { id = 'parcel', mode = 'trucking', name = 'Parcel routes', perHour = 800, kind = 'van',
-    what = 'Load parcels at a depot and drop them at 4 to 7 addresses in turn.',
-    needs = 'Your own van with cargo boxes.' },
+    what = 'Depot to 4–7 addresses.',
+    needs = 'Own van with boxes.' },
   { id = 'van', mode = 'trucking', name = 'Van freight', perHour = 720, kind = 'van',
-    what = 'Carry goods from one company to another. Counts toward the box truck unlock.',
-    needs = 'Your own van with cargo boxes.' },
+    what = 'Company to company. Unlocks box trucks.',
+    needs = 'Own van with boxes.' },
   { id = 'rigid', mode = 'trucking', name = 'Box truck freight', perHour = 1150, kind = 'rigid', tier = 'rigid',
-    what = 'Business shipping between companies. Counts toward the tractor unlock.',
-    needs = 'Your own box truck with a cargo box, after {van} van hauls (own or company).' },
+    what = 'Company to company. Unlocks tractors.',
+    needs = 'Own box truck, after {van} van hauls.' },
   { id = 'semi', mode = 'trucking', name = 'Tractor freight and tanker runs', perHour = 1400, kind = 'semi', tier = 'semi',
-    what = 'Pull your own trailer between companies, or bring fuel to real fuel stations in your tanker. The pay follows how much you load.',
-    needs = 'Your own tractor and a trailer of yours (they park at home), after {rigid} box truck hauls (own or company).' },
+    what = 'Trailer freight and fuel runs. Pay by load.',
+    needs = 'Own tractor and trailer, after {rigid} box truck hauls.' },
   { id = 'independent', mode = 'trucking', name = 'Independent contracts',
-    what = 'Drive a company contract in your own vehicle and keep all the pay.',
-    needs = '20 reputation with that company: about 2 clean contracts.' },
+    what = 'Contracts in your own vehicle. Keep all pay.',
+    needs = '20 reputation with the company.' },
   { id = 'firm', name = 'Your firm',
-    what = 'A headquarters at a real yard, with parking bays, a workshop, a fuel tank and a dispatch office to upgrade. It buys new vehicles; its yard holds 6 of your trailers.',
-    needs = 'Professional rank (30 deliveries), 4.0 stars over 5 ratings, no debt and 4,500 CZK.' },
+    what = 'HQ with bays, workshop, fuel tank and office. Buys new vehicles.',
+    needs = 'Professional rank, 4.0 stars, no debt, 4,500 CZK.' },
   { id = 'drivers', name = 'Hired drivers',
-    what = 'Drivers work your parked vehicles while you play. After their wage they bring in about 100 CZK an hour in a car, 300 in a van, 500 in a box truck and 900 in a tractor.',
-    needs = 'Your firm with a headquarters, 350 CZK per hire and a vehicle for each.' },
+    what = 'Drivers work your parked vehicles. ~100–900 CZK/h.',
+    needs = 'Firm with HQ, 350 CZK per hire.' },
 }
 
 -- company van contracts share the van's experience
@@ -147,7 +147,7 @@ function M.workTypes(career, facts)
         semi = 'You own no tractor.' })[w.kind]
     elseif w.kind and facts.boxless and facts.boxless[w.kind] then
       ready, missing = false, 'Your ' .. ({ suv = 'SUV or pickup', van = 'van', rigid = 'box truck' })[w.kind]
-        .. ' has no room in cargo boxes. Fit them in Garage, Parts.'
+        .. ': no cargo boxes.'
     end
     if w.tier == 'rigid' and van < VAN_GOAL then
       ready, missing = false, string.format('Van hauls: %d of %d.', van, VAN_GOAL)
@@ -158,7 +158,7 @@ function M.workTypes(career, facts)
     local now = (w.id == 'taxi' or w.id == 'tow') and facts[w.id]
     if now and not now.ready then ready, missing = false, now.why end
     if w.id == 'independent' and not facts.independent then
-      ready, missing = false, 'No company trusts you that far yet.'
+      ready, missing = false, 'Not trusted yet.'
     elseif w.id == 'firm' and not facts.firm then
       -- no firm yet: available to found once every requirement is met
       ready = facts.firmReq ~= nil and #facts.firmReq > 0
