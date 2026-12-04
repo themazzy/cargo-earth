@@ -299,20 +299,26 @@ function M.state(car, factor)
 end
 
 -- Service `ids` (a list, or nil for everything due or soon due). Returns ok, message, cost.
-function M.service(c, car, ids, factor, where)
-  if not car then return false, 'There is no car to service.' end
+-- What a service of `ids` (nil: everything due or soon) covers and costs: list, cost, names. nil when nothing.
+function M.quote(car, ids, factor)
   local list = {}
   if ids then
     for _, id in ipairs(ids) do if byId[id] then list[#list + 1] = id end end
   else
     for _, row in ipairs(M.state(car).items) do if row.soon then list[#list + 1] = row.id end end
   end
-  if #list == 0 then return false, 'Nothing needs a service yet.' end
+  if #list == 0 then return nil end
   local cost, names = 0, {}
   for _, id in ipairs(list) do
     cost = cost + M.cost(car, id, factor)
     names[#names + 1] = byId[id].name:lower()
   end
+  return list, cost, names
+end
+function M.service(c, car, ids, factor, where)
+  if not car then return false, 'There is no car to service.' end
+  local list, cost, names = M.quote(car, ids, factor)
+  if not list then return false, 'Nothing needs a service yet.' end
   if (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK needed).', cost) end
   local label = string.format('%s: %s%s', car.name or 'Car', table.concat(names, ', '), where and (' at ' .. where) or '')
   if not economy.post(c, -cost, 'upkeep', economy.nextId(c, 'upkeep'), label) then return false, 'The payment failed.' end

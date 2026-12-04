@@ -7628,6 +7628,11 @@ test('an overhaul mends the game\'s engine failures too: reset snapshot dropped,
   st.autoIdx = fuel.index()
   fuel.addPack(st.autoIdx, { stations = { { 'g1', pose.lat, pose.lon, 'Auto Fix', 'g', 'Town' } } })
   local ok, err = pcall(function()
+    -- not enough money: nothing mended in the game either
+    st.career.money = 10
+    core.garageDo('service', 'current', 'engine')
+    assert(not mended and cleared == 0 and g.car.engineDamage.rings, 'no free mend without the money')
+    st.career.money = 5000
     -- the capture fails (or another repair is on): nothing paid, the engine still on record
     core.afterCapture = function() return false, 'Repair failed.' end
     local money = st.career.money

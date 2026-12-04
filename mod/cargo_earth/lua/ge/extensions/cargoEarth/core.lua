@@ -6005,8 +6005,18 @@ local function garageService(id, item)
   local ed = car == g.car and type(car.engineDamage) == 'table' and car.engineDamage
   if ed and (ed.rings or ed.knock or ed.gasket) and M.overhauls(car, ids) then
     if M.mending() then return garageSay(false, 'Repair in progress.') end
+    -- the money first: a car mended in the game and then not paid for would get its crash damage fixed free (Codex)
+    local function affordable()
+      local _, cost = upkeep.quote(car, ids, factor)
+      if cost and (c.money or 0) < cost then return false, string.format('Not enough money (%d CZK needed).', cost) end
+      return true
+    end
+    local can, why = affordable()
+    if not can then return garageSay(false, why) end
     return garageSay(M.afterCapture(function()
       if g.car ~= car then return false end
+      local okMoney, whyMoney = affordable()
+      if not okMoney then return false, whyMoney end
       if not M.overhaulMend() then return false, 'Repair failed.' end
       return finish()
     end))
