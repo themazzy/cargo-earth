@@ -1,0 +1,41 @@
+name: Tests
+
+# The mod's Lua and phone tests, the helper's tests and luacheck, on every pull request and push to dev/main.
+# (Only the game can check what the tests stub: see the in-game checklist in each release's notes.)
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Mod tests (Lua through fengari, phone UI)
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Helper tests
+        run: python -m unittest discover -s tests -p helper_test.py
+      - uses: leafo/gh-actions-lua@v10
+        with:
+          luaVersion: '5.1'
+      - uses: leafo/gh-actions-luarocks@v4
+      - name: luacheck (fails on errors; warnings are listed)
+        run: |
+          luarocks install luacheck
+          set +e
+          luacheck mod/cargo_earth/lua --config .luacheckrc
+          rc=$?
+          [ "$rc" -le 1 ] || exit "$rc"

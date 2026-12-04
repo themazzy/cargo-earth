@@ -24,7 +24,7 @@ for (const file of fs.readdirSync('mod/cargo_earth/lua/vehicle/extensions/cargoE
   lua.lua_pop(L, 1)
 }
 console.log('Lua syntax: all career modules compile')
-run(`package.path = '${extensions}/?.lua;' .. package.path`, 'test-path')
+run(`package.path = '${extensions}/?.lua;' .. package.path; CARGO_EARTH_TESTS = true`, 'test-path')
 run(fs.readFileSync('tests/helper.lua', 'utf8'), 'tests/helper.lua')
 run(fs.readFileSync('tests/offerwhy.lua', 'utf8'), 'tests/offerwhy.lua')
 run(fs.readFileSync('tests/insurance.lua', 'utf8'), 'tests/insurance.lua')

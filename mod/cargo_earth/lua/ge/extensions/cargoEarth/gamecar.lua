@@ -108,6 +108,20 @@ local function pumpFailed()
   end
 end
 
+-- A pump's question to the car with no answer (the car gone, its Lua stuck): told after this long, not silence.
+M.PUMP_WAIT_S = 4
+local pumpAsks = {}
+function M.pumpTick(dt)
+  for i = #pumpAsks, 1, -1 do
+    local p = pumpAsks[i]
+    if p.done then table.remove(pumpAsks, i)
+    else
+      p.left = p.left - (tonumber(dt) or 0)
+      if p.left <= 0 then p.done = true table.remove(pumpAsks, i) pumpFailed() end
+    end
+  end
+end
+
 local pumpWrapper
 function M.hookPumps(onRefuel)
   local gs = extensions and extensions.freeroam_gasStations or rawget(_G, 'freeroam_gasStations')   -- never loaded by us
@@ -122,16 +136,22 @@ function M.hookPumps(onRefuel)
     local function refuel() return original(station, fuelTypes, veh, unpack(rest, 1, rest.n)) end
     local bridge = ext('core_vehicleBridge')
     if not (veh and type(veh) ~= 'number' and bridge and bridge.requestValue) then return refuel() end
+    local ask = { left = M.PUMP_WAIT_S }
     local asked = pcall(bridge.requestValue, veh, function(ret)
-      if tanksReply(ret) then return refuel() end
+      if ask.done then return end
+      if tanksReply(ret) then ask.done = true return refuel() end
+      ask.left = M.PUMP_WAIT_S   -- asked again after the repair: its own wait
       local resent = pcall(function() veh:queueLuaCommand(M.ENERGY_REPAIR_VLUA) end)
       local again = resent and pcall(bridge.requestValue, veh, function(ret2)
+        if ask.done then return end
+        ask.done = true
         if tanksReply(ret2) then return refuel() end
         pumpFailed()
       end, 'energyStorage')
-      if not again then pumpFailed() end
+      if not again then ask.done = true pumpFailed() end
     end, 'energyStorage')
     if not asked then return refuel() end
+    if not ask.done then pumpAsks[#pumpAsks + 1] = ask end
   end
   gs.refuelCar = pumpWrapper
   return true
@@ -631,7 +651,10 @@ local function addConfig(out, c, model, key)
   local agg = type(c.aggregates) == 'table' and c.aggregates or {}
   local value = tonumber(c.Value) or tonumber(c.value)
   if not value and type(agg.Value) == 'table' then value = tonumber(agg.Value.min) end
-  local name = (c.Name or model) .. (c.Configuration and (' ' .. c.Configuration) or '')
+  -- (some configs already carry their configuration in Name: not twice, player report 2026-12-04)
+  local base, conf = tostring(c.Name or model), c.Configuration
+  local name = base
+  if type(conf) == 'string' and conf ~= '' and not base:find(conf, 1, true) then name = base .. ' ' .. conf end
   local typ = c.Type
   if not typ and type(agg.Type) == 'table' then typ = next(agg.Type) end
   local style = c['Body Style']
