@@ -8517,6 +8517,9 @@ function M.onPartsTreeConfigChanged(_, respawn)
 end
 
 function M.onClientEndMission()
+  -- back to the main menu (or on to another map): the radio stops in both players (the UI page's player lives on
+  -- with the page, and the helper's would be kept alive by onUpdate)
+  pcall(M.radioDo, 'stop')
   require('cargoEarth/signs').forget()
   dash.forgetLoaded()
   dash.forget()
