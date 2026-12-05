@@ -97,6 +97,15 @@ end
 -- The used-car market sorts a config (not yet spawned) by the same kinds, from what the game's vehicle list says: the
 -- model, its "Body Style" and the config's name. A tractor is told by its name here (the fifth wheel is only known once
 -- it has spawned). nil for what the market doesn't sell (buses and the like).
+local TRUCK_WORDS = { 'truck', 'lorry', 'camion', 'lkw' }
+local NOT_TRUCK_WORDS = { 'light', 'mini', 'monster', 'kei', 'toy' }
+function M.truckStyle(s)
+  s = type(s) == 'string' and s:lower() or ''
+  for _, w in ipairs(NOT_TRUCK_WORDS) do if s:find(w, 1, true) then return false end end
+  for _, w in ipairs(TRUCK_WORDS) do if s:find(w, 1, true) then return true end end
+  return false
+end
+
 M.KIND_ORDER = { 'car', 'suv', 'van', 'rigid', 'semi' }
 M.KIND_NAMES = { car = 'Car', suv = 'SUV or pickup', van = 'Van', rigid = 'Box truck', semi = 'Tractor' }
 local RIGID_WORDS = { 'box', 'cargo', 'flatbed', 'dump', 'tipper', 'mixer', 'tank', 'plow', 'ramp', 'crane', 'rollback',
@@ -114,7 +123,11 @@ function M.configClass(model, style, name)
   if s:find('semi', 1, true) or s:find('tractor', 1, true) then return 'semi' end
   if model == 'md_series' or model == 'midtruck' or s:find('box truck', 1, true) then return 'rigid' end
   if model == 'van' or (s:find('van', 1, true) and not s:find('minivan', 1, true)) then return 'van' end
-  return M.bodyClass(model, style)
+  -- any other truck body ("Expedition Truck", "Dump Truck", "Fire Truck", a modded "Lorry"...) is a rigid truck; a
+  -- pickup ("Pickup Truck"), a light, mini or monster truck stays a car body
+  local kind = M.bodyClass(model, style)
+  if kind == 'car' and M.truckStyle(s) then return 'rigid' end
+  return kind
 end
 
 -- What kind of vehicle this is: 'semi' (a tractor), 'rigid' (a box truck), 'van', 'suv' (an SUV or a pickup) or
@@ -138,6 +151,7 @@ function M.hasFifthWheel(vehicle)
   return false
 end
 
+M.TRUCK_KG = 5500   -- the heaviest stock pickups and vans weigh about 3.5 t
 function M.carrier(vehicle)
   if not vehicle then return end
   if M.hasFifthWheel(vehicle) then return 'semi' end
@@ -146,6 +160,9 @@ function M.carrier(vehicle)
   -- the same rules as the used-car market's listings (configClass), so a listing gets the work it advertises
   local kind = M.configClass(vehicle.model, vehicle.bodyStyle)
   if kind == 'semi' then return 'rigid' end
+  -- a heavy vehicle the style doesn't name as a truck (a mod with no or an odd Body Style): that heavy empty, no car
+  local weight = type(vehicle.specs) == 'table' and tonumber(vehicle.specs.weight)
+  if (kind == 'car' or kind == 'suv') and weight and weight >= M.TRUCK_KG then return 'rigid' end
   return kind or M.bodyClass(vehicle.model, vehicle.bodyStyle)
 end
 

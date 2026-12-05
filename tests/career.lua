@@ -6303,6 +6303,15 @@ test('used-car market: every vehicle kind has eight listings at cheap, middle an
   assert(haul.carrier({ model = 'modvan', bodyStyle = 'Van' }) == 'van')
   assert(haul.carrier({ model = 'modtruck', bodyStyle = 'Box Truck' }) == 'rigid')
   assert(haul.carrier({ model = 'covet', bodyStyle = 'Minivan' }) == 'car')
+  -- any truck body is a rigid truck (a modded box truck reported as 'Expedition Truck', player report 2026-12-05)
+  assert(haul.carrier({ model = 'modtruck', bodyStyle = 'Expedition Truck' }) == 'rigid')
+  assert(haul.configClass('modtruck', 'Dump Truck', 'Tipper') == 'rigid')
+  assert(haul.carrier({ model = 'modpickup', bodyStyle = 'Pickup Truck' }) == 'suv')
+  assert(haul.carrier({ model = 'modkei', bodyStyle = 'Mini Truck' }) == 'car')
+  -- a heavy mod with no telling style is no car; a light one stays a car; a bus stays as it was
+  assert(haul.carrier({ model = 'modlorry', specs = { weight = 7200, power = 300 } }) == 'rigid')
+  assert(haul.carrier({ model = 'modsedan', bodyStyle = 'Sedan', specs = { weight = 1500, power = 150 } }) == 'car')
+  assert(haul.carrier({ model = 'citybus', bodyStyle = 'Bus', specs = { weight = 12000, power = 300 } }) == 'car')
   local configs = {}
   local function add(model, style, n, typ)
     for i = 1, n do
