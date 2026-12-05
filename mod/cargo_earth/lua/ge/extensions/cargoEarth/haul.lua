@@ -171,7 +171,7 @@ function M.carrier(vehicle)
   if type(vehicle.model) ~= 'string' or vehicle.model == 'unicycle' then return end
   if vehicle.model == 'us_semi' then return 'rigid' end   -- no fifth wheel: a box, flatbed or dump body
   -- the same rules as the used-car market's listings (configClass), so a listing gets the work it advertises
-  local weight = type(vehicle.specs) == 'table' and vehicle.specs.weight or nil
+  local weight = vehicle.weight or type(vehicle.specs) == 'table' and vehicle.specs.weight or nil
   local kind = M.configClass(vehicle.model, vehicle.bodyStyle, nil, weight)
   if kind == 'semi' then return 'rigid' end
   return kind or M.bodyClass(vehicle.model, vehicle.bodyStyle)

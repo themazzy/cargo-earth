@@ -6347,6 +6347,7 @@ test('used-car market: every vehicle kind has eight listings at cheap, middle an
   end
   -- the market and a spawned vehicle agree for a heavy mod with no telling style (Codex, PR 273)
   assert(haul.configClass('modlorry', nil, 'Lorry', 7200) == 'rigid')
+  assert(haul.carrier({ model = 'modlorry', weight = 7200 }) == 'rigid', 'weight known without power')
   local configs = {}
   local function add(model, style, n, typ)
     for i = 1, n do

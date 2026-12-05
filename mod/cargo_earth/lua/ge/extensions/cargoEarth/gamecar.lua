@@ -223,6 +223,18 @@ local function specsOf(model, config)
   return { power = power, weight = weight }
 end
 
+-- Empty weight (kg) of this config on its own (the class rules need it even when the game lists no power)
+local function weightOf(model, config)
+  local i = infoOf(model, config)
+  local c = i and i.config
+  if type(c) ~= 'table' then return nil end
+  local w = tonumber(c.Weight)
+  if not w and type(c.aggregates) == 'table' and type(c.aggregates.Weight) == 'table' then
+    w = tonumber(c.aggregates.Weight.min)
+  end
+  return w and w > 0 and w or nil
+end
+
 local function describe(v, d)
   if not d then return nil end
   local vdata, config = d.vdata or {}, d.config or {}
@@ -230,7 +242,7 @@ local function describe(v, d)
   if not model then model = v and v.getJBeamFilename and v:getJBeamFilename() or nil end
   return { model = model, slotPartMap = vdata.slotPartMap, tree = config.partsTree, ioCtx = d.ioCtx,
     id = v and v:getID(), data = d, config = config, bodyStyle = bodyStyle(model, config),
-    specs = specsOf(model, config) }
+    specs = specsOf(model, config), weight = weightOf(model, config) }
 end
 
 function M.vehicle() return describe(playerVeh(), vehData()) end
