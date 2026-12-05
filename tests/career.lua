@@ -6303,6 +6303,51 @@ test('used-car market: every vehicle kind has eight listings at cheap, middle an
   assert(haul.carrier({ model = 'modvan', bodyStyle = 'Van' }) == 'van')
   assert(haul.carrier({ model = 'modtruck', bodyStyle = 'Box Truck' }) == 'rigid')
   assert(haul.carrier({ model = 'covet', bodyStyle = 'Minivan' }) == 'car')
+  -- any truck body is a rigid truck (a modded box truck reported as 'Expedition Truck', player report 2026-12-05)
+  assert(haul.carrier({ model = 'modtruck', bodyStyle = 'Expedition Truck' }) == 'rigid')
+  assert(haul.configClass('modtruck', 'Dump Truck', 'Tipper') == 'rigid')
+  assert(haul.carrier({ model = 'modpickup', bodyStyle = 'Pickup Truck' }) == 'suv')
+  assert(haul.carrier({ model = 'modkei', bodyStyle = 'Mini Truck' }) == 'car')
+  -- a heavy mod with no telling style is no car; a light one stays a car; a bus stays as it was
+  assert(haul.carrier({ model = 'modlorry', specs = { weight = 7200, power = 300 } }) == 'rigid')
+  assert(haul.carrier({ model = 'modsedan', bodyStyle = 'Sedan', specs = { weight = 1500, power = 150 } }) == 'car')
+  assert(haul.carrier({ model = 'citybus', bodyStyle = 'Bus', specs = { weight = 12000, power = 300 } }) == 'car')
+  -- every stock 0.40 truck body style lands in its class (the game's own configs, read 2026-12-05)
+  local stock = {
+    { 'percheron', 'Fifth Wheel Truck', 'l370_4x2_fifthwheel_A', 7461, 'semi' },
+    { 'md_series', 'Fifth Wheel Truck ', 'md_70_fifthwheel', 6136, 'semi' },
+    { 'us_semi', 'Fifth Wheel Truck ', 't82_base', 6931, 'semi' },
+    { 'us_semi', 'Logging Truck', 't83s_logging', 8586, 'rigid' },
+    { 'us_semi', 'JATO truck', 't82_ramplow', 8101, 'rigid' },
+    { 'us_semi', 'Box Truck', 'tc82s_cargobox', 10556, 'rigid' },
+    { 'percheron', 'Flatbed Truck', 's310_4x2_flatbed_M', 9101, 'rigid' },
+    { 'percheron', 'Mixer Truck', 's310_6x6_mixer_A', 12196, 'rigid' },
+    { 'percheron', 'Tanker Truck', 's410_6x4_tanker_M', 11326, 'rigid' },
+    { 'percheron', 'Box Truck', 's310_4x2_box_A', 10161, 'rigid' },
+    { 'pickup', 'Flatbed', 'd45_diesel_rollback_M', 4111, 'rigid' },
+    { 'pickup', 'Box Truck', 'd45_cargobox_A', 3556, 'rigid' },
+    { 'pickup', 'Ambulance', 'd45_ambulance_A', 3706, 'van' },
+    { 'pickup', 'Pickup', 'd15_4wd_A', 2056, 'suv' },
+    { 'van', 'Box Truck', 'deliverytruck', 3541, 'rigid' },
+    { 'van', 'Chassis Cab', 'h45_chassiscab', 2696, 'van' },
+    { 'van', 'Ambulance', 'ambulance', 3656, 'van' },
+    { 'md_series', 'Ambulance', 'md_60_ambulance', 6591, 'rigid' },
+    { 'md_series', 'Pickup', 'md_70_pickup', 5311, 'rigid' },
+    { 'nine', 'Van', 'nine_van_standard', 1061, 'car' },
+    { 'nine', 'Pickup', 'nine_pickup', 1131, 'suv' },
+    { 'lansdale', 'Minivan', '25_base_A', 1551, 'car' },
+    { 'fullsize', 'Limousine', 'limo_base', 2416, 'car' },
+    { 'roamer', 'SUV', 'adventure', 2176, 'suv' },
+    { 'dumptruck', 'Haul Truck', 'quarry', 33586, 'rigid' },
+    { 'md_series', 'Bus', 'md_60_schoolbus', 7446, nil },
+  }
+  for _, r in ipairs(stock) do
+    local got = haul.configClass(r[1], r[2], r[3], r[4])
+    assert(got == r[5], r[1] .. ' ' .. r[2] .. ': ' .. tostring(got))
+  end
+  -- the market and a spawned vehicle agree for a heavy mod with no telling style (Codex, PR 273)
+  assert(haul.configClass('modlorry', nil, 'Lorry', 7200) == 'rigid')
+  assert(haul.carrier({ model = 'modlorry', weight = 7200 }) == 'rigid', 'weight known without power')
   local configs = {}
   local function add(model, style, n, typ)
     for i = 1, n do
