@@ -661,7 +661,9 @@ local function addConfig(out, c, model, key)
   if type(style) ~= 'string' and type(agg['Body Style']) == 'table' then style = next(agg['Body Style']) end
   local fuelType = c['Fuel Type']
   if type(fuelType) ~= 'string' and type(agg['Fuel Type']) == 'table' then fuelType = next(agg['Fuel Type']) end
-  out[#out + 1] = { model = model, key = key, name = name, brand = c.Brand, value = value, type = typ,
+  local weight = tonumber(c.Weight)
+  if not weight and type(agg.Weight) == 'table' then weight = tonumber(agg.Weight.min) end
+  out[#out + 1] = { model = model, key = key, name = name, brand = c.Brand, value = value, type = typ, weight = weight,
     bodyStyle = type(style) == 'string' and style or nil, fuel = type(fuelType) == 'string' and fuelType or nil }
 end
 
