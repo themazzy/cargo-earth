@@ -1036,7 +1036,8 @@ angular.module('beamng.apps')
     '.cep.land .cep-map-limit{left:auto;right:110px;bottom:16px}.cep.land .cep-map-limit.solo{right:62px}' +
     '.cep.land .cep-split{flex-direction:row;gap:12px}' +
     '.cep.land .cep-pane{display:flex;flex-direction:column;gap:8px;flex:1 1 0;min-width:0;min-height:0;overflow-y:auto}' +
-    '.cep.land .cep-pane-act{justify-content:flex-end}.cep.land .cep-pane-list{justify-content:flex-start}' +
+    // buttons sit at the bottom when there is room; an auto margin (not flex-end) keeps a tall action bar's top in reach
+    '.cep.land .cep-pane-act>:first-child{margin-top:auto}' +
     '.cep.land .cep-pane>.cep-scroll{flex:1 1 auto}.cep.land .cep-center{padding:4px 0;gap:6px}' +
     '.cep.land .cep-pane .cep-pulse{width:48px;height:48px}' +
     '.cep.land .cep-radio-now{gap:4px;padding:8px 10px}.cep.land .cep-radio-now>.cep-name{-webkit-line-clamp:1}' +
