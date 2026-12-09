@@ -65,6 +65,73 @@ function M.ensure(api, flag)
   return result
 end
 
+-- Settings › Phone shape: the floating phone tall (portrait) or wide (landscape). The phone picks its layout from its
+-- own box (wider than tall = landscape), so this only turns the phone's box in the UI layout on screen: width and
+-- height swap, its anchor (right / bottom...) stays, so it grows from the same corner. A phone the player resized by
+-- hand counts by its own shape.
+local function px(v)
+  if type(v) == 'number' then return v end
+  return type(v) == 'string' and tonumber(v:match('^%s*([%d%.]+)%s*px%s*$')) or nil
+end
+local function shapeOf(placement)
+  local w, h = px(placement and placement.width), px(placement and placement.height)
+  if not w or not h then return nil end
+  return w > h and 'land' or 'tall'
+end
+M.shapeOf = shapeOf
+
+-- the layout on screen and its phone entries (0-based indexes, as applyPlacementPatch takes them)
+local function phonesIn(api)
+  if not api then return nil end
+  local okC, cur = pcall(api.current)
+  if not okC or type(cur) ~= 'table' or type(cur.filename) ~= 'string' then return nil end
+  -- the file as it is now (the current layout can be an older copy)
+  local layout = cur
+  local okL, list = pcall(api.layouts)
+  if okL and type(list) == 'table' then
+    for _, l in ipairs(list) do
+      if type(l) == 'table' and l.filename == cur.filename then layout = l break end
+    end
+  end
+  local out = {}
+  for i, app in ipairs(type(layout.apps) == 'table' and layout.apps or {}) do
+    if type(app) == 'table' and type(app.appName) == 'string' and app.appName:lower() == 'cargoearthphone' then
+      out[#out + 1] = { index = i - 1, placement = type(app.placement) == 'table' and app.placement or nil }
+    end
+  end
+  return out, layout.filename
+end
+
+-- 'tall', 'land' or nil (no phone in the layout on screen, or a size not in pixels)
+function M.phoneShape(api)
+  local phones = phonesIn(api)
+  return phones and phones[1] and shapeOf(phones[1].placement) or nil
+end
+
+-- shape = 'tall' | 'land'. Returns true (changed or already so) or false, why.
+function M.setPhoneShape(api, shape)
+  if shape ~= 'tall' and shape ~= 'land' then return false, 'Unknown shape.' end
+  if not (api and api.patch) then return false, 'This game version cannot change it. Resize the phone in the UI Apps editor.' end
+  local phones, filename = phonesIn(api)
+  if not phones or #phones == 0 then return false, 'The phone is not in this UI layout.' end
+  local changed = false
+  for _, p in ipairs(phones) do
+    local now = shapeOf(p.placement)
+    if not now then return false, 'Resize the phone in the UI Apps editor.' end
+    if now ~= shape then
+      local placement = {}
+      for k, v in pairs(p.placement) do placement[k] = v end
+      placement.width, placement.height = p.placement.height, p.placement.width
+      local ok, done = pcall(api.patch, filename, p.index, placement)
+      if not ok or done == false then return false, 'Could not change the UI layout.' end
+      changed = true
+    end
+  end
+  -- show it now: the game reads the layout again and redraws its apps
+  if changed then pcall(api.setCurrent, filename) end
+  return true
+end
+
 -- The game's adapter.
 function M.gameApi()
   local ext = rawget(_G, 'ui_appLayouts')
@@ -78,6 +145,7 @@ function M.gameApi()
     addApp = ext.addApp,
     current = ext.getCurrentLayout or function() return nil end,
     setCurrent = ext.setCurrentLayout or function() end,
+    patch = ext.applyPlacementPatch,
   }
 end
 

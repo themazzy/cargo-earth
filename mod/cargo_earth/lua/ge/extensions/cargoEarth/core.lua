@@ -7019,7 +7019,8 @@ function M.settingsState()
     canSwitch = S.job == nil and not S.career.employment, canPause = S.career.savedAt ~= nil and S.career.garage.started == true, window = S.window,
     savingDamage = S.pauseSaving ~= nil, reviewingParts = S.parts ~= nil, paused = S.pendingCareer ~= nil, dark = M.uiPrefs().dark or false,
     text = M.uiPrefs().text or 'normal', look = M.lookPrefs(), items = {},
-    canRestart = S.pendingCareer ~= nil or S.career.garage.started == true or nil, restartWord = M.RESTART_WORD }
+    canRestart = S.pendingCareer ~= nil or S.career.garage.started == true or nil, restartWord = M.RESTART_WORD,
+    shape = M.phoneShape(), shapeError = S.shapeError }
   local labels = M.jobSettings.labels(id)
   for _, key in ipairs({'nearKm', 'minKm', 'maxKm'}) do
     if bounds[key] then
@@ -7061,7 +7062,8 @@ end
 
 -- name: mode (a = courier | trucking | taxi | bus), step (a = key, b = +1 | -1), autoReach (a = true | false), reset, window,
 -- dark (a = true | false), text (a = small | normal | large), bright / dashBright (a = up | down | percent),
--- mute / still / clock12 / quiet (a = true | false: phone sounds off, no moving effects, 12-hour clock, no speeding chime), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
+-- mute / still / clock12 / quiet (a = true | false: phone sounds off, no moving effects, 12-hour clock, no speeding chime),
+-- shape (a = tall | land: the floating phone's box in the UI layout), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
 function M.settingsDo(name, a, b)
   -- the dash phone is the player's own choice, outside the career: it works on the resume screen too
   if name == 'dash' then
@@ -7085,6 +7087,13 @@ function M.settingsDo(name, a, b)
   end
   if M.UI_SWITCHES[name] then
     M.setUiSwitch(name, a == true)
+    return M.settingsState()
+  end
+  -- the floating phone tall or wide (its box in the UI layout on screen)
+  if name == 'shape' then
+    local ok, why = uiLayout.setPhoneShape(uiLayout.gameApi(), a)
+    S.shapeError = not ok and why or nil
+    S.shapeAt = nil
     return M.settingsState()
   end
   -- restart (a = the word the player typed): works on the resume screen too, where it drops the saved career
@@ -7720,6 +7729,16 @@ function M.setBright(which, a)
   u[which] = M.brightOf(math.max(M.BRIGHT_MIN, v))
   M.writeUi(u)
   return u[which] or 100
+end
+-- Settings › Phone shape: 'tall', 'land' or nil (no phone in the UI layout on screen). Read from the layout file, so
+-- kept a few seconds (the Settings page asks every second)
+function M.phoneShape()
+  local now = os.time()
+  if not S.shapeAt or now - S.shapeAt >= 3 then
+    local ok, shape = pcall(uiLayout.phoneShape, uiLayout.gameApi())
+    S.shape, S.shapeAt = ok and shape or nil, now
+  end
+  return S.shape
 end
 -- The on / off ease-of-use switches kept beside the look: mute (phone sounds off), still (no moving effects),
 -- clock12 (12-hour clock), quiet (no speeding chime)
