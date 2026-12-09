@@ -2351,7 +2351,7 @@ angular.module('beamng.apps')
         '<div class="cep-label" ng-if="st.dash">VR</div>' +
         '<div class="cep-li" ng-if="st.dash" ng-click="sdo(\'dash\', st.dash.on ? \'off\' : \'on\')">' +
           '<div><div class="cep-name">Phone on the dashboard</div><small>{{ !st.dash.on ? "Puts this phone on the dash of any car. In VR, point a controller at it and pull the trigger." : ' +
-            '(!st.dash.car ? "Get in a car." : ' +
+            '(!st.dash.ready ? "Comes with Career or Free play." : !st.dash.car ? "Get in a car." : ' +
             '(st.dash.fitted ? ("On the dash" + (st.dash.running ? "" : " (its screen starts when the car is loaded)") + ". Point a controller at the screen and pull the trigger.") : "Putting it on this car’s dash…")) }}</small></div>' +
           '<b>{{ st.dash.on ? "On" : "Off" }}</b></div>' +
         '<div class="cep-li" ng-if="st.dash.on" style="cursor:default"><div class="cep-name">Default position</div><div class="cep-row">' +

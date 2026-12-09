@@ -1604,6 +1604,14 @@ test('before Career or Free play is chosen the mod stays out of the game', funct
   core.G.hookPumps = function() hooked = hooked + 1 return true end
   advance(core, 40)
   assert(not core.chosen() and not dash.isReady() and hooked == 0, 'no dash phone, no pump hook before the choice')
+  -- switched on before the choice: kept on, and nothing is respawned until the game has the phone's slot
+  dash.store = { read = function() return nil end, write = function() end }
+  local respawned, respawnPlayer = 0, core.G.respawnPlayer
+  core.G.respawnPlayer = function() respawned = respawned + 1 end
+  local st = core.settingsDo('dash', 'on').dash
+  assert(st.on and st.ready == false and not st.error and respawned == 0, 'waits for the choice')
+  core.settingsDo('dash', 'off')
+  core.G.respawnPlayer = respawnPlayer
   core.phoneAction('freePlay')
   advance(core, 40)
   assert(core.chosen() and dash.isReady(), 'Free play starts the mod')
@@ -1630,6 +1638,13 @@ test('before Career or Free play is chosen the mod stays out of the game', funct
   assert(core.dashBusy())
   s.career.garage.car.restorePending = nil
   assert(not core.dashBusy())
+  -- in another car the career car's restore waits for you: the dash phone does not wait with it
+  s.career.garage.car.restorePending = true
+  local isOwned = core.G.isOwned
+  core.G.isOwned = function() return false end
+  assert(not core.dashBusy(), 'a restore pending in the career car does not hold up the phone in another car')
+  core.G.isOwned = isOwned
+  s.career.garage.car.restorePending = nil
   s.career.garage.restoringDamage = nil
 end)
 
@@ -5149,6 +5164,7 @@ test('Settings puts the phone on the dash of the car you drive, and each new car
   core.onVehicleSpawned(10)
   advance(core, 4)
   assert(#respawns == 4, 'a car the phone did not stay in is not respawned again and again')
+  assert(core.settingsState().dash.error, 'a car that came back without the phone says so')
   -- switched off while the car is busy being changed: it is taken out once the car is free
   v.config = respawns[4]
   core.G.applyingParts = true

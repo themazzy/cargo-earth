@@ -7939,6 +7939,7 @@ end
 -- A new car (spawned or switched to) gets it a moment later, the same way. Traffic never does.
 local dashClock, dashCheckAt, dashTried, dashReloaded = 0, nil, {}, {}
 local dashMeasureNext = {} -- car id -> true: reloaded to be measured, so measure it once it is back
+M.dashExpect = {} -- car id -> true: respawned with the phone in its parts, so check it came back with it
 local dashPending -- a change from Settings the car was too busy for: { rebuild } (done once the car is free)
 -- M.dashWhereBack: the phone was just moved (middle / wheel): where it stood before, until the car is back with it there
 -- M.dashStale: car id -> true for other cars that still carry the phone where it stood before a move; each is rebuilt
@@ -7973,7 +7974,12 @@ local function dashBusy()
   local g = S.career and S.career.garage
   -- also while the saved damage is going back on: a respawn now would lose it (a restore only scheduled, conditionAt,
   -- is fine: the dash respawn schedules it again after itself)
+  -- (only in that car: the restore waits for the player to get back in it, and other cars must not wait with it)
   local restoring = (g and (g.restoringDamage or (g.car and g.car.restorePending))) and true or false
+  if restoring then
+    local v = G.vehicle and G.vehicle()
+    restoring = (g.started and v and G.isOwned and G.isOwned(v)) and true or false
+  end
   return G.spawning or G.applyingParts or S.parts ~= nil or (G.partsEditorOpen and G.partsEditorOpen()) or restoring
 end
 M.dashBusy = dashBusy
@@ -8025,6 +8031,9 @@ function M.dashFit(on, opts)
   end
   if dashBusy() then return false, 'Car busy. Phone comes soon.', 'busy' end
   if reload then dashReloaded[v.id], dashMeasureNext[v.id] = true, true else dashTried[v.id] = dashClock end
+  M.dashExpect[v.id] = (on and not reload) or nil
+  log('I', 'cargoEarth', string.format('dash phone: %s %s (%s)', reload and 'reloading to measure' or (on and 'fitting' or 'removing'),
+    tostring(v.model), dash.where()))
   local ok, err = pcall(G.respawnPlayer, function(config) if not reload then dash.setTreePhone(config.partsTree, on) end end)
   if not ok then
     log('W', 'cargoEarth', 'dash phone: ' .. tostring(err))
@@ -8070,6 +8079,8 @@ dashDoInner = function(a)
   if a == 'on' or a == 'fit' or a == 'off' or a == 'remove' then
     local on = a == 'on' or a == 'fit'
     dash.setOn(on)
+    -- before Career or Free play the game has no phone slot yet: the car gets it once the choice is made
+    if not dash.isReady() then return true end
     return M.dashFit(on)
   end
   if not dash.isOn() then return false, 'Switch the phone on first.' end
@@ -8145,9 +8156,22 @@ local function dashTick(dt)
   end
   -- switched off: a car that still has the phone loses it
   if not on and not dash.treeHasPhone(tree) then return end
-  if dashBusy() then dashCheckAt = dashClock + 2 return end
+  -- respawned with the phone: did the game keep it? If not, say so (instead of "Putting it on..." for ever)
+  if M.dashExpect[v.id] and not dash.treeHasPhone(tree) and on then
+    M.dashExpect[v.id] = nil
+    S.dashError = 'This car would not take the phone.'
+    problem('W', string.format('dash phone: %s came back without the phone (spot %s, %s)', tostring(v.model),
+      dash.spot(v.model) and 'measured' or 'missing', dash.lookupWhy(v.model)))
+    return
+  end
+  if dash.treeHasPhone(tree) then M.dashExpect[v.id] = nil end
+  if dashBusy() then
+    dashCheckAt = dashClock + 2
+    if on and not dash.treeHasPhone(tree) then S.dashError = 'Car busy. Phone comes soon.' end
+    return
+  end
   local stale = on and M.dashStale[v.id]
-  if on and not stale and dash.treeHasPhone(tree) and dash.spot(v.model) and not dashMeasureNext[v.id] then return end
+  if on and not stale and dash.treeHasPhone(tree) and dash.spot(v.model) and not dashMeasureNext[v.id] then S.dashError = nil return end
   local last = dashTried[v.id]
   if on and not stale and last and dashClock - last < M.DASH_RETRY_S and not dashMeasureNext[v.id] then return end
   local ok, why = M.dashFit(on, { rebuild = stale })
@@ -8446,7 +8470,7 @@ function M.onBeforeVehicleReplaced(id)
   end
 end
 
-function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil require('cargoEarth/dashlive').drop(id) dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
+function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil require('cargoEarth/dashlive').drop(id) dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil M.dashExpect[id] = nil end
 -- the game is putting a car together: its nodes still carry all their groups (cargoEarth/dash.lua)
 function M.onJbeamLoadingPhase2(_, objID, vehicle) dash.captureLoading(objID, vehicle) end
 function M.onVehicleSwitched() M.dashCheckSoon() end

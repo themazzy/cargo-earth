@@ -675,6 +675,12 @@ local SLOT_DEF = function()
 end
 
 local wrapped -- { io = module, getPart = original, ... }
+local lookupWhy = {} -- model -> what the last lookup of the phone part found (for the log)
+-- what the game's last lookup of the phone part found for this model, for the log
+function M.lookupWhy(model)
+  if not wrapped then return 'lookup not hooked' end
+  return 'lookup ' .. tostring(lookupWhy[model] or lookupWhy['?'] or 'not asked')
+end
 
 -- Wraps the game's jbeam part lookup (lua/common/jbeam/io.lua). The slot system and the parts menu call it through the
 -- module (jbeamIO.getPart(...)), so they see the slot and the part; nothing else changes. Safe to call again.
@@ -698,7 +704,14 @@ function M.install(io)
     if partName == M.PART then
       local model = active(ioCtx)
       local ok, part = pcall(M.partFor, model)
-      if ok and part then return part, '/vehicles/common/cargo_earth_phone/' .. M.PART .. '.jbeam' end
+      if ok and part then lookupWhy[modelOf(ioCtx) or '?'] = 'built' return part, '/vehicles/common/cargo_earth_phone/' .. M.PART .. '.jbeam' end
+      -- why the part was not there, for the log when the car comes back without it
+      local m = modelOf(ioCtx)
+      local why = not ok and ('error: ' .. tostring(part)) or not m and ('no model in ' .. tostring(type(ioCtx) == 'table'
+        and type(ioCtx.preloadedDirs) == 'table' and ioCtx.preloadedDirs[1])) or not ready and 'not ready'
+        or not cfg.on and 'switched off' or 'not measured'
+      lookupWhy[m or '?'] = why
+      if log then log('W', 'cargoEarth', 'dash phone: part not built for ' .. tostring(m) .. ': ' .. why) end
       return nil
     end
     local part, file = orig.getPart(ioCtx, partName, ...)
@@ -768,7 +781,7 @@ end
 
 -- for the phone's Settings. v: the player's car as gamecar describes it (model, id, config) or nil.
 function M.state(v)
-  local out = { on = cfg.on, where = cfg.where, car = v ~= nil and v.model ~= nil }
+  local out = { on = cfg.on, where = cfg.where, car = v ~= nil and v.model ~= nil, ready = ready }
   if not out.car then return out end
   out.model = v.model
   out.placed = M.spot(v.model) ~= nil
