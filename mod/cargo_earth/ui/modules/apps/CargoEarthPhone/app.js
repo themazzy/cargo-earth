@@ -4800,21 +4800,25 @@ angular.module('beamng.apps')
       // Controls (core.hotkey), for either phone; nothing needs them, every action is on the screen too.
       // Below the phone, b1-b4 switch tabs like the bar at the foot of the screen.
       var SIDE_SLOTS = ['l1', 'l2', 'l3', 'r1', 'r2', 'r3', 'b1', 'b2', 'b3', 'b4']
-      function sideScroller() {
+      // dir (-1 up, 1 down): the tallest part that can still move that way, so a landscape phone with both halves
+      // overflowing reaches the second one once the first is at its end (Codex)
+      function sideScroller(dir) {
         var d = typeof window !== 'undefined' && window.cargoEarthDash
-        if (d && d.scroller) return d.scroller()
+        if (d && d.scroller) return d.scroller(dir)
         var root = element && element[0]
         if (!root || !root.querySelectorAll) return null
-        var best = null, list = root.querySelectorAll('.cep-scroll, .cep.land .cep-pane')
+        var best = null, bestMoves = false, list = root.querySelectorAll('.cep-scroll, .cep.land .cep-pane')
         for (var i = 0; i < list.length; i++) {
           var el = list[i]
           if (!el.getClientRects().length || el.scrollHeight <= el.clientHeight + 2) continue
-          if (!best || el.clientHeight > best.clientHeight) best = el
+          var moves = !dir || (dir < 0 ? el.scrollTop > 1 : el.scrollTop + el.clientHeight < el.scrollHeight - 1)
+          if (!best || (moves && !bestMoves) || (moves === bestMoves && el.clientHeight > best.clientHeight)) { best = el; bestMoves = moves }
         }
         return best
       }
+      scope.sideScroller = sideScroller    // (tests)
       function sideScroll(dir) {
-        var el = sideScroller()
+        var el = sideScroller(dir)
         if (el) el.scrollTop += dir * Math.round(el.clientHeight * 0.7)
       }
       // what each button does on the screen shown now: { slot: { label, icon, run } }, a missing slot does nothing
