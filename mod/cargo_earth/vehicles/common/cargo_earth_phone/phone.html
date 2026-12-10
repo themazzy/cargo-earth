@@ -11,6 +11,9 @@
     ::-webkit-scrollbar { width: 0; height: 0; display: none; }
     * { scrollbar-width: none; }
     .device { width: 290px; height: 560px; transform: scale(2); transform-origin: 0 0; }
+    /* a landscape phone (the page is opened with shape=land, its texture 1120 x 580): the app lays itself out in two
+       halves side by side, as the floating phone does when it is wider than tall */
+    html.ce-wide .device, html.ce-wide .device .cem { width: 560px; height: 290px; }
     /* the HQ view sizes itself to the window, but here it sits inside the 2x scaled phone: half the window fills it */
     .device .cehq { width: 50vw; height: 50vh; }
     .device .cehq-panel { width: 48vw; max-width: none; height: 48vh; max-height: none; padding: 10px; }
@@ -27,6 +30,7 @@
   </style>
 </head>
 <body>
+  <script>if (/[?&]shape=land(&|$)/.test(location.search)) document.documentElement.className += ' ce-wide'</script>
   <div class="device" ng-app="beamng.apps"><cargo-earth-phone></cargo-earth-phone></div>
   <script src="angular.min.js"></script>
   <script>angular.module('beamng.apps', [])</script>

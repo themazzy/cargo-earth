@@ -5544,6 +5544,37 @@ do
   print('PASS the phone goes into the .Earth layout above the speedometer, once')
 end
 
+do
+  -- Settings › Phone shape: the phone's box in the layout on screen turns, its anchor stays
+  local layout = require('cargoEarth/layout')
+  local file = {filename = '/settings/ui_apps/layouts/default/beamngEarth.uilayout.json', apps = {
+    {appName = 'tacho2', placement = {width = '300px', height = '300px'}},
+    {appName = 'cargoEarthPhone', placement = {position = 'absolute', bottom = '310px', right = '5px', width = '290px', height = '540px'}}}}
+  local patched, shown = {}, nil
+  local api = {layouts = function() return {file} end, current = function() return {filename = file.filename, apps = {}} end,
+    setCurrent = function(fn) shown = fn end,
+    patch = function(fn, index, placement) patched[#patched + 1] = {fn, index, placement}; file.apps[index + 1].placement = placement; return true end}
+  assert(layout.phoneShape(api) == 'tall', 'read from the file, not the older current copy')
+  assert(layout.setPhoneShape(api, 'land') == true)
+  local p = patched[1]
+  assert(p and p[2] == 1 and p[3].width == '540px' and p[3].height == '290px' and p[3].bottom == '310px' and p[3].right == '5px', 'swapped, anchored')
+  assert(shown == file.filename and layout.phoneShape(api) == 'land', 'the game shows the new layout')
+  shown = nil
+  assert(layout.setPhoneShape(api, 'land') == true and #patched == 1 and shown == nil, 'already so: nothing written')
+  assert(layout.setPhoneShape(api, 'tall') == true and file.apps[2].placement.height == '540px')
+  local ok, why = layout.setPhoneShape(api, 'round')
+  assert(not ok and why)
+  file.apps[2].placement.width = '30%'
+  ok, why = layout.setPhoneShape(api, 'land')
+  assert(not ok and why:find('UI Apps editor') and layout.phoneShape(api) == nil, 'sizes not in pixels are left alone')
+  ok = layout.setPhoneShape({layouts = function() return {} end, current = function() return {filename = 'x', apps = {}} end,
+    setCurrent = function() end, patch = function() return true end}, 'land')
+  assert(not ok and layout.phoneShape(nil) == nil, 'no phone in the layout')
+  ok = layout.setPhoneShape({layouts = api.layouts, current = api.current, setCurrent = api.setCurrent}, 'land')
+  assert(not ok, 'a game without applyPlacementPatch')
+  print('PASS Settings › Phone shape turns the phone in the UI layout (width and height swap, anchor kept)')
+end
+
 test('food customers: nearer and same-town addresses are likelier, a long road detour is skipped', function()
   assert(food.customerWeight(1, true) == 1)
   assert(food.customerWeight(1, false) == food.OTHER_TOWN, 'another village is less likely')

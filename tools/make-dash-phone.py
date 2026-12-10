@@ -5,7 +5,8 @@ python tools/make-dash-phone.py
 The part itself is not a file: the game side builds it for each car while the car loads
 (mod/cargo_earth/lua/ge/extensions/cargoEarth/dash.lua). It needs these, in mod/cargo_earth/vehicles/common/cargo_earth_phone/:
   cargo_earth_phone.dae               the phone mesh, turned every YAW_STEP degrees from -YAW_MAX to YAW_MAX, so each
-                                      car uses the turn that faces its driver (names cargo_earth_phone_body_yp30, ..._ym5)
+                                      car uses the turn that faces its driver (names cargo_earth_phone_body_yp30, ..._ym5),
+                                      and the same for the landscape phone (cargo_earth_phone_land_body_yp30, ...)
   cargo_earth_phone.materials.json    the case and the screen (the screen shows the vehicle web view @cargo_earth_phone)
   cargo_earth_phone.interaction.json  the input actions: grid cell (c, r) runs cargoEarthTap_<c>_<r>, which asks
                                       the part's controller (lua/vehicle/controller/cargoEarthPhone.lua) to click there;
@@ -19,6 +20,8 @@ import importlib.util
 
 ROOT = os.path.join(os.path.dirname(__file__), '..', 'mod', 'cargo_earth', 'vehicles')
 COLS, ROWS = 6, 12
+# the landscape phone (Settings › Dash phone shape): the grid turned, 12 across and 6 down (dash.lua M.SHAPES.land)
+LAND_COLS, LAND_ROWS = 12, 6
 YAW_STEP, YAW_MAX = 5, 70
 
 
@@ -60,8 +63,9 @@ MATERIALS = {
 
 def interaction():
     actions = {}
-    for row in range(1, ROWS + 1):
-        for col in range(1, COLS + 1):
+    cells = sorted({(c, r) for r in range(1, ROWS + 1) for c in range(1, COLS + 1)} |
+                   {(c, r) for r in range(1, LAND_ROWS + 1) for c in range(1, LAND_COLS + 1)}, key=lambda cr: (cr[1], cr[0]))
+    for col, row in cells:
             actions[action(col, row)] = {
                 'title': 'Phone screen', 'ctx': 'vlua', 'cat': 'vehicle_specific',
                 'onDown': 'controller.getControllerSafe("cargoEarthPhone").tap(%d, %d)' % (col, row),
@@ -93,8 +97,8 @@ def main():
     write_json(os.path.join(common, 'cargo_earth_phone.interaction.json'), interaction())
     write_json(os.path.join(common, 'cargo_earth_phone.materials.json'), MATERIALS)
     turns = [(suffix(y), y) for y in range(-YAW_MAX, YAW_MAX + 1, YAW_STEP)]
-    load_mesh().write(os.path.join(common, 'cargo_earth_phone.dae'), turns)
-    print('phone meshes:', len(turns), 'turns,', COLS * ROWS, 'click cells')
+    load_mesh().write(os.path.join(common, 'cargo_earth_phone.dae'), turns, (False, True))
+    print('phone meshes:', len(turns), 'turns x 2 shapes,', len(interaction()['actions']), 'input actions')
 
 
 if __name__ == '__main__':

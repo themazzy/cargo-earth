@@ -33,6 +33,14 @@ M.SPOT_VERSION = 2                     -- bump when findSpot changes, so saved s
 M.COLS, M.ROWS = 6, 12
 M.SCREEN_W = 0.100                     -- must match tools/make-phone-mesh.py
 M.SCREEN_H = 0.100 * 560 / 290
+-- The phone's shape (Settings › Dash phone shape): 'tall' (portrait) or 'land' (landscape, the same phone turned on
+-- its side: the screen 19 cm wide and 10 cm high, the page 560 x 290, the click grid 12 across and 6 down).
+-- Keep the same as tools/make-dash-phone.py (the meshes are cargo_earth_phone_body<suffix> and
+-- cargo_earth_phone_land_body<suffix>).
+M.SHAPES = {
+  tall = { w = M.SCREEN_W, h = M.SCREEN_H, cols = 6, rows = 12, px = 580, py = 1120, mesh = 'cargo_earth_phone' },
+  land = { w = M.SCREEN_H, h = M.SCREEN_W, cols = 12, rows = 6, px = 1120, py = 580, mesh = 'cargo_earth_phone_land' },
+}
 M.DEPTH = 0.012                        -- how thick each button beside the phone is
 -- The click grid lies inside the phone, just behind the screen glass (the screen is at 0, the case's front at
 -- -0.5 mm): the screen hides the boxes, so the grid no longer sits in front of what the phone shows. A press finds the
@@ -43,6 +51,15 @@ M.NUDGE_STEP, M.NUDGE_MAX = 0.01, 0.25 -- metres per press, and the most a nudge
 -- the triggers2 header every stock car uses (e.g. vehicles/pigeon/pigeon_interior.jbeam)
 M.TRIGGER_HEADER = { 'id', 'idRef:', 'idX:', 'idY:', 'type', 'size', 'baseRotation', 'rotation', 'translation', 'baseTranslation' }
 M.OLD_RENDERER = 'cargoEarthDashPhone' -- the old floating picture's scene object
+
+local cfgShape -- set below: the shape in the settings
+-- a shape's sizes (see M.SHAPES), with .shape and .land; no shape given: the one in the settings
+function M.dims(shape)
+  shape = M.SHAPES[shape] and shape or (cfgShape and cfgShape()) or 'tall'
+  local d = M.SHAPES[shape]
+  return { w = d.w, h = d.h, cols = d.cols, rows = d.rows, px = d.px, py = d.py, mesh = d.mesh, shape = shape,
+    land = shape == 'land' }
+end
 
 ------------------------------------------------------------------------------------------ small vector helpers
 
@@ -307,10 +324,11 @@ function M.placement(spot, nudge)
   return centre, M.yaw(centre, spot.eye)
 end
 
-function M.cellCentre(centre, yaw, col, row)
-  local cw, ch = M.SCREEN_W / M.COLS, M.SCREEN_H / M.ROWS
+function M.cellCentre(centre, yaw, col, row, shape)
+  local d = M.dims(shape)
+  local cw, ch = d.w / d.cols, d.h / d.rows
   -- seen by the driver, +x is on the left: the page's left edge (column 1) is at +x; just behind the screen
-  return add(centre, turn(v3(M.SCREEN_W / 2 - (col - 0.5) * cw, M.GRID_Y, M.SCREEN_H / 2 - (row - 0.5) * ch), yaw))
+  return add(centre, turn(v3(d.w / 2 - (col - 0.5) * cw, M.GRID_Y, d.h / 2 - (row - 0.5) * ch), yaw))
 end
 
 -- How the game turns a box trigger. It does not lay the box along the trigger's three nodes as they are: it points the
@@ -417,8 +435,11 @@ end
 
 -- A box w wide and h high on the phone: { x = across, y = through, z = up }, for boxes turned by boxTurn.
 -- With no size: one cell of the click grid, the whole cell (no gaps to miss between) and thin.
-function M.boxSize(w, h)
-  if not w then return { x = M.SCREEN_W / M.COLS, y = M.GRID_DEPTH, z = M.SCREEN_H / M.ROWS } end
+function M.boxSize(w, h, shape)
+  if not w then
+    local d = M.dims(shape)
+    return { x = d.w / d.cols, y = M.GRID_DEPTH, z = d.h / d.rows }
+  end
   return { x = w, y = M.DEPTH, z = h }
 end
 
@@ -463,19 +484,31 @@ M.RIM = 0.006                           -- the phone's rim around the screen
 M.BOTTOM_H = 0.030
 M.BOTTOM_SPAN = M.SCREEN_W + 2 * (M.RIM + M.BUTTON_GAP + M.BUTTON_W)
 M.BOTTOM_W = (M.BOTTOM_SPAN - 3 * M.BUTTON_GAP) / 4
-function M.buttonAction(id) return 'cargoEarthButton_' .. id end
-function M.buttonSize(b)
-  if b.side == 'bottom' then return M.boxSize(M.BOTTOM_W, M.BOTTOM_H) end
-  return M.boxSize(M.BUTTON_W, M.BUTTON_H)
+-- The buttons' sizes for a shape: { w, h (side buttons), bw, span (bottom row) }. On a landscape phone the three side
+-- buttons are shorter, so they stay beside the 10 cm high phone (its rim included); the bottom row spans its width.
+function M.buttonDims(shape)
+  local d = M.dims(shape)
+  local h = math.min(M.BUTTON_H, (d.h + 2 * M.RIM - 2 * M.BUTTON_GAP) / 3)
+  local span = d.w + 2 * (M.RIM + M.BUTTON_GAP + M.BUTTON_W)
+  return { w = M.BUTTON_W, h = h, bw = (span - 3 * M.BUTTON_GAP) / 4, span = span, land = d.land }
 end
-function M.buttonCentre(centre, yaw, b)
+function M.buttonAction(id) return 'cargoEarthButton_' .. id end
+function M.buttonSize(b, shape)
+  local bd = M.buttonDims(shape)
+  if b.side == 'bottom' then return M.boxSize(bd.bw, M.BOTTOM_H) end
+  return M.boxSize(bd.w, bd.h)
+end
+function M.buttonCentre(centre, yaw, b, shape)
+  local d, bd = M.dims(shape), M.buttonDims(shape)
   if b.side == 'bottom' then
-    local x = M.BOTTOM_SPAN / 2 - M.BOTTOM_W / 2 - (b.slot - 1) * (M.BOTTOM_W + M.BUTTON_GAP)   -- slot 1 on the left
-    local z = -(M.SCREEN_H / 2 + M.RIM + M.BUTTON_GAP + M.BOTTOM_H / 2)
+    local x = bd.span / 2 - bd.bw / 2 - (b.slot - 1) * (bd.bw + M.BUTTON_GAP)   -- slot 1 on the left
+    local z = -(d.h / 2 + M.RIM + M.BUTTON_GAP + M.BOTTOM_H / 2)
     return add(centre, turn(v3(x, 0.004, z), yaw))
   end
-  local x = M.SCREEN_W / 2 + M.RIM + M.BUTTON_GAP + M.BUTTON_W / 2   -- past the phone's rim
-  local z = M.SCREEN_H / 2 - M.BUTTON_H / 2 - (b.slot - 1) * (M.BUTTON_H + M.BUTTON_GAP)
+  local x = d.w / 2 + M.RIM + M.BUTTON_GAP + bd.w / 2   -- past the phone's rim
+  -- portrait: from the screen's top edge (as before); landscape: from the rim's, so all three fit beside it
+  local top = d.h / 2 + (bd.land and M.RIM or 0)
+  local z = top - bd.h / 2 - (b.slot - 1) * (bd.h + M.BUTTON_GAP)
   return add(centre, turn(v3(b.side == 'left' and x or -x, 0.004, z), yaw))
 end
 
@@ -486,34 +519,36 @@ function M.action(col, row) return 'cargoEarthTap_' .. col .. '_' .. row end
 -- The part as a jbeam file would hold it (the game's own loader turns it into a car part).
 -- fix: where the game put the click boxes compared with the screen, measured in the car (cargoEarth/dashlive.lua),
 -- as a shift in jbeam coordinates that moves the boxes and the buttons (not the phone) onto the screen.
-function M.buildPart(spot, nudge, fix)
+function M.buildPart(spot, nudge, fix, shape)
   local centre, yaw = M.placement(spot, nudge)
+  local d = M.dims(shape)
+  shape = d.shape
   fix = M.cleanFix(fix)
   local function at(p) return xyz(add(p, fix)) end
   local suffix = M.meshSuffix(yaw)
-  local size = M.boxSize()
+  local size = M.boxSize(nil, nil, shape)
   local rot = M.boxTurn(spot, yaw)
   -- The game keeps only the first part's header when it merges a section from several parts, and reads every other
   -- part's rows in that order (lua/common/jbeam/slotSystem.lua unifyParts), so this must be the cars' own header.
   local triggers = { M.TRIGGER_HEADER }
   local links = { { 'triggerId:triggers2', 'triggerInput', 'inputAction' } }
-  for row = 1, M.ROWS do
-    for col = 1, M.COLS do
+  for row = 1, d.rows do
+    for col = 1, d.cols do
       local id = 'cep_' .. col .. '_' .. row
       triggers[#triggers + 1] = { id, spot.ref.name, spot.x.name, spot.y.name, 'box', size,
         rot, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 },
         -- the box's middle in jbeam coordinates: the game turns it into the trigger's own frame
         -- (lua/common/jbeam/sections/events.lua)
         -- nearly clear; the game draws a box only when it is aimed at (dashlive sets each box's visibleDistance to 0)
-        { baseTranslationGlobal = at(M.cellCentre(centre, yaw, col, row)), color = M.GRID_COLOR } }
+        { baseTranslationGlobal = at(M.cellCentre(centre, yaw, col, row, shape)), color = M.GRID_COLOR } }
       links[#links + 1] = { id, 'action0', M.action(col, row) }
     end
   end
   for _, b in ipairs(M.BUTTONS) do
     local id = 'ceb_' .. b.id
-    triggers[#triggers + 1] = { id, spot.ref.name, spot.x.name, spot.y.name, 'box', M.buttonSize(b),
+    triggers[#triggers + 1] = { id, spot.ref.name, spot.x.name, spot.y.name, 'box', M.buttonSize(b, shape),
       rot, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 },
-      { baseTranslationGlobal = at(M.buttonCentre(centre, yaw, b)), color = M.BUTTON_COLOR, label = b.label } }
+      { baseTranslationGlobal = at(M.buttonCentre(centre, yaw, b, shape)), color = M.BUTTON_COLOR, label = b.label } }
     links[#links + 1] = { id, 'action0', M.buttonAction(b.id) }
   end
   local at = { pos = xyz(centre) }
@@ -523,13 +558,13 @@ function M.buildPart(spot, nudge, fix)
     information = { authors = 'Cargo Earth', name = 'Cargo Earth phone', value = 0 },
     flexbodies = {
       { 'mesh', '[group]:', 'nonFlexMaterials' },
-      { 'cargo_earth_phone_body' .. suffix, { spot.group }, {}, at },
-      { 'cargo_earth_phone_screen' .. suffix, { spot.group }, {}, { pos = xyz(centre) } },
+      { d.mesh .. '_body' .. suffix, { spot.group }, {}, at },
+      { d.mesh .. '_screen' .. suffix, { spot.group }, {}, { pos = xyz(centre) } },
     },
     controller = {
       { 'fileName' },
-      { 'cargoEarthPhone', { webViewTag = '@cargo_earth_phone', cols = M.COLS, rows = M.ROWS,
-        width = 580, height = 1120, fps = 15 } },
+      { 'cargoEarthPhone', { webViewTag = '@cargo_earth_phone', cols = d.cols, rows = d.rows,
+        width = d.px, height = d.py, fps = 15, shape = shape } },
     },
     triggers2 = triggers,
     triggerEventLinks2 = links,
@@ -540,7 +575,7 @@ end
 
 -- { on = bool, where = 'middle' | 'wheel', spots = { [key] = spot }, nudge = { [key] = { x, y, z } } }
 -- key: the model for the middle of the dash, 'wheel:<model>' behind the wheel
-local cfg = { on = false, where = 'middle', spots = {}, nudge = {}, fix = {} }
+local cfg = { on = false, where = 'middle', shape = 'tall', spots = {}, nudge = {}, fix = {} }
 M.store = {
   read = function() return jsonReadFile and jsonReadFile(M.FILE) or nil end,
   write = function(t) if jsonWriteFile then jsonWriteFile(M.FILE, t, true) end end,
@@ -549,7 +584,7 @@ M.store = {
 function M.load()
   local ok, t = pcall(M.store.read)
   t = ok and type(t) == 'table' and t or {}
-  cfg = { on = t.on == true, where = whereOf(t.where), spots = {}, nudge = {}, fix = {} }
+  cfg = { on = t.on == true, where = whereOf(t.where), shape = M.SHAPES[t.shape] and t.shape or 'tall', spots = {}, nudge = {}, fix = {} }
   for model, s in pairs(type(t.spots) == 'table' and t.spots or {}) do
     if type(s) == 'table' and s.v == M.SPOT_VERSION and pos(s.eye) and pos(s.centre) and type(s.group) == 'string' then
       local ok2 = true
@@ -574,8 +609,18 @@ local function save() pcall(M.store.write, cfg) end
 
 function M.isOn() return cfg.on end
 cfg_on = M.isOn
+cfgShape = M.shape
 function M.setOn(on) cfg.on = on and true or false save() end
 function M.where() return cfg.where end
+-- the phone's shape for every car: 'tall' or 'land'. Returns true when it changed (the cars are built again; the spot
+-- and the nudges stay, the phone's middle stays where it was)
+function M.shape() return cfg.shape end
+function M.setShape(sh)
+  if not M.SHAPES[sh] or sh == cfg.shape then return false end
+  cfg.shape = sh
+  save()
+  return true
+end
 -- the key a model's spot and nudges are kept under, for a place (default: where the phone stands now): the model for
 -- the middle, 'wheel:<model>' behind the wheel. Each place keeps its own, so a failed move leaves the other as it was.
 local function nkey(model, where)
@@ -637,7 +682,7 @@ end
 -- the part for a car of this model, or nil when the switch is off or the car is not measured yet
 function M.partFor(model)
   local spot = cfg.on and M.spot(model)
-  return spot and M.buildPart(spot, cfg.nudge[nkey(model)], cfg.fix[nkey(model)]) or nil
+  return spot and M.buildPart(spot, cfg.nudge[nkey(model)], cfg.fix[nkey(model)], cfg.shape) or nil
 end
 
 ------------------------------------------------------------------------------------------ the parts tree
@@ -781,7 +826,7 @@ end
 
 -- for the phone's Settings. v: the player's car as gamecar describes it (model, id, config) or nil.
 function M.state(v)
-  local out = { on = cfg.on, where = cfg.where, car = v ~= nil and v.model ~= nil, ready = ready }
+  local out = { on = cfg.on, where = cfg.where, shape = cfg.shape, car = v ~= nil and v.model ~= nil, ready = ready }
   if not out.car then return out end
   out.model = v.model
   out.placed = M.spot(v.model) ~= nil

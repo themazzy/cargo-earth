@@ -1026,13 +1026,29 @@ angular.module('beamng.apps')
     '.cep-pill .cep-limit{width:24px;height:24px;border-width:3px;font-size:10px;vertical-align:middle;margin-right:4px}' +
     '.cep-report{width:100%;box-sizing:border-box;font:11px/1.35 monospace;background:rgba(0,0,0,.25);color:inherit;border:1px solid rgba(255,255,255,.15);border-radius:6px;padding:6px;resize:none;margin:6px 0}' +
     '.cep-body{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;padding:12px 14px;gap:10px;overflow:hidden}' +
+    // landscape (the phone's box wider than tall, Settings › Phone shape): Work and Radio as two halves side by side,
+    // what portrait shows on top on the left, its buttons or list on the right. In portrait the halves are one column.
+    '.cep-pane{display:contents}' +
+    '.cep.land .cep-body:not(.cep-mapbody){padding:8px 12px;gap:8px}' +
+    // the map: the speedometer and the limit sign go to the bottom right, beside the zoom (the left column of buttons
+    // takes the short map's whole height)
+    '.cep.land .cep-map-speed{left:auto;right:58px;bottom:10px}' +
+    '.cep.land .cep-map-limit{left:auto;right:110px;bottom:16px}.cep.land .cep-map-limit.solo{right:62px}' +
+    '.cep.land .cep-split{flex-direction:row;gap:12px}' +
+    '.cep.land .cep-pane{display:flex;flex-direction:column;gap:8px;flex:1 1 0;min-width:0;min-height:0;overflow-y:auto}' +
+    // buttons sit at the bottom when there is room; an auto margin (not flex-end) keeps a tall action bar's top in reach
+    '.cep.land .cep-pane-act>:first-child{margin-top:auto}' +
+    '.cep.land .cep-pane>.cep-scroll{flex:1 1 auto}.cep.land .cep-center{padding:4px 0;gap:6px}' +
+    '.cep.land .cep-pane .cep-pulse{width:48px;height:48px}' +
+    '.cep.land .cep-radio-now{gap:4px;padding:8px 10px}.cep.land .cep-radio-now>.cep-name{-webkit-line-clamp:1}' +
+    '.cep.land .cep-radio-ctl .cep-btn{padding:6px;min-height:32px}.cep.land .cep-radio-ctl .cep-sm{padding:6px 10px}' +
     '.cep-perks{margin:4px 0;padding-left:16px;font-size:12px;line-height:1.35}.cep-perks li{margin:1px 0}' +
     '.cep-body.cep-fit{overflow-y:auto}.cep-fit .cep-center{flex:1 0 auto}.cep-fit .cep-pulse{width:56px;height:56px}' +
     '.cep-center{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;gap:10px;padding:12px 0}' +
-    '.cep-center>*{flex-shrink:0;max-width:100%}.cep-body>button,.cep-body>.cep-row,.cep-body>.cep-order-head,.cep-body>.cep-stats{flex-shrink:0}' +
+    '.cep-center>*{flex-shrink:0;max-width:100%}.cep-body>button,.cep-body>.cep-row,.cep-body>.cep-order-head,.cep-body>.cep-stats,.cep-pane>button,.cep-pane>.cep-row,.cep-pane>.cep-order-head,.cep-pane>.cep-stats{flex-shrink:0}' +
     '.cep-actionbar{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;min-width:0}' +
     '.cep-actionbar .cep-btn{padding:10px 8px;min-height:38px}.cep-actionbar .cep-row{margin:0}' +
-    '.cep-body>.cep-msg,.cep-body>.cep-sub{flex:0 1 auto;min-height:0;max-height:72px;overflow-y:auto}' +
+    '.cep-body>.cep-msg,.cep-body>.cep-sub,.cep-pane>.cep-msg,.cep-pane>.cep-sub{flex:0 1 auto;min-height:0;max-height:72px;overflow-y:auto}' +
     '.cep-bar,.cep-foot,.cep-tabs,.cep-pump{flex-shrink:0}.cep-bar-r{min-width:0}.cep-bal{white-space:normal;overflow-wrap:anywhere;max-width:112px;text-align:right}' +
     '.cep-notices{flex:0 1 auto;min-height:0;max-height:88px;overflow-y:auto}.cep-notices:empty{display:none}' +
     '.cep-notices>*{margin:0 0 4px;overflow-wrap:anywhere}.cep-notices>*:last-child{margin-bottom:0}' +
@@ -2328,6 +2344,11 @@ angular.module('beamng.apps')
           '<div class="cep-row" role="radiogroup" aria-label="Text size">' +
           '<button class="cep-sm" ng-repeat="t in [\'small\', \'normal\', \'large\']" role="radio" aria-checked="{{ (st.text || \'normal\') === t }}" ' +
             'ng-class="{ghost: (st.text || \'normal\') !== t}" ng-click="sdo(\'text\', t)">{{ {small: "Small", normal: "Normal", large: "Large"}[t] }}</button></div></div>' +
+        // the floating phone tall or wide: its box in the UI layout turns (cargoEarth/layout setPhoneShape)
+        '<div class="cep-li" ng-if="st.shape" style="cursor:default;flex-wrap:wrap"><div><div class="cep-name">Phone shape</div><small>{{ st.shapeError || "Floating phone" }}</small></div>' +
+          '<div class="cep-row" role="radiogroup" aria-label="Phone shape">' +
+          '<button class="cep-sm" role="radio" aria-checked="{{ st.shape === \'tall\' }}" ng-class="{ghost: st.shape !== \'tall\'}" ng-click="sdo(\'shape\', \'tall\')">Portrait</button>' +
+          '<button class="cep-sm" role="radio" aria-checked="{{ st.shape === \'land\' }}" ng-class="{ghost: st.shape !== \'land\'}" ng-click="sdo(\'shape\', \'land\')">Landscape</button></div></div>' +
         '<div class="cep-li" ng-if="st.look" style="cursor:default"><div><div class="cep-name">Brightness</div><small>Phone and Menu</small></div><div class="cep-step2">' +
           '<button class="cep-sm ghost" aria-label="Darker" ng-disabled="st.look.bright <= 30" ng-click="sdo(\'bright\', \'down\')">−</button><b>{{ st.look.bright }} %</b>' +
           '<button class="cep-sm ghost" aria-label="Brighter" ng-disabled="st.look.bright >= 100" ng-click="sdo(\'bright\', \'up\')">+</button></div></div>' +
@@ -2357,6 +2378,10 @@ angular.module('beamng.apps')
         '<div class="cep-li" ng-if="st.dash.on" style="cursor:default"><div class="cep-name">Default position</div><div class="cep-row">' +
           '<button class="cep-sm" ng-class="{ghost: st.dash.where !== \'wheel\'}" ng-click="sdo(\'dash\', \'wheel\')">Behind wheel</button>' +
           '<button class="cep-sm" ng-class="{ghost: st.dash.where === \'wheel\'}" ng-click="sdo(\'dash\', \'middle\')">Center console</button></div></div>' +
+        // the dash phone tall or turned on its side (cargoEarth/dash M.SHAPES: the car is built again with it)
+        '<div class="cep-li" ng-if="st.dash.on" style="cursor:default"><div class="cep-name">Dash phone shape</div><div class="cep-row" role="radiogroup" aria-label="Dash phone shape">' +
+          '<button class="cep-sm" role="radio" aria-checked="{{ st.dash.shape !== \'land\' }}" ng-class="{ghost: st.dash.shape === \'land\'}" ng-click="sdo(\'dash\', \'tall\')">Portrait</button>' +
+          '<button class="cep-sm" role="radio" aria-checked="{{ st.dash.shape === \'land\' }}" ng-class="{ghost: st.dash.shape !== \'land\'}" ng-click="sdo(\'dash\', \'land\')">Landscape</button></div></div>' +
         '<div class="cep-sub" ng-if="st.dash.error">{{ st.dash.error }}</div>' +
         '<div class="cep-sub" ng-if="st.dash">Optional keys: Options › Controls › Gameplay › Cargo Earth.</div>' +
         '<div class="cep-card cep-dashpos" ng-if="st.dash.on && st.dash.car && st.dash.placed">' +
@@ -2408,7 +2433,7 @@ angular.module('beamng.apps')
       '<div class="cep-pill" ng-if="ready && min && !menuOnly" ng-click="fold(false)"><span>Cargo<b>Earth</b><span ng-if="radio.status === \'playing\'" style="font-weight:500"> ♪ {{ radio.station.name | limitTo: 18 }}</span></span>' +
         '<span><span class="cep-limit" ng-if="s.limit" ng-class="{over: s.limit.over}">{{ s.limit.sign }}</span>' +
         '{{ s.online ? "● online" : "" }} {{ fmt.money(s.money) }} ▴</span></div>' +
-      '<div class="cep" ng-class="[{dark: dark, still: ease.still}, \'t-\' + (textSize || \'normal\')]" ng-if="ready && !min && !menuOnly">' +
+      '<div class="cep" ng-class="[{dark: dark, still: ease.still, land: land}, \'t-\' + (textSize || \'normal\')]" ng-if="ready && !min && !menuOnly">' +
       '<div class="cep-screen">' +
       '<div class="cep-dim" ng-if="brightNow() < 100" ng-style="{opacity: (100 - brightNow()) / 100}"></div>' +
       // play time passing for a fix (cargoEarth/repairs): the game fades the screen, the phone says what happened
@@ -2475,7 +2500,9 @@ angular.module('beamng.apps')
           '<button class="cep-btn ghost" ng-click="act(\'freePlay\')">Just drive</button></div></div>' +
 
       // offline: the job type can be switched here too (Settings has the same switch)
-      '<div class="cep-body" ng-class="{\'cep-work-board\': s.trucking || s.bus}" ng-if="tab === \'orders\' && s.screen === \'offline\'">' +
+      '<div class="cep-body cep-split" ng-class="{\'cep-work-board\': s.trucking || s.bus}" ng-if="tab === \'orders\' && s.screen === \'offline\'">' +
+      // landscape: two halves side by side (the job | its buttons and contracts); portrait: one column as before
+      '<div class="cep-pane">' +
       '<div class="cep-card cep-helperstart" ng-if="s.helperStart"><b>Helper not running</b>' +
         '<div class="cep-sub">{{ s.helperStart.installed ? "Start it in BeamNG.Earth. It will start with BeamNG.Earth from now on." : "BeamNG.Earth installs and starts the helper by " + s.helperStart.author + " beside the game. It finds places, addresses and radio near you, and starts with BeamNG.Earth from now on." }}</div>' +
         '<div class="cep-sub" ng-if="s.helperStart.error">Could not start it: {{ s.helperStart.error }}</div>' +
@@ -2556,6 +2583,7 @@ angular.module('beamng.apps')
       '</div>' +
       // freight without a van or truck of your own (or in a car or an SUV, beside its own small work): the nearest
       // company contracts, the vehicle comes at the yard
+      '</div><div class="cep-pane cep-pane-act">' +
       '<div class="cep-scroll cep-contracts" aria-label="Nearby freight contracts" ng-if="s.trucking && (!s.trucking.carrier || (s.trucking.contracts && s.trucking.contracts.length))">' +
         '<div class="cep-label">Contracts nearby</div>' +
         '<div class="cep-sub" ng-if="!s.trucking.contracts.length">Finding workplaces…</div>' +
@@ -2573,10 +2601,11 @@ angular.module('beamng.apps')
       '<div class="cep-card cep-stats" ng-if="!s.bus && !s.trucking"><div>{{ s.todayCount }}<span>orders today</span></div>' +
         '<div>{{ fmt.short(s.todayEarned) }}<span>earned today</span></div></div>' +
       '<button class="cep-btn go" ng-if="!s.bus && (!s.trucking || s.trucking.carrier)" ng-disabled="s.taxi && !s.taxi.eligible" ng-click="act(\'online\')">Go online</button>' +
-      '<button class="cep-sm ghost" ng-if="s.freePlay" style="margin-top:6px" ng-click="act(\'careerInfo\')">Free play · Career</button></div>' +
+      '<button class="cep-sm ghost" ng-if="s.freePlay" style="margin-top:6px" ng-click="act(\'careerInfo\')">Free play · Career</button></div></div>' +
 
       // waiting
-      '<div class="cep-body" ng-if="tab === \'orders\' && s.screen === \'waiting\'">' +
+      '<div class="cep-body cep-split" ng-if="tab === \'orders\' && s.screen === \'waiting\'">' +
+      '<div class="cep-pane">' +
       '<div class="cep-card cep-helperstart" ng-if="s.helperStart"><b>Helper not running</b>' +
         '<div class="cep-sub">{{ s.helperStart.installed ? "Start it in BeamNG.Earth. It will start with BeamNG.Earth from now on." : "BeamNG.Earth installs and starts the helper by " + s.helperStart.author + " beside the game. It finds places, addresses and radio near you, and starts with BeamNG.Earth from now on." }}</div>' +
         '<div class="cep-sub" ng-if="s.helperStart.error">Could not start it: {{ s.helperStart.error }}</div>' +
@@ -2601,13 +2630,15 @@ angular.module('beamng.apps')
           'A support report (Menu → Settings) helps us find out why.</div>' +
         '<div class="cep-sub" ng-if="!s.trucking && !s.taxi && s.helper.outdated && (s.helper.state === \'ready\' || s.helper.state === \'loading\')">' +
           'Update the Cargo Earth helper for grocery runs.</div></div>' +
+      '</div><div class="cep-pane cep-pane-act">' +
       '<div class="cep-card cep-stats"><div>{{ s.todayCount }}<span>orders today</span></div>' +
         '<div>{{ fmt.short(s.todayEarned) }}<span>earned today</span></div></div>' +
       '<div class="cep-sub" ng-if="s.trucking.error">{{ s.trucking.error }}</div>' +
-      '</div>' +
+      '</div></div>' +
 
       // incoming
-      '<div class="cep-body" ng-if="tab === \'orders\' && s.screen === \'incoming\'">' +
+      '<div class="cep-body cep-split" ng-if="tab === \'orders\' && s.screen === \'incoming\'">' +
+        '<div class="cep-pane">' +
         '<div class="cep-order-head">' +
           '<div><div class="cep-label">{{ s.incoming.orderType === "grocery" ? "Grocery run" : (s.incoming.orderType === "family" ? "Family meal" : ' +
             '(s.incoming.batch ? "Add to your route" : (s.incoming.kind === "food" ? "New food order" : (s.incoming.tow ? "Tow job" : (s.incoming.taxi ? "Taxi ride: " + (s.incoming.taxi.modeName || "Comfort") : "New freight job"))))) }}</div>' +
@@ -2674,12 +2705,14 @@ angular.module('beamng.apps')
             'Their timers keep running.</div>' +
           '<div class="cep-meta" ng-if="s.incoming.orderType === \'grocery\'">Pickup data © Overture Maps Foundation</div>' +
         '</div>' +
+        '</div><div class="cep-pane cep-pane-act">' +
         '<div class="cep-row"><button class="cep-btn ghost" ng-click="act(\'decline\')">Decline</button>' +
           '<button class="cep-btn go" ng-click="act(\'accept\')">{{ s.incoming.batch ? "Add order" : "Accept" }}</button></div>' +
-      '</div>' +
+      '</div></div>' +
 
       // active
-      '<div class="cep-body" ng-if="tab === \'orders\' && s.screen === \'active\'">' +
+      '<div class="cep-body cep-split" ng-if="tab === \'orders\' && s.screen === \'active\'">' +
+        '<div class="cep-pane">' +
         '<div class="cep-scroll cep-order-scroll">' +
           '<div class="cep-card cep-next-card">' +
             '<div class="cep-keyval"><span class="cep-step" ng-class="{to: s.active.phase === \'toDelivery\'}">' +
@@ -2772,6 +2805,7 @@ angular.module('beamng.apps')
           '<div class="cep-sub" ng-if="s.active.towWaiting">{{ s.active.tow.wreck ? s.active.tow.wreck + ". " : "" }}Park next to the car, then load.</div>' +
           '<div class="cep-sub" ng-if="s.active.trailerM !== null && s.active.trailerM !== undefined">Trailer: {{ fmt.dist(s.active.trailerM).v }}{{ fmt.dist(s.active.trailerM).u }} behind</div>' +
         '</div>' +
+        '</div><div class="cep-pane cep-pane-act">' +
         '<div class="cep-actionbar" aria-label="Current job actions">' +
         '<div ng-if="s.bus.line" class="cep-actionbar"><div class="cep-row">' +
           '<button class="cep-btn go" ng-if="!s.bus.line.doors" ng-disabled="!s.bus.canDoors" ng-click="act(\'busDoors\')">Open doors (O)</button>' +
@@ -2790,7 +2824,7 @@ angular.module('beamng.apps')
         '<button class="cep-sm ghost" ng-if="!s.company" ng-click="act(s.online ? \'offline\' : \'online\')">' +
           '{{ s.online ? "Go offline" : "Go online" }}</button>' +
         '<div class="cep-row"><button class="cep-btn ghost" ng-click="confirmCancel()">{{ s.company ? "Company contract" : ((cancelAsk || s.active.cancelAsk) ? (s.active.cancelFee > 0 ? "Cancel −" + fmt.money(s.active.cancelFee) + "?" : "Cancel for free?") : "Cancel order") }}</button>' +
-          '<button class="cep-btn" ng-click="act(\'gps\')">Navigate</button></div></div></div>' +
+          '<button class="cep-btn" ng-click="act(\'gps\')">Navigate</button></div></div></div></div>' +
       '</div>' +
 
       '<div class="cep-body" ng-if="tab === \'orders\' && s.screen === \'failed\'"><div class="cep-center">' +
@@ -2828,8 +2862,8 @@ angular.module('beamng.apps')
         '</div><button class="cep-btn go" ng-click="openCompany()">Open contract</button></div>' +
 
       // radio: stations of the country you drive in (Radio Browser through the helper); the phone plays the stream
-      '<div class="cep-body" ng-if="tab === \'radio\'">' +
-        '<div class="cep-card cep-radio-now">' +
+      '<div class="cep-body cep-split" ng-if="tab === \'radio\'">' +
+        '<div class="cep-pane"><div class="cep-card cep-radio-now">' +
           '<div class="cep-label">{{ radio.station ? (radio.status === "playing" ? "Now playing" : (radio.status === "loading" ? "Tuning in…" : (radio.status === "error" ? "Cannot play" : "Paused"))) : "Radio" }}</div>' +
           '<div class="cep-name" title="{{ radio.station.name }}"><span class="cep-eq" ng-if="radio.status === \'playing\'"><i></i><i></i><i></i></span>{{ radio.station ? radio.station.name : "Pick a station below" }}</div>' +
           '<div class="cep-meta" ng-if="radio.why && radio.status !== \'error\'">{{ radio.why }}</div>' +
@@ -2843,7 +2877,7 @@ angular.module('beamng.apps')
           '<div class="cep-radio-ctl"><button class="cep-sm ghost" title="Quieter" ng-click="radioVol(-1)">−</button>' +
             '<div class="cep-vol" title="Volume"><i ng-style="{width: Math.round(radio.vol * 100) + \'%\'}"></i></div>' +
             '<button class="cep-sm ghost" title="Louder" ng-click="radioVol(1)">+</button></div>' +
-        '</div><div class="cep-scroll" aria-label="Radio stations">' +
+        '</div></div><div class="cep-pane cep-pane-list"><div class="cep-scroll" aria-label="Radio stations">' +
           '<div class="cep-li" style="padding:6px 10px" ng-click="radioVia(radio.via === \'helper\' ? \'page\' : \'helper\')">' +
             '<div><div class="cep-name" style="font-size:12px">Play through the helper</div>' +
             '<small>{{ radio.via === "helper" ? "The helper plays it on this PC" : "The game plays it; the helper steps in if needed" }}</small></div>' +
@@ -2870,7 +2904,7 @@ angular.module('beamng.apps')
         '<button class="cep-sm ghost" ng-if="rs.top.length > radio.show" ng-click="radioMore()">More stations</button>' +
         '<div class="cep-sub" ng-if="rs.state === \'ready\' && !rs.top.length">No working stations listed for {{ rs.countryName }}.</div>' +
         '<div class="cep-sub" style="font-size:11px">Stations: radio-browser.info</div>' +
-      '</div></div>' +
+      '</div></div></div>' +
 
       // live map: roads from BeamNG.Earth's road graph, the GPS route and the job's stops, the car pointing up
       '<div class="cep-body cep-mapbody" ng-if="tab === \'map\'"><div class="cep-mapbox" ng-class="{\'cep-map-hasleft\': lm.left}">' +
@@ -3147,7 +3181,21 @@ angular.module('beamng.apps')
         var stop = s && s.screen === 'active' && s.active && s.active.stop
         return stop && stop.inZone ? 250 : 500
       }
+      // landscape: the phone's box is wider than tall. The floating phone: Settings › Phone shape turns it, or the
+      // player resized it in the UI Apps editor. The dash phone: its page is laid out 560 x 290 when the car's phone is
+      // the landscape one (Settings › Dash phone shape). Never the Menu.
+      scope.land = false
+      function measureShape() {
+        if (scope.menuOnly) return
+        var root = element && element[0]
+        var w = root && root.clientWidth, h = root && root.clientHeight
+        if (!w || !h) return
+        var land = w > h * 1.15
+        if (land !== scope.land) scope.$evalAsync(function () { scope.land = land; lastSketch = '' })
+      }
+      scope.measureShape = measureShape    // (tests)
       function poll() {
+        measureShape()
         if (destroyed || (busy && Date.now() - busyAt < ANSWER_WAIT)) return
         if (scope.menuOnly && !scope.panel) return // the Menu app asks only while its window is open
         var now = Date.now()
@@ -4179,7 +4227,7 @@ angular.module('beamng.apps')
       // ---- live map (Map tab). The game sends the car, the GPS route and the stops 4 times a second, the roads round
       // the car only when they changed (another tile, another road graph). The phone draws them on a canvas, the car
       // pointing up, gliding between answers. Nothing runs while another tab shows or the phone is folded or hidden.
-      var MAP_VIEW = [250, 500, 1000]   // metres from the top of the map to its bottom, per zoom step
+      var MAP_VIEW = [250, 500, 1000]   // metres along the map's long side (top to bottom on a tall phone), per zoom step
       var MAP_COLORS = {
         light: {bg: '#ece6dd', fill: ['#e2dad0', '#ffffff', '#ffe7a3', '#ffc98a'], edge: ['#e2dad0', '#cfc5b8', '#d6b35a', '#cf8a3e'], route: '#2f7bf6', casing: '#ffffff', tag: '#ffffff', tagText: '#25201d'},
         dark: {bg: '#23201e', fill: ['#36312d', '#4d4741', '#7a6838', '#8c5a2c'], edge: ['#36312d', '#1b1917', '#1b1917', '#1b1917'], route: '#4a95ff', casing: '#10213d', tag: '#2b2724', tagText: '#f3ede6'}
@@ -4447,7 +4495,7 @@ angular.module('beamng.apps')
         var mp = scope.mapPrefs()
         // the whole-route view: north up, the whole way ahead and the car fitted in; else the car's own view
         var ov = lm.overview ? overviewOf(car, w, h) : null
-        var scale = ov ? ov.scale : h / MAP_VIEW[mapZoomNow(mp)], ox = w / 2, oy = ov ? ov.oy : mp.north ? h * 0.5 : h * 0.68
+        var scale = ov ? ov.scale : Math.max(w, h) / MAP_VIEW[mapZoomNow(mp)], ox = ov && ov.ox !== undefined ? ov.ox : w / 2, oy = ov ? ov.oy : mp.north ? h * 0.5 : h * 0.68
         var hd = ov || mp.north ? 0 : car.h       // north up, or the car's heading up
         var rad = hd * Math.PI / 180, cs = Math.cos(rad), sn = Math.sin(rad)
         var vx = ov ? ov.x : car.x, vy = ov ? ov.y : car.y      // the game point in the view's centre
@@ -4644,6 +4692,25 @@ angular.module('beamng.apps')
       // The whole-route view: the way ahead (a few hundred points from the game) and the car fitted between the
       // banner and the bottom, north up. Coarser map tiles the farther it reaches. Null without a route.
       var OVERVIEW_MIN_Z = 3
+      // what covers the map's edges: the turn banner on top, the next-stop line at the bottom, the buttons on the
+      // left. At most a third of the height on top and a fifth at the bottom, whatever shows.
+      function mapInsets(w, h) {
+        var out = {top: 12, bottom: 12, left: 44, right: 14}
+        var cv = mapCanvas(), box = cv && cv.parentNode
+        if (cv && box && box.querySelector && cv.getBoundingClientRect) {
+          var c = cv.getBoundingClientRect(), k = c.height ? h / c.height : 1      // (a zoomed screen: CSS pixels)
+          var head = box.querySelector('.cep-map-head'), left = box.querySelector('.cep-map-left')
+          var hr = head && head.getBoundingClientRect()
+          if (hr && hr.height > 0) out.top = Math.max(out.top, (hr.bottom - c.top) * k + 10)
+          var lr = left && left.getBoundingClientRect()
+          if (lr && lr.height > 0) out.bottom = Math.max(out.bottom, (c.bottom - lr.top) * k + 8)
+        }
+        out.top = Math.min(out.top, h / 3)
+        out.bottom = Math.min(out.bottom, h / 5)
+        out.left = Math.min(out.left, w / 5)
+        return out
+      }
+      scope.mapInsets = mapInsets    // (tests)
       function overviewOf(car, w, h) {
         var wh = mapData.whole
         if (!wh || !wh.xy || wh.xy.length < 4) return null
@@ -4651,9 +4718,11 @@ angular.module('beamng.apps')
         for (j = 0; j + 1 < wh.xy.length; j += 2) {
           x0 = Math.min(x0, wh.xy[j]); x1 = Math.max(x1, wh.xy[j]); y0 = Math.min(y0, wh.xy[j + 1]); y1 = Math.max(y1, wh.xy[j + 1])
         }
-        var top = 110, bottom = 76, side = 28
-        var scale = Math.min((w - 2 * side) / Math.max(x1 - x0, 60), (h - top - bottom) / Math.max(y1 - y0, 60), h / MAP_VIEW[0])
-        var o = {x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: scale, oy: (top + h - bottom) / 2}
+        // the free part of the map: under the turn banner, over the next-stop line, beside the buttons (measured,
+        // so a short wide phone is not fitted into a sliver: it zoomed far out in landscape)
+        var ins = mapInsets(w, h)
+        var scale = Math.min((w - ins.left - ins.right) / Math.max(x1 - x0, 60), (h - ins.top - ins.bottom) / Math.max(y1 - y0, 60), Math.max(w, h) / MAP_VIEW[0])
+        var o = {x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: scale, ox: (ins.left + w - ins.right) / 2, oy: (ins.top + h - ins.bottom) / 2}
         if (wh.ll && wh.ll.length >= 4 && car.lat !== undefined) {
           var a0 = car.lat, a1 = car.lat, b0 = car.lon, b1 = car.lon
           for (j = 0; j + 1 < wh.ll.length; j += 2) {
@@ -4695,6 +4764,8 @@ angular.module('beamng.apps')
         d.style.transform = 'rotate(' + deg + 'deg)'
       }
       var lastSketch = ''
+      // the canvas's size (a phone turned to landscape or resized is drawn again)
+      function mapSize() { var cv = mapCanvas(); return cv ? cv.clientWidth + 'x' + cv.clientHeight : '' }
       var statsTick = 0
       var mapTimer = setInterval(function () {
         if (!mapOn()) return
@@ -4704,7 +4775,7 @@ angular.module('beamng.apps')
         var drew = true
         // the same picture as last time (the car stands, nothing new, no map piece still to come): not drawn again
         var key = car ? [car.x.toFixed(1), car.y.toFixed(1), car.h.toFixed(1), mapZoomNow(scope.mapPrefs()), !!scope.dark, mapData.at, lm.engine, osmMap.version,
-          JSON.stringify(scope.mapPrefs()), lm.overview].join(',') : ''
+          JSON.stringify(scope.mapPrefs()), lm.overview, mapSize()].join(',') : ''
         if (key && key === lastSketch) drew = false
         else {
           var missing = mapDraw()
@@ -4729,21 +4800,25 @@ angular.module('beamng.apps')
       // Controls (core.hotkey), for either phone; nothing needs them, every action is on the screen too.
       // Below the phone, b1-b4 switch tabs like the bar at the foot of the screen.
       var SIDE_SLOTS = ['l1', 'l2', 'l3', 'r1', 'r2', 'r3', 'b1', 'b2', 'b3', 'b4']
-      function sideScroller() {
+      // dir (-1 up, 1 down): the tallest part that can still move that way, so a landscape phone with both halves
+      // overflowing reaches the second one once the first is at its end (Codex)
+      function sideScroller(dir) {
         var d = typeof window !== 'undefined' && window.cargoEarthDash
-        if (d && d.scroller) return d.scroller()
+        if (d && d.scroller) return d.scroller(dir)
         var root = element && element[0]
         if (!root || !root.querySelectorAll) return null
-        var best = null, list = root.querySelectorAll('.cep-scroll')
+        var best = null, bestMoves = false, list = root.querySelectorAll('.cep-scroll, .cep.land .cep-pane')
         for (var i = 0; i < list.length; i++) {
           var el = list[i]
           if (!el.getClientRects().length || el.scrollHeight <= el.clientHeight + 2) continue
-          if (!best || el.clientHeight > best.clientHeight) best = el
+          var moves = !dir || (dir < 0 ? el.scrollTop > 1 : el.scrollTop + el.clientHeight < el.scrollHeight - 1)
+          if (!best || (moves && !bestMoves) || (moves === bestMoves && el.clientHeight > best.clientHeight)) { best = el; bestMoves = moves }
         }
         return best
       }
+      scope.sideScroller = sideScroller    // (tests)
       function sideScroll(dir) {
-        var el = sideScroller()
+        var el = sideScroller(dir)
         if (el) el.scrollTop += dir * Math.round(el.clientHeight * 0.7)
       }
       // what each button does on the screen shown now: { slot: { label, icon, run } }, a missing slot does nothing

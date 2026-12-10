@@ -168,6 +168,56 @@ test('the part covers the screen with a 6 x 12 click grid and moves with the nud
   assert(dash.meshSuffix(30) == '_yp30' and dash.meshSuffix(-5) == '_ym5' and dash.meshSuffix(0) == '_yp0')
 end)
 
+test('a landscape phone: the wide meshes, a 12 x 6 grid over the wide screen, buttons beside it, a wide page', function()
+  local spot = assert(dash.findSpot(car(EYE), EYE))
+  local part = dash.buildPart(spot, nil, nil, 'land')
+  local d = dash.dims('land')
+  assert(d.cols == 12 and d.rows == 6 and near(d.w, dash.SCREEN_H) and near(d.h, dash.SCREEN_W))
+  local n = 1 + d.cols * d.rows + #dash.BUTTONS
+  assert(#part.triggers2 == n and #part.triggerEventLinks2 == n)
+  local centre, yaw = dash.placement(spot)
+  assert(part.flexbodies[2][1] == 'cargo_earth_phone_land_body' .. dash.meshSuffix(yaw))
+  assert(part.flexbodies[3][1] == 'cargo_earth_phone_land_screen' .. dash.meshSuffix(yaw))
+  local ctl = part.controller[2][2]
+  assert(ctl.cols == 12 and ctl.rows == 6 and ctl.width == 1120 and ctl.height == 580 and ctl.shape == 'land')
+  local first, last = part.triggers2[2], part.triggers2[1 + d.cols * d.rows]
+  assert(first[1] == 'cep_1_1' and last[1] == 'cep_12_6' and part.triggerEventLinks2[1 + d.cols * d.rows][3] == 'cargoEarthTap_12_6')
+  local a, b = first[11].baseTranslationGlobal, last[11].baseTranslationGlobal
+  assert(near(a.z - b.z, d.h * (d.rows - 1) / d.rows, 1e-3), 'rows span the short height')
+  local across = { x = math.cos(math.rad(yaw)), y = math.sin(math.rad(yaw)), z = 0 }
+  local function side(p) return dash.vec.dot(dash.vec.sub(p, centre), across) end
+  assert(near(side(a) - side(b), d.w * (d.cols - 1) / d.cols, 1e-3), 'columns span the wide screen')
+  assert(near(first[6].x, d.w / d.cols, 1e-9) and near(first[6].z, d.h / d.rows, 1e-9))
+  -- three side buttons fit beside the 10 cm high phone (rim included), the tab row spans its width
+  local rows = {}
+  for i = n - #dash.BUTTONS + 1, n do rows[part.triggers2[i][1]] = part.triggers2[i] end
+  local top, bottom = rows.ceb_l1[11].baseTranslationGlobal, rows.ceb_l3[11].baseTranslationGlobal
+  local bh = rows.ceb_l1[6].z
+  assert(bh < dash.BUTTON_H and top.z + bh / 2 <= centre.z + d.h / 2 + dash.RIM + 1e-6, 'top button within the phone')
+  assert(bottom.z - bh / 2 >= centre.z - d.h / 2 - dash.RIM - 1e-6, 'bottom button within the phone')
+  assert(side(rows.ceb_l1[11].baseTranslationGlobal) > d.w / 2 and side(rows.ceb_r1[11].baseTranslationGlobal) < -d.w / 2)
+  local w4 = rows.ceb_b4[11].baseTranslationGlobal
+  assert(w4.z < centre.z - d.h / 2 and side(w4) < -d.w / 2 + 0.05, 'tab row under the wide phone')
+  -- the portrait part is as before
+  local tall = dash.buildPart(spot, nil, nil, 'tall')
+  assert(tall.flexbodies[2][1] == 'cargo_earth_phone_body' .. dash.meshSuffix(yaw) and tall.controller[2][2].width == 580)
+  assert(#tall.triggers2 == 1 + 72 + #dash.BUTTONS and tall.controller[2][2].shape == 'tall')
+end)
+
+test('Settings: the dash phone shape is kept, and the part follows it', function()
+  reset(nil)
+  local spot = assert(dash.findSpot(car(EYE), EYE))
+  dash.setOn(true)
+  dash.setSpot('pigeon', spot)
+  assert(dash.shape() == 'tall' and dash.partFor('pigeon').controller[2][2].shape == 'tall')
+  assert(dash.setShape('land') and not dash.setShape('land') and not dash.setShape('round'))
+  assert(dash.partFor('pigeon').controller[2][2].shape == 'land' and dash.state({ model = 'pigeon' }).shape == 'land')
+  dash.load()
+  assert(dash.shape() == 'land', 'kept through a restart')
+  dash.setShape('tall')
+  reset(nil)
+end)
+
 test('the click boxes lie flat on the turned phone, as the game turns a box trigger', function()
   local spot = assert(dash.findSpot(car(EYE), EYE))
   local v = dash.vec
