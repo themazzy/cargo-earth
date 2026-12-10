@@ -1,6 +1,6 @@
 -- cargoEarth/longhaul: delivery points for long-distance freight. The nearby helper areas reach only about 15 km, so
--- when a freight or contract distance setting goes far, this picks real towns in that ring (a bundled Natural Earth
--- list, data/cities.json) and asks the helper for their workplaces (/v1/sites). They become delivery points only;
+-- when a freight or contract distance setting goes far, this picks real towns in that ring (a bundled list of towns
+-- of 2,000+ people, data/cities.json) and asks the helper for their workplaces (/v1/sites). They become delivery points only;
 -- pickups stay near the player. Pure rules plus a tick that is handed the helper call, so it runs without the game.
 local jobs = require('cargoEarth/jobs')
 
@@ -13,6 +13,7 @@ M.FAILED_S = 300       -- a town that failed: ask again after this long
 M.IN_FLIGHT = 2        -- requests to the helper at once
 M.LOST_S = 60          -- a request with no answer by then counts as dropped (the helper queue is full or merged it)
 M.SECTORS = 8          -- the ring is split by compass direction, so the towns go every way
+M.SPOT_DEG = 0.5       -- the towns drawn stay the same within a square this big (degrees) around the player
 
 -- data/cities.json -> { { n, cc, lat, lon, pop (thousands) }, ... }
 function M.cities(data)
@@ -48,22 +49,36 @@ local function bearing(lat1, lon1, lat2, lon2)
   return (math.atan2 and math.atan2(y, x) or math.atan(y, x)) / r % 360
 end
 
--- Up to n towns whose road distance (straight x ROAD_FACTOR) is in [minKm, maxKm]: the biggest of each compass sector
--- first, then the second biggest, and so on. The same place gives the same towns (the offers don't reshuffle).
+-- A steady number in (0, 1) for a town seen from a spot: the same spot gives the same towns (the offers don't
+-- reshuffle), another spot other ones.
+local function chance(c, spot)
+  local h = spot
+  local key = c.n .. '|' .. c.cc
+  for i = 1, #key do h = (h * 31 + key:byte(i)) % 2147483629 end
+  for _ = 1, 3 do h = (h * 48271) % 2147483647 end
+  return (h + 1) / 2147483648
+end
+
+-- Up to n towns whose road distance (straight x ROAD_FACTOR) is in [minKm, maxKm], spread over the compass sectors.
+-- Sizes are mixed (Jan, 2026-12-04: villages and small towns too): within a sector a town's draw is weighted by the
+-- square root of its population, so a city of 1,000,000 comes about 22 times as often as a town of 2,000.
 function M.pick(cities, lat, lon, minKm, maxKm, n)
   local sectors = {}
   for i = 1, M.SECTORS do sectors[i] = {} end
   local lo, hi = minKm / jobs.ROAD_FACTOR, maxKm / jobs.ROAD_FACTOR
+  local spot = (math.floor(lat / M.SPOT_DEG) * 7919 + math.floor(lon / M.SPOT_DEG)) % 1000003
   for _, c in ipairs(cities or {}) do
     if math.abs(c.lat - lat) <= hi / 111 then
       local k = jobs.km(lat, lon, c.lat, c.lon)
       if k >= lo and k <= hi then
         local s = math.floor(bearing(lat, lon, c.lat, c.lon) / (360 / M.SECTORS)) % M.SECTORS + 1
+        -- weighted draw without replacement (Efraimidis-Spirakis): the biggest key wins
+        c.draw = chance(c, spot) ^ (1 / math.sqrt(math.max(1, c.pop)))
         table.insert(sectors[s], c)
       end
     end
   end
-  for _, list in ipairs(sectors) do table.sort(list, function(a, b) return a.pop > b.pop end) end
+  for _, list in ipairs(sectors) do table.sort(list, function(a, b) return a.draw > b.draw end) end
   local out = {}
   for rank = 1, math.huge do
     local any = false
