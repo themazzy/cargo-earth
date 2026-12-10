@@ -29,6 +29,11 @@ button's label in the cabin says what it does now (nothing is drawn over the pho
 
 Scroll buttons show only when something on the screen can scroll; a button with nothing to do has no label.
 
+**Dash phone shape: Portrait | Landscape** (under Default position) turns the phone on its side in every car: the
+screen is 19 cm wide and 10 cm high, the page is laid out 560 x 290 (two halves side by side, like the floating phone
+in landscape), the click grid is 12 across and 6 down, and the three side buttons get shorter so they fit beside it.
+The phone keeps its measured spot and nudges; the car is built again with the other phone.
+
 Below the phone, a row of four buttons switches tabs like the bar at the foot of the screen: **Work**, **Map**,
 **Radio** and **Menu** (Close the menu while it is open).
 

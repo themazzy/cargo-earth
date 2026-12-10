@@ -7063,7 +7063,7 @@ end
 -- name: mode (a = courier | trucking | taxi | bus), step (a = key, b = +1 | -1), autoReach (a = true | false), reset, window,
 -- dark (a = true | false), text (a = small | normal | large), bright / dashBright (a = up | down | percent),
 -- mute / still / clock12 / quiet (a = true | false: phone sounds off, no moving effects, 12-hour clock, no speeding chime),
--- shape (a = tall | land: the floating phone's box in the UI layout), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
+-- shape (a = tall | land: the floating phone's box in the UI layout), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | tall | land | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
 function M.settingsDo(name, a, b)
   -- the dash phone is the player's own choice, outside the career: it works on the resume screen too
   if name == 'dash' then
@@ -7920,7 +7920,7 @@ function M.dashPhonePart(vehId)
   local spot = model and dash.spot(model)
   if spot then
     local c, y = dash.placement(spot, dash.nudgeOf(model))
-    place = { centre = c, yaw = y }
+    place = { centre = c, yaw = y, shape = dash.shape() }
   end
   require('cargoEarth/dashlive').started(tonumber(vehId), model and dash.fixOf(model) or nil,
     M.dashSideLabels[tonumber(vehId) or -1], place)
@@ -8108,6 +8108,17 @@ dashDoInner = function(a)
   if a == 'measure' then
     dash.nudge(v.model, 'reset')
     return M.dashFit(true, { measure = true })
+  end
+  -- the phone's shape (portrait / landscape) in every car: the same spot, the car built again with the other phone
+  if a == 'tall' or a == 'land' then
+    local before = dash.shape()
+    if not dash.setShape(a) then return true end
+    for _, id in ipairs(dash.partCarIds()) do
+      if id ~= v.id then M.dashStale[id] = true end
+    end
+    local ok, why, busy = M.dashFit(true, { rebuild = true })
+    if not ok and not busy then dash.setShape(before) end
+    return ok, why, busy
   end
   if a == 'middle' or a == 'wheel' then
     local before = dash.where()

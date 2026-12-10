@@ -2378,6 +2378,10 @@ angular.module('beamng.apps')
         '<div class="cep-li" ng-if="st.dash.on" style="cursor:default"><div class="cep-name">Default position</div><div class="cep-row">' +
           '<button class="cep-sm" ng-class="{ghost: st.dash.where !== \'wheel\'}" ng-click="sdo(\'dash\', \'wheel\')">Behind wheel</button>' +
           '<button class="cep-sm" ng-class="{ghost: st.dash.where === \'wheel\'}" ng-click="sdo(\'dash\', \'middle\')">Center console</button></div></div>' +
+        // the dash phone tall or turned on its side (cargoEarth/dash M.SHAPES: the car is built again with it)
+        '<div class="cep-li" ng-if="st.dash.on" style="cursor:default"><div class="cep-name">Dash phone shape</div><div class="cep-row" role="radiogroup" aria-label="Dash phone shape">' +
+          '<button class="cep-sm" role="radio" aria-checked="{{ st.dash.shape !== \'land\' }}" ng-class="{ghost: st.dash.shape === \'land\'}" ng-click="sdo(\'dash\', \'tall\')">Portrait</button>' +
+          '<button class="cep-sm" role="radio" aria-checked="{{ st.dash.shape === \'land\' }}" ng-class="{ghost: st.dash.shape !== \'land\'}" ng-click="sdo(\'dash\', \'land\')">Landscape</button></div></div>' +
         '<div class="cep-sub" ng-if="st.dash.error">{{ st.dash.error }}</div>' +
         '<div class="cep-sub" ng-if="st.dash">Optional keys: Options › Controls › Gameplay › Cargo Earth.</div>' +
         '<div class="cep-card cep-dashpos" ng-if="st.dash.on && st.dash.car && st.dash.placed">' +
@@ -3177,11 +3181,12 @@ angular.module('beamng.apps')
         var stop = s && s.screen === 'active' && s.active && s.active.stop
         return stop && stop.inZone ? 250 : 500
       }
-      // landscape: the floating phone's box is wider than tall (Settings › Phone shape turns it, or the player
-      // resized it in the UI Apps editor). Not the dash phone or the Menu.
+      // landscape: the phone's box is wider than tall. The floating phone: Settings › Phone shape turns it, or the
+      // player resized it in the UI Apps editor. The dash phone: its page is laid out 560 x 290 when the car's phone is
+      // the landscape one (Settings › Dash phone shape). Never the Menu.
       scope.land = false
       function measureShape() {
-        if (scope.dash || scope.menuOnly) return
+        if (scope.menuOnly) return
         var root = element && element[0]
         var w = root && root.clientWidth, h = root && root.clientHeight
         if (!w || !h) return
@@ -4800,7 +4805,7 @@ angular.module('beamng.apps')
         if (d && d.scroller) return d.scroller()
         var root = element && element[0]
         if (!root || !root.querySelectorAll) return null
-        var best = null, list = root.querySelectorAll('.cep-scroll')
+        var best = null, list = root.querySelectorAll('.cep-scroll, .cep.land .cep-pane')
         for (var i = 0; i < list.length; i++) {
           var el = list[i]
           if (!el.getClientRects().length || el.scrollHeight <= el.clientHeight + 2) continue

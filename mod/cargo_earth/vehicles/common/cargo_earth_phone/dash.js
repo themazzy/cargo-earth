@@ -73,7 +73,7 @@
   // the screen that can scroll (the car's controller calls scroll(-1) or scroll(1)).
   function scroller() {
     var best = null
-    var list = document.querySelectorAll('.cep-scroll')
+    var list = document.querySelectorAll('.cep-scroll, .cep.land .cep-pane')
     for (var i = 0; i < list.length; i++) {
       var el = list[i]
       if (!el.getClientRects().length || el.scrollHeight <= el.clientHeight + 2) continue
