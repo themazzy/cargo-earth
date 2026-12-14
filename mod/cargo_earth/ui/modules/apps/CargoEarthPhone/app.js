@@ -2373,9 +2373,10 @@ angular.module('beamng.apps')
             '<button class="cep-sm ghost" ng-click="sdo(\'dash\', \'x-\')">Right</button></div></div>' +
           '<div class="cep-row" style="margin-top:6px"><button class="cep-sm ghost" ng-if="st.dash.nudged" ng-click="sdo(\'dash\', \'reset\')">Reset</button>' +
           '<button class="cep-sm ghost" ng-click="sdo(\'dash\', \'measure\')">Re-measure</button></div></div>' +
-        '<div class="cep-row" ng-if="st.canPause || (st.canRestart && !restart.open)">' +
-        '<button class="cep-sm ghost" ng-if="st.canPause" ng-disabled="st.savingDamage" ng-click="sdo(\'pause\')">{{ st.savingDamage ? "Saving vehicle damage…" : "Save and switch career" }}</button>' +
+        '<div class="cep-row" ng-if="st.canPause || st.canSwitchFree || (st.canRestart && !restart.open)">' +
+        '<button class="cep-sm ghost" ng-if="st.canPause || st.canSwitchFree" ng-disabled="st.savingDamage" ng-click="switchSave()">{{ st.savingDamage ? "Saving vehicle damage…" : "Switch save" }}</button>' +
         '<button class="cep-sm ghost" ng-if="st.canRestart && !restart.open" ng-click="restartOpen()">Delete this career</button></div>' +
+        '<div class="cep-sub" ng-if="st.switchMsg">{{ st.switchMsg }}</div>' +
         '<div class="cep-card" ng-if="st.canRestart && restart.open">' +
           '<div class="cep-name">Delete this career</div>' +
           '<div class="cep-sub">This deletes your whole career: money, cars, home, firm, reputation and progress. ' +
@@ -2573,7 +2574,7 @@ angular.module('beamng.apps')
       '<div class="cep-card cep-stats" ng-if="!s.bus && !s.trucking"><div>{{ s.todayCount }}<span>orders today</span></div>' +
         '<div>{{ fmt.short(s.todayEarned) }}<span>earned today</span></div></div>' +
       '<button class="cep-btn go" ng-if="!s.bus && (!s.trucking || s.trucking.carrier)" ng-disabled="s.taxi && !s.taxi.eligible" ng-click="act(\'online\')">Go online</button>' +
-      '<button class="cep-sm ghost" ng-if="s.freePlay" style="margin-top:6px" ng-click="act(\'careerInfo\')">Free play · Career</button></div>' +
+      '</div>' +
 
       // waiting
       '<div class="cep-body" ng-if="tab === \'orders\' && s.screen === \'waiting\'">' +
@@ -4045,6 +4046,8 @@ angular.module('beamng.apps')
         scope.openPanel('settings', undefined, true)
       }
       scope.$on('$destroy', function () { if (padTimer) clearInterval(padTimer) })
+      // Settings' Switch save button: the save list opens once the game has saved (a career) or left free play
+      scope.switchSave = function () { scope.switchingSave = true; scope.sdo('switchSave') }
       scope.sdo = function (name, a, b) {
         var epoch = ++scope.settingsEpoch
         var args = [name]
@@ -4173,7 +4176,10 @@ angular.module('beamng.apps')
         if ((old === null || old === undefined) && scope.min && scope.s && scope.s.fold === v) return
         // a ringing offer unfolds the phone; on Radio it stays on Radio with the offer bar on top (tap it for Work)
         if (v === 'incoming') { scope.fold(false); scope.panel = null }
+        // Settings' Switch save: the save list shows (the career's resume screen, or free play's start screen)
+        if ((v === 'resume' || v === 'choose') && scope.switchingSave) { scope.switchingSave = false; scope.panel = null }
         if (v === 'resume') { scope.fold(false); if (scope.panel !== 'settings') scope.panel = null; showTab('orders') }
+        if (v === 'choose') { scope.fold(false); showTab('orders') }
         if (v === 'parts') { scope.fold(false); scope.setTab('garage') }
       })
       // ---- live map (Map tab). The game sends the car, the GPS route and the stops 4 times a second, the roads round

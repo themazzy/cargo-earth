@@ -83,7 +83,7 @@ Pick **Food delivery**, **Freight**, **Taxi** or **Bus** on the phone's offline 
   display still works.
 - A delivery map with your personal records, and a full progress and finance overview.
 - Keep several named careers (up to 20): load or delete one on the phone's start screen, start a new one with its own
-  name, and switch from Menu → Settings → **Save and switch career**. A save from before 0.10.3 becomes **Career 1**.
+  name, and switch from Settings → **Switch save** (in free play too). A save from before 0.10.3 becomes **Career 1**.
   **Delete this career** in Settings deletes only the current one (type DELETE to confirm).
 
 ### The phone
