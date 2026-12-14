@@ -265,6 +265,23 @@ class NetworkAndStorageTests(unittest.TestCase):
             self.assertLessEqual(len(areas.state), 9)
             self.assertEqual(areas.near(42.65, 23.35)["loading"], 9)
 
+    def test_prefetch_queues_far_destination_after_the_player(self):
+        with cache_dir() as cache, patch.object(helper, "WORKERS", 0):
+            areas = helper.Areas(SimpleNamespace(index=SimpleNamespace(release="test")), cache)
+            areas.near(50, 14)
+            out = areas.prefetch(19.07, 72.88)
+            self.assertEqual(out, {"queued": 9, "ready": 0})
+            self.assertEqual(len(areas.queue), 18)
+            areas.near(50.001, 14.001)   # the player's next ask keeps the far keys queued
+            self.assertEqual(len(areas.queue), 18)
+            self.assertIn(areas._next(), areas.wanted, "the player's own areas are built first")
+            for lat in (10, 20, 30):
+                areas.prefetch(lat, 80)
+            self.assertLessEqual(len(areas.prefetched), helper.PREFETCH_MAX)
+            self.assertFalse(set(areas.keys_around(19.07, 72.88)) & set(areas.queue), "the oldest prefetch drops")
+            with self.assertRaises(ValueError):
+                areas.prefetch(float("nan"), 0)
+
     def test_invalid_coordinates_do_not_queue_downloads(self):
         with cache_dir() as cache, patch.object(helper, "WORKERS", 0):
             areas = helper.Areas(SimpleNamespace(index=SimpleNamespace(release="test")), cache)

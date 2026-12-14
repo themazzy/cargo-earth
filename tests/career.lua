@@ -490,8 +490,8 @@ test('The old jobs window writes the profile new offers use, after the phone sav
   core.setOption('minKm', 7)
   local r = core.jobOptions('courier')
   assert(r.minKm == 7 and r.maxKm == 7, 'shortest past longest drags the longest along')
-  core.setOption('maxKm', 20)
-  assert(core.jobOptions('courier').maxKm == 8, 'clamped to the profile bounds')
+  core.setOption('maxKm', 50)
+  assert(core.jobOptions('courier').maxKm == core.jobSettings.COURIER_MAX_KM, 'clamped to the profile bounds')
   core.setOption('count', 4)
   assert(s.opts.count == 4, 'other options keep their old place')
   s.mode, s.opts = 'trucking', s.optsByMode.trucking
@@ -4649,6 +4649,27 @@ test('the phone says when a newer release is out (the helper looks it up)', func
     assert(not core.phoneState().update.available)
   end)
   helper.ask, helper.enabled = ask, enabled
+  assert(ok, why)
+end)
+
+test('a long job asks the helper once to build the areas around its destination', function()
+  local helper = require('cargoEarth/helper')
+  local ask = helper.ask
+  local asked = {}
+  helper.ask = function(path, cb) asked[#asked + 1] = { path, cb } end
+  local ok, why = pcall(function()
+    local core, s = fresh()
+    s.job = { id = 'near', to = { g = { 50.1, 14 } } }
+    core.prefetchTick({ lat = 50, lon = 14 })
+    assert(#asked == 0 and s.job.prefetchAsked, 'a job ending nearby needs nothing')
+    s.job = { id = 'far', to = { g = { 52.5, 13.4 } } }
+    core.prefetchTick({ lat = 50, lon = 14 })
+    core.prefetchTick({ lat = 50, lon = 14 })
+    assert(#asked == 1 and asked[1][1] == '/v1/prefetch?lat=52.50000&lon=13.40000', 'asked once: ' .. tostring(asked[1] and asked[1][1]))
+    asked[1][2](nil, 'HTTP 404: unknown path')   -- an older helper: nothing happens
+    core.prefetchTick(nil)
+  end)
+  helper.ask = ask
   assert(ok, why)
 end)
 
