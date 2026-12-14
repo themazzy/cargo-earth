@@ -44,7 +44,7 @@ local function toLocal(f, p) local d = sub(p, f.o) return v3(dot(d, f.u1), dot(d
 local function fromLocal(f, l) return add(f.o, add(add(mul(f.u1, l.x), mul(f.u2, l.y)), mul(f.u3, l.z))) end
 M.frame, M.toLocal, M.fromLocal = frame, toLocal, fromLocal
 
--- fix: the shift the car's boxes were built with; place: { centre, yaw } of the phone it was built with (cars of
+-- fix: the shift the car's boxes were built with; place: { centre, yaw, shape } of the phone it was built with (cars of
 -- one model loaded before a check or a nudge keep the older ones)
 -- labels: what the buttons did before the car was respawned (the page says it again in a moment)
 function M.started(id, fix, labels, place)
@@ -105,19 +105,20 @@ end
 -- Where the boxes are against where they should be, in jbeam coordinates. nodes: name -> { jbeam = pos, world = pos }
 -- for the spot's three frame nodes; boxes: name -> world centre. Returns the mean shift (jbeam) and how far the
 -- corners disagree, or nil.
-function M.measure(spot, centre, yaw, nodes, boxes)
+function M.measure(spot, centre, yaw, nodes, boxes, shape)
   local dash = require('cargoEarth/dash')
   local r, x, y = nodes[spot.ref.name], nodes[spot.x.name], nodes[spot.y.name]
   if not (r and x and y) then return nil end
   local fj, fw = frame(r.jbeam, x.jbeam, y.jbeam), frame(r.world, x.world, y.world)
   local sum, list = v3(0, 0, 0), {}
-  local corners = { { 1, 1 }, { dash.COLS, 1 }, { 1, dash.ROWS }, { dash.COLS, dash.ROWS } }
+  local d = dash.dims(shape)
+  local corners = { { 1, 1 }, { d.cols, 1 }, { 1, d.rows }, { d.cols, d.rows } }
   for _, c in ipairs(corners) do
     local at = boxes['cep_' .. c[1] .. '_' .. c[2]]
     if at then
       -- where the box should be (the screen cell itself, whatever fix it was built with) and where it is, in jbeam:
       -- the difference is what the fix still has to take away
-      local want = dash.cellCentre(centre, yaw, c[1], c[2])
+      local want = dash.cellCentre(centre, yaw, c[1], c[2], d.shape)
       local is = fromLocal(fj, toLocal(fw, at))
       local off = sub(is, want)
       list[#list + 1] = off
@@ -163,11 +164,11 @@ function M.check(id, veh, vdata, model, rebuild, built, place)
   if not spot then return 'no spot' end
   local trig = M.triggersOf(veh, vdata)
   local nodes, boxes = readCar(id, veh, vdata, spot, trig)
-  local centre, yaw
-  if type(place) == 'table' and place.centre and place.yaw then centre, yaw = place.centre, place.yaw
+  local centre, yaw, shape
+  if type(place) == 'table' and place.centre and place.yaw then centre, yaw, shape = place.centre, place.yaw, place.shape
   else centre, yaw = dash.placement(spot, dash.nudgeOf(model)) end
   local fix = built or dash.fixOf(model)
-  local off, spread = M.measure(spot, centre, yaw, nodes, boxes)
+  local off, spread = M.measure(spot, centre, yaw, nodes, boxes, shape)
   if not off then return 'not measured' end
   log('I', 'cargoEarth', string.format('dash phone boxes: %s off the screen (corners within %.0f mm), fix was %s',
     mm(off), spread * 1000, mm(fix)))

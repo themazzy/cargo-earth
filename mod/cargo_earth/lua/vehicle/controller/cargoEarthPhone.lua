@@ -22,6 +22,8 @@ local function init(jbeamData)
   local fps = tonumber(jbeamData.fps) or 15
   local page = jbeamData.page or 'local://local/vehicles/common/cargo_earth_phone/phone.html'
   page = page .. '?vehicle=' .. tostring(obj:getId()) .. '&tag=' .. tag:gsub('@', '%%40')
+  -- a landscape phone (Settings › Dash phone shape): the page lays the phone out 560 x 290
+  if jbeamData.shape == 'land' then page = page .. '&shape=land' end
   obj:createWebView(tag, page, width, height, 1, fps) -- 1 = automatic: redrawn up to fps times a second
   log('I', 'cargoEarthPhone', 'phone holder screen started: ' .. page)
   -- tell the game this car has its phone on the dash (Settings shows it running)

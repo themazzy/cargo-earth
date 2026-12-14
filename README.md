@@ -2,7 +2,7 @@
 
 A career layer for **BeamNG.drive on BeamNG.Earth**. Deliver food, haul freight, work company contracts and build a garage at an address you choose.
 
-**Early development · mod 0.13.1 · helper 0.13.1**
+**Early development · mod 0.14.0 · helper 0.14.0**
 
 [Download the mod and helper (latest release)](https://github.com/themazzy/cargo-earth/releases/latest) · [Landing page](website/index.html) · [Payout statistics](docs/research/payout-statistics-0.3.5/README.md)
 
@@ -83,7 +83,7 @@ Pick **Food delivery**, **Freight**, **Taxi** or **Bus** on the phone's offline 
   display still works.
 - A delivery map with your personal records, and a full progress and finance overview.
 - Keep several named careers (up to 20): load or delete one on the phone's start screen, start a new one with its own
-  name, and switch from Menu → Settings → **Save and switch career**. A save from before 0.10.3 becomes **Career 1**.
+  name, and switch from Settings → **Switch save** (in free play too). A save from before 0.10.3 becomes **Career 1**.
   **Delete this career** in Settings deletes only the current one (type DELETE to confirm).
 
 ### The phone
@@ -120,7 +120,7 @@ rounds rather than adding more stops. Defaults and older saved settings are reta
 settings are independent.
 
 **Long hauls.** When an own-vehicle freight or company contract profile reaches past 120 km, the game picks up to
-8 real towns in that ring, spread by compass direction (a bundled Natural Earth list of towns over 30,000 people),
+8 real towns in that ring, spread by compass direction (a bundled list of towns over 2,000 people, mixed sizes),
 and the helper loads only their workplaces (warehouses, yards and stores; `/v1/sites`, cached on disk). They become
 delivery points; pickups stay near you. Workplaces are not checked for truck access (none are bundled any more): within 600 m of one,
 the phone offers **Load here** or **Hand over here** for 85 % of the pay (once a job) and no fee. Taxi, tow, parts, parcel and fuel jobs keep their
@@ -149,7 +149,7 @@ Options, from a command prompt in the download folder (for example `CargoEarthSe
 | Option | What it does |
 | --- | --- |
 | `-user-folder "D:\BeamNG\user"` | Use this BeamNG user folder when it is not found automatically |
-| `-version 0.13.1` | Install a specific release instead of the latest |
+| `-version 0.14.0` | Install a specific release instead of the latest |
 | `-mod-only`, `-helper-only` | Install only one part |
 | `-skip-python` | Don't install the helper's Python libraries |
 | `-zip <file>`, `-helper <file>` | Use files you already downloaded |
@@ -230,9 +230,9 @@ node tools/payout-stats.cjs
 
 Both installers share the Go program in `installer/`. From that folder, build with `GOOS=windows GOARCH=amd64 go build -o CargoEarthSetup.exe .` or `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o CargoEarthSetup-linux-x86_64 .`. Run installer checks with `go test ./...` and `go vet ./...`.
 
-To publish a release, create a GitHub release with a tag such as `v0.13.1` and attach the mod ZIP and `cargo_earth_helper_*.py`. The Windows and Linux installer workflows build `CargoEarthSetup.exe` and `CargoEarthSetup-linux-x86_64` from the release tag and attach them to that release. Both also support manual runs with a release tag (the tag must contain the installer source). Pull requests touching the installer run checks and upload installer artifacts without publishing release assets.
+To publish a release, create a GitHub release with a tag such as `v0.14.0` and attach the mod ZIP and `cargo_earth_helper_*.py`. The Windows and Linux installer workflows build `CargoEarthSetup.exe` and `CargoEarthSetup-linux-x86_64` from the release tag and attach them to that release. Both also support manual runs with a release tag (the tag must contain the installer source). Pull requests touching the installer run checks and upload installer artifacts without publishing release assets.
 
-`npm test` uses Fengari to check Lua and isolated game adapters; it is not a substitute for in-game driving tests. See [0.13.1 notes](docs/CAREER_0.13.1.md), [0.13.0 notes](docs/CAREER_0.13.0.md), [dealers](docs/DEALERS.md), [used cars](docs/USED_CARS.md), [repairs](docs/REPAIRS.md), [0.12.3 notes](docs/CAREER_0.12.3.md), [own trailers](docs/CAREER_OWN_TRAILERS.md), [0.12.2 notes](docs/CAREER_0.12.2.md), [0.12.1 notes](docs/CAREER_0.12.1.md), [0.12.0 notes](docs/CAREER_0.12.0.md), [0.11.0 notes](docs/CAREER_0.11.0.md), [0.10.4 notes](docs/CAREER_0.10.4.md), [0.10.3 notes](docs/CAREER_0.10.3.md), [0.10.2 notes](docs/CAREER_0.10.2.md), [0.10.1 notes](docs/CAREER_0.10.1.md), [0.10.0 notes](docs/CAREER_0.10.0.md), [0.9.1 notes](docs/CAREER_0.9.1.md), [0.9.0 notes](docs/CAREER_0.9.0.md), [0.8.7 notes](docs/CAREER_0.8.7.md), [0.8.6 notes](docs/CAREER_0.8.6.md), [0.8.0 notes](docs/CAREER_0.8.0.md), [0.7.0 notes](docs/CAREER_0.7.0.md), [0.6.0 notes](docs/CAREER_0.6.0.md), [0.5.0 notes](docs/CAREER_0.5.0.md), [0.4.0 notes](docs/CAREER_0.4.0.md), [0.3.5 notes](docs/CAREER_0.3.5.md), [code/storage review](docs/reviews/2026-11-11-code-and-storage-review.md) and the [statistics methodology](docs/research/payout-statistics-0.3.5/README.md).
+`npm test` uses Fengari to check Lua and isolated game adapters; it is not a substitute for in-game driving tests. See [0.14.0 notes](docs/CAREER_0.14.0.md), [0.13.0 notes](docs/CAREER_0.13.0.md), [dealers](docs/DEALERS.md), [used cars](docs/USED_CARS.md), [repairs](docs/REPAIRS.md), [0.12.3 notes](docs/CAREER_0.12.3.md), [own trailers](docs/CAREER_OWN_TRAILERS.md), [0.12.2 notes](docs/CAREER_0.12.2.md), [0.12.1 notes](docs/CAREER_0.12.1.md), [0.12.0 notes](docs/CAREER_0.12.0.md), [0.11.0 notes](docs/CAREER_0.11.0.md), [0.10.4 notes](docs/CAREER_0.10.4.md), [0.10.3 notes](docs/CAREER_0.10.3.md), [0.10.2 notes](docs/CAREER_0.10.2.md), [0.10.1 notes](docs/CAREER_0.10.1.md), [0.10.0 notes](docs/CAREER_0.10.0.md), [0.9.1 notes](docs/CAREER_0.9.1.md), [0.9.0 notes](docs/CAREER_0.9.0.md), [0.8.7 notes](docs/CAREER_0.8.7.md), [0.8.6 notes](docs/CAREER_0.8.6.md), [0.8.0 notes](docs/CAREER_0.8.0.md), [0.7.0 notes](docs/CAREER_0.7.0.md), [0.6.0 notes](docs/CAREER_0.6.0.md), [0.5.0 notes](docs/CAREER_0.5.0.md), [0.4.0 notes](docs/CAREER_0.4.0.md), [0.3.5 notes](docs/CAREER_0.3.5.md), [code/storage review](docs/reviews/2026-11-11-code-and-storage-review.md) and the [statistics methodology](docs/research/payout-statistics-0.3.5/README.md).
 
 ## Current limits
 
@@ -242,7 +242,7 @@ The helper fetches public Overture source data; busy areas and first visits may 
 
 ## Data attribution
 
-The mod bundles no map places. Places the helper loads come from **Overture Maps Foundation** (and OpenStreetMap through it) and keep their source metadata. The freight catalogue (`data/freight.json`: cargo, trailers, workplace types) is gameplay rules, not data about real businesses. Country borders (`data/borders.json`, for the local currency) are simplified from **Natural Earth** 1:10m admin 0 countries, which is in the public domain. Long-haul towns (`data/cities.json`) are Natural Earth 1:10m populated places, also public domain. No BeamNG game assets or proprietary runtime are included here.
+The mod bundles no map places. Places the helper loads come from **Overture Maps Foundation** (and OpenStreetMap through it) and keep their source metadata. The freight catalogue (`data/freight.json`: cargo, trailers, workplace types) is gameplay rules, not data about real businesses. Country borders (`data/borders.json`, for the local currency) are simplified from **Natural Earth** 1:10m admin 0 countries, which is in the public domain. Long-haul towns (`data/cities.json`, built by `tools/make-cities.py`) are **Overture Maps** localities of 2,000+ people (ODbL, © OpenStreetMap contributors) plus Natural Earth 1:10m populated places of 30,000+ (public domain). No BeamNG game assets or proprietary runtime are included here.
 
 Report bugs through [GitHub Issues](https://github.com/themazzy/cargo-earth/issues), with mod/helper version, reproduction steps and the relevant error excerpt. Remove home coordinates and other personal data before sharing a save or log.
 

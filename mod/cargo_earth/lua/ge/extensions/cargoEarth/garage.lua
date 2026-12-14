@@ -787,7 +787,7 @@ end
 function M.newPrice(G, model, key)
   for _, c in ipairs(G.configs() or {}) do
     if c.model == model and c.key == key and M.configValue(c) then
-      return carPrice(M.configValue(c) * M.PRICE_PER_VALUE * M.kindFactor(haul.configClass(c.model, c.bodyStyle, c.name)))
+      return carPrice(M.configValue(c) * M.PRICE_PER_VALUE * M.kindFactor(haul.configClass(c.model, c.bodyStyle, c.name, c.weight)))
     end
   end
 end
@@ -1001,7 +1001,7 @@ local function kindPools(G)
   if pools.src == src and pools.n == #src then return pools.byKind end
   local byKind = {}
   for _, c in ipairs(src) do
-    local kind = M.configValue(c) and M.isCar(c) and haul.configClass(c.model, c.bodyStyle, c.name)
+    local kind = M.configValue(c) and M.isCar(c) and haul.configClass(c.model, c.bodyStyle, c.name, c.weight)
     if kind then
       byKind[kind] = byKind[kind] or {}
       table.insert(byKind[kind], c)

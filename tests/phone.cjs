@@ -226,6 +226,16 @@ for (const text of ['class="cem"', 'cem-close', 'Delivery map']) assert(directiv
     now += 300
     mapTimer.fn()
     assert.equal(scope.mapOverviewOf({x: 0, y: 0, lat: 50, lon: 14}, 320, 500).z, 14, 'a short route: the close tiles')
+    // a short, wide phone (landscape): the route north to south still fills most of the free height, not a sliver
+    // under fixed 110 / 76 px margins (players saw it zoom far out)
+    answer = {...answer, whole: {xy: [0, 0, 0, 20000], ll: [50, 14, 50.18, 14]}}
+    now += 300
+    mapTimer.fn()
+    const ins = scope.mapInsets(540, 200)
+    assert(ins.top <= 200 / 3 && ins.bottom <= 200 / 5, JSON.stringify(ins))
+    const wide = scope.mapOverviewOf({x: 0, y: 0, lat: 50, lon: 14}, 540, 200)
+    assert(wide.scale * 20000 >= 200 * 0.45, 'the route fills the free height: ' + wide.scale * 20000)
+    assert(wide.ox > 540 / 2 && wide.ox < 540 / 2 + 30, 'centred between the left buttons and the edge')
     answer = saved2
   }
   scope.mapWhole()
@@ -904,3 +914,7 @@ console.log('Phone: navigation, active-work shortcuts, template, Unicode, folded
   assert(!directive.template.includes('cep-side'))
   Object.assign(scope, saved)
 }
+
+// the GPS eta is in seconds and fmt.mins takes minutes (1.3 km showed "About 2 h 11 min", Jan 2026-12-04)
+assert(directive.template.includes('fmt.mins(s.active.etaS / 60)'), 'road eta converted from seconds to minutes')
+assert(!/fmt\.mins\(s\.active\.etaS\)/.test(directive.template))

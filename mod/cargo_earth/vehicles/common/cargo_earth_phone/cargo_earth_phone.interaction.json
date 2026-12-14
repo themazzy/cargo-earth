@@ -37,6 +37,42 @@
    "cat": "vehicle_specific",
    "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(6, 1)"
   },
+  "cargoEarthTap_7_1": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(7, 1)"
+  },
+  "cargoEarthTap_8_1": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(8, 1)"
+  },
+  "cargoEarthTap_9_1": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(9, 1)"
+  },
+  "cargoEarthTap_10_1": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(10, 1)"
+  },
+  "cargoEarthTap_11_1": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(11, 1)"
+  },
+  "cargoEarthTap_12_1": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(12, 1)"
+  },
   "cargoEarthTap_1_2": {
    "title": "Phone screen",
    "ctx": "vlua",
@@ -72,6 +108,42 @@
    "ctx": "vlua",
    "cat": "vehicle_specific",
    "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(6, 2)"
+  },
+  "cargoEarthTap_7_2": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(7, 2)"
+  },
+  "cargoEarthTap_8_2": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(8, 2)"
+  },
+  "cargoEarthTap_9_2": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(9, 2)"
+  },
+  "cargoEarthTap_10_2": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(10, 2)"
+  },
+  "cargoEarthTap_11_2": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(11, 2)"
+  },
+  "cargoEarthTap_12_2": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(12, 2)"
   },
   "cargoEarthTap_1_3": {
    "title": "Phone screen",
@@ -109,6 +181,42 @@
    "cat": "vehicle_specific",
    "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(6, 3)"
   },
+  "cargoEarthTap_7_3": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(7, 3)"
+  },
+  "cargoEarthTap_8_3": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(8, 3)"
+  },
+  "cargoEarthTap_9_3": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(9, 3)"
+  },
+  "cargoEarthTap_10_3": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(10, 3)"
+  },
+  "cargoEarthTap_11_3": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(11, 3)"
+  },
+  "cargoEarthTap_12_3": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(12, 3)"
+  },
   "cargoEarthTap_1_4": {
    "title": "Phone screen",
    "ctx": "vlua",
@@ -144,6 +252,42 @@
    "ctx": "vlua",
    "cat": "vehicle_specific",
    "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(6, 4)"
+  },
+  "cargoEarthTap_7_4": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(7, 4)"
+  },
+  "cargoEarthTap_8_4": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(8, 4)"
+  },
+  "cargoEarthTap_9_4": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(9, 4)"
+  },
+  "cargoEarthTap_10_4": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(10, 4)"
+  },
+  "cargoEarthTap_11_4": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(11, 4)"
+  },
+  "cargoEarthTap_12_4": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(12, 4)"
   },
   "cargoEarthTap_1_5": {
    "title": "Phone screen",
@@ -181,6 +325,42 @@
    "cat": "vehicle_specific",
    "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(6, 5)"
   },
+  "cargoEarthTap_7_5": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(7, 5)"
+  },
+  "cargoEarthTap_8_5": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(8, 5)"
+  },
+  "cargoEarthTap_9_5": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(9, 5)"
+  },
+  "cargoEarthTap_10_5": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(10, 5)"
+  },
+  "cargoEarthTap_11_5": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(11, 5)"
+  },
+  "cargoEarthTap_12_5": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(12, 5)"
+  },
   "cargoEarthTap_1_6": {
    "title": "Phone screen",
    "ctx": "vlua",
@@ -216,6 +396,42 @@
    "ctx": "vlua",
    "cat": "vehicle_specific",
    "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(6, 6)"
+  },
+  "cargoEarthTap_7_6": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(7, 6)"
+  },
+  "cargoEarthTap_8_6": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(8, 6)"
+  },
+  "cargoEarthTap_9_6": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(9, 6)"
+  },
+  "cargoEarthTap_10_6": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(10, 6)"
+  },
+  "cargoEarthTap_11_6": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(11, 6)"
+  },
+  "cargoEarthTap_12_6": {
+   "title": "Phone screen",
+   "ctx": "vlua",
+   "cat": "vehicle_specific",
+   "onDown": "controller.getControllerSafe(\"cargoEarthPhone\").tap(12, 6)"
   },
   "cargoEarthTap_1_7": {
    "title": "Phone screen",

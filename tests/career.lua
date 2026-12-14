@@ -490,8 +490,8 @@ test('The old jobs window writes the profile new offers use, after the phone sav
   core.setOption('minKm', 7)
   local r = core.jobOptions('courier')
   assert(r.minKm == 7 and r.maxKm == 7, 'shortest past longest drags the longest along')
-  core.setOption('maxKm', 20)
-  assert(core.jobOptions('courier').maxKm == 8, 'clamped to the profile bounds')
+  core.setOption('maxKm', 50)
+  assert(core.jobOptions('courier').maxKm == core.jobSettings.COURIER_MAX_KM, 'clamped to the profile bounds')
   core.setOption('count', 4)
   assert(s.opts.count == 4, 'other options keep their old place')
   s.mode, s.opts = 'trucking', s.optsByMode.trucking
@@ -1604,6 +1604,14 @@ test('before Career or Free play is chosen the mod stays out of the game', funct
   core.G.hookPumps = function() hooked = hooked + 1 return true end
   advance(core, 40)
   assert(not core.chosen() and not dash.isReady() and hooked == 0, 'no dash phone, no pump hook before the choice')
+  -- switched on before the choice: kept on, and nothing is respawned until the game has the phone's slot
+  dash.store = { read = function() return nil end, write = function() end }
+  local respawned, respawnPlayer = 0, core.G.respawnPlayer
+  core.G.respawnPlayer = function() respawned = respawned + 1 end
+  local st = core.settingsDo('dash', 'on').dash
+  assert(st.on and st.ready == false and not st.error and respawned == 0, 'waits for the choice')
+  core.settingsDo('dash', 'off')
+  core.G.respawnPlayer = respawnPlayer
   core.phoneAction('freePlay')
   advance(core, 40)
   assert(core.chosen() and dash.isReady(), 'Free play starts the mod')
@@ -1630,6 +1638,13 @@ test('before Career or Free play is chosen the mod stays out of the game', funct
   assert(core.dashBusy())
   s.career.garage.car.restorePending = nil
   assert(not core.dashBusy())
+  -- in another car the career car's restore waits for you: the dash phone does not wait with it
+  s.career.garage.car.restorePending = true
+  local isOwned = core.G.isOwned
+  core.G.isOwned = function() return false end
+  assert(not core.dashBusy(), 'a restore pending in the career car does not hold up the phone in another car')
+  core.G.isOwned = isOwned
+  s.career.garage.car.restorePending = nil
   s.career.garage.restoringDamage = nil
 end)
 
@@ -4637,6 +4652,27 @@ test('the phone says when a newer release is out (the helper looks it up)', func
   assert(ok, why)
 end)
 
+test('a long job asks the helper once to build the areas around its destination', function()
+  local helper = require('cargoEarth/helper')
+  local ask = helper.ask
+  local asked = {}
+  helper.ask = function(path, cb) asked[#asked + 1] = { path, cb } end
+  local ok, why = pcall(function()
+    local core, s = fresh()
+    s.job = { id = 'near', to = { g = { 50.1, 14 } } }
+    core.prefetchTick({ lat = 50, lon = 14 })
+    assert(#asked == 0 and s.job.prefetchAsked, 'a job ending nearby needs nothing')
+    s.job = { id = 'far', to = { g = { 52.5, 13.4 } } }
+    core.prefetchTick({ lat = 50, lon = 14 })
+    core.prefetchTick({ lat = 50, lon = 14 })
+    assert(#asked == 1 and asked[1][1] == '/v1/prefetch?lat=52.50000&lon=13.40000', 'asked once: ' .. tostring(asked[1] and asked[1][1]))
+    asked[1][2](nil, 'HTTP 404: unknown path')   -- an older helper: nothing happens
+    core.prefetchTick(nil)
+  end)
+  helper.ask = ask
+  assert(ok, why)
+end)
+
 test('a rush taxi ride is never ended by a rough ride; only the speed counts', function()
   local core = fresh()
   assert(core.speedOnly({ taxi = { mode = 'rush' } }) and not core.speedOnly({ taxi = { mode = 'comfort' } }))
@@ -5149,6 +5185,7 @@ test('Settings puts the phone on the dash of the car you drive, and each new car
   core.onVehicleSpawned(10)
   advance(core, 4)
   assert(#respawns == 4, 'a car the phone did not stay in is not respawned again and again')
+  assert(core.settingsState().dash.error, 'a car that came back without the phone says so')
   -- switched off while the car is busy being changed: it is taken out once the car is free
   v.config = respawns[4]
   core.G.applyingParts = true
@@ -5363,6 +5400,13 @@ test('one radio for both phones: the UI page plays it while it checks in, else t
     assert(core.radioState().radio.mode == 'helper' and last():find('/v1/player/play?id=' .. two.id, 1, true))
     core.radioDo('stop')
     assert(last() == '/v1/player/stop' and not core.radioState().radio.on)
+    -- leaving the map for the main menu stops the radio (the page's player and the helper's)
+    core.radioDo('play', st)
+    assert(core.radioState().radio.on)
+    core.onClientEndMission()
+    assert(last() == '/v1/player/stop' and not core.radioState().radio.on, 'stopped on leaving the map')
+    assert(core.radioDo('page', core.radioState().radio.seq, 'playing', '').radio.on == false, 'the page hears it stopped')
+    advance(core, math.ceil(core.RADIO_PAGE_S / 0.5) + 2)   -- (the page went away with the menu)
     -- the helper failed (not running): Play on the same station tries again
     core.radioDo('play', st)
     cmds[#cmds][2](nil, 'connection refused')
@@ -5526,6 +5570,37 @@ do
     addApp = function() return false end, current = function() return nil end, setCurrent = function() end}
   assert(layout.ensure(refuse, flag) == nil and written == nil, 'a refused insert is not recorded as done')
   print('PASS the phone goes into the .Earth layout above the speedometer, once')
+end
+
+do
+  -- Settings › Phone shape: the phone's box in the layout on screen turns, its anchor stays
+  local layout = require('cargoEarth/layout')
+  local file = {filename = '/settings/ui_apps/layouts/default/beamngEarth.uilayout.json', apps = {
+    {appName = 'tacho2', placement = {width = '300px', height = '300px'}},
+    {appName = 'cargoEarthPhone', placement = {position = 'absolute', bottom = '310px', right = '5px', width = '290px', height = '540px'}}}}
+  local patched, shown = {}, nil
+  local api = {layouts = function() return {file} end, current = function() return {filename = file.filename, apps = {}} end,
+    setCurrent = function(fn) shown = fn end,
+    patch = function(fn, index, placement) patched[#patched + 1] = {fn, index, placement}; file.apps[index + 1].placement = placement; return true end}
+  assert(layout.phoneShape(api) == 'tall', 'read from the file, not the older current copy')
+  assert(layout.setPhoneShape(api, 'land') == true)
+  local p = patched[1]
+  assert(p and p[2] == 1 and p[3].width == '540px' and p[3].height == '290px' and p[3].bottom == '310px' and p[3].right == '5px', 'swapped, anchored')
+  assert(shown == file.filename and layout.phoneShape(api) == 'land', 'the game shows the new layout')
+  shown = nil
+  assert(layout.setPhoneShape(api, 'land') == true and #patched == 1 and shown == nil, 'already so: nothing written')
+  assert(layout.setPhoneShape(api, 'tall') == true and file.apps[2].placement.height == '540px')
+  local ok, why = layout.setPhoneShape(api, 'round')
+  assert(not ok and why)
+  file.apps[2].placement.width = '30%'
+  ok, why = layout.setPhoneShape(api, 'land')
+  assert(not ok and why:find('UI Apps editor') and layout.phoneShape(api) == nil, 'sizes not in pixels are left alone')
+  ok = layout.setPhoneShape({layouts = function() return {} end, current = function() return {filename = 'x', apps = {}} end,
+    setCurrent = function() end, patch = function() return true end}, 'land')
+  assert(not ok and layout.phoneShape(nil) == nil, 'no phone in the layout')
+  ok = layout.setPhoneShape({layouts = api.layouts, current = api.current, setCurrent = api.setCurrent}, 'land')
+  assert(not ok, 'a game without applyPlacementPatch')
+  print('PASS Settings › Phone shape turns the phone in the UI layout (width and height swap, anchor kept)')
 end
 
 test('food customers: nearer and same-town addresses are likelier, a long road detour is skipped', function()
@@ -5886,10 +5961,15 @@ test('an old single save becomes Career 1 and more careers get their own names a
   assert(not s.pendingCareer and s.career.play == 'free' and not s.career.garage.started and st.freePlay)
   assert(disk['/settings/cargoEarth/career.json'].money == 5000, 'free play does not write over a career')
   assert(disk['/settings/cargoEarth/freeplay.json'].play == 'free')
-  st = core.phoneAction('careerInfo')
+  -- Settings' Switch save in free play: back to the start screen with the save list
+  st = core.settingsDo('switchSave')
+  assert(st.canSwitchFree == nil and not st.canPause, 'free play left')
+  st = core.phoneState()
   assert(st.screen == 'choose' and #st.saves == 1)
   core.phoneAction('loadSave', 1)
   assert(s.career.money == 5000 and s.career.garage.started)
+  -- and from the career: saved and paused, the list shows
+  assert(core.settingsState().canPause, 'a career can switch')
 end)
 
 test('a free-play save from before the slots gives only its settings; the first career is Career 1', function()
@@ -6303,6 +6383,51 @@ test('used-car market: every vehicle kind has eight listings at cheap, middle an
   assert(haul.carrier({ model = 'modvan', bodyStyle = 'Van' }) == 'van')
   assert(haul.carrier({ model = 'modtruck', bodyStyle = 'Box Truck' }) == 'rigid')
   assert(haul.carrier({ model = 'covet', bodyStyle = 'Minivan' }) == 'car')
+  -- any truck body is a rigid truck (a modded box truck reported as 'Expedition Truck', player report 2026-12-05)
+  assert(haul.carrier({ model = 'modtruck', bodyStyle = 'Expedition Truck' }) == 'rigid')
+  assert(haul.configClass('modtruck', 'Dump Truck', 'Tipper') == 'rigid')
+  assert(haul.carrier({ model = 'modpickup', bodyStyle = 'Pickup Truck' }) == 'suv')
+  assert(haul.carrier({ model = 'modkei', bodyStyle = 'Mini Truck' }) == 'car')
+  -- a heavy mod with no telling style is no car; a light one stays a car; a bus stays as it was
+  assert(haul.carrier({ model = 'modlorry', specs = { weight = 7200, power = 300 } }) == 'rigid')
+  assert(haul.carrier({ model = 'modsedan', bodyStyle = 'Sedan', specs = { weight = 1500, power = 150 } }) == 'car')
+  assert(haul.carrier({ model = 'citybus', bodyStyle = 'Bus', specs = { weight = 12000, power = 300 } }) == 'car')
+  -- every stock 0.40 truck body style lands in its class (the game's own configs, read 2026-12-05)
+  local stock = {
+    { 'percheron', 'Fifth Wheel Truck', 'l370_4x2_fifthwheel_A', 7461, 'semi' },
+    { 'md_series', 'Fifth Wheel Truck ', 'md_70_fifthwheel', 6136, 'semi' },
+    { 'us_semi', 'Fifth Wheel Truck ', 't82_base', 6931, 'semi' },
+    { 'us_semi', 'Logging Truck', 't83s_logging', 8586, 'rigid' },
+    { 'us_semi', 'JATO truck', 't82_ramplow', 8101, 'rigid' },
+    { 'us_semi', 'Box Truck', 'tc82s_cargobox', 10556, 'rigid' },
+    { 'percheron', 'Flatbed Truck', 's310_4x2_flatbed_M', 9101, 'rigid' },
+    { 'percheron', 'Mixer Truck', 's310_6x6_mixer_A', 12196, 'rigid' },
+    { 'percheron', 'Tanker Truck', 's410_6x4_tanker_M', 11326, 'rigid' },
+    { 'percheron', 'Box Truck', 's310_4x2_box_A', 10161, 'rigid' },
+    { 'pickup', 'Flatbed', 'd45_diesel_rollback_M', 4111, 'rigid' },
+    { 'pickup', 'Box Truck', 'd45_cargobox_A', 3556, 'rigid' },
+    { 'pickup', 'Ambulance', 'd45_ambulance_A', 3706, 'van' },
+    { 'pickup', 'Pickup', 'd15_4wd_A', 2056, 'suv' },
+    { 'van', 'Box Truck', 'deliverytruck', 3541, 'rigid' },
+    { 'van', 'Chassis Cab', 'h45_chassiscab', 2696, 'van' },
+    { 'van', 'Ambulance', 'ambulance', 3656, 'van' },
+    { 'md_series', 'Ambulance', 'md_60_ambulance', 6591, 'rigid' },
+    { 'md_series', 'Pickup', 'md_70_pickup', 5311, 'rigid' },
+    { 'nine', 'Van', 'nine_van_standard', 1061, 'car' },
+    { 'nine', 'Pickup', 'nine_pickup', 1131, 'suv' },
+    { 'lansdale', 'Minivan', '25_base_A', 1551, 'car' },
+    { 'fullsize', 'Limousine', 'limo_base', 2416, 'car' },
+    { 'roamer', 'SUV', 'adventure', 2176, 'suv' },
+    { 'dumptruck', 'Haul Truck', 'quarry', 33586, 'rigid' },
+    { 'md_series', 'Bus', 'md_60_schoolbus', 7446, nil },
+  }
+  for _, r in ipairs(stock) do
+    local got = haul.configClass(r[1], r[2], r[3], r[4])
+    assert(got == r[5], r[1] .. ' ' .. r[2] .. ': ' .. tostring(got))
+  end
+  -- the market and a spawned vehicle agree for a heavy mod with no telling style (Codex, PR 273)
+  assert(haul.configClass('modlorry', nil, 'Lorry', 7200) == 'rigid')
+  assert(haul.carrier({ model = 'modlorry', weight = 7200 }) == 'rigid', 'weight known without power')
   local configs = {}
   local function add(model, style, n, typ)
     for i = 1, n do

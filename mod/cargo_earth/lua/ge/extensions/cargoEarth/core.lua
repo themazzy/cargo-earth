@@ -5,7 +5,7 @@
 -- Everything is clicked on the phone (the UI app): orders, the garage and the settings. The debug window opens from
 -- the phone's settings (or the console: extensions.cargoEarth_core.toggleWindow()). No key bindings.
 local M = {}
-M.VERSION = '0.13.1'      -- the mod's version (package.json has the same; the support report shows it)
+M.VERSION = '0.14.0'      -- the mod's version (package.json has the same; the support report shows it)
 M.CAMERAS_PAUSED = true  -- temporarily suspended: no downloads, alerts, fines or lost stars
 M.dependencies = { 'ui_imgui' }
 
@@ -447,6 +447,8 @@ local function rules(job)
 end
 local function arrivalRadius(job)
   if job and job.kind == 'food' and S.phase == 'toPickup' then return marker.PICKUP_RADIUS end
+  -- a far town's station: its point is the middle of the building or yard, as a coach's
+  if job and job.taxi and job.to and job.to.far and S.phase == 'toDelivery' then return M.RULES.coach.arriveM end
   return rules(job).arriveM
 end
 
@@ -1227,6 +1229,10 @@ function M.generate()
           local d = row.station
           out[#out + 1] = { id = 'sight:' .. d.id, n = d.n, town = d.town, g = d.g }
         end
+        -- long rides: far towns' stations (cargoEarth/taxifar)
+        for _, d in ipairs(S.taxiFar and require('cargoEarth/taxifar').places(S.taxiFar, lat, lon, a, b) or {}) do
+          out[#out + 1] = d
+        end
         return out
       end
       S.offers = require('cargoEarth/taxi').offers(near, sights, p.lat, p.lon, M.random, roadKmFn(p), M.jobOptions('taxi'), state.seats)
@@ -1987,6 +1993,43 @@ function M.coachTick(p)
   local range = M.jobOptions('coach')
   coach.tick(S.coach, S.clock, p, range, S.cities, helper.ask)
   S.coachBoard, S.coachFrom = coach.board(S.coach, p, range)
+end
+
+-- Long taxi rides (cargoEarth/taxifar): far towns' stations from the helper while Taxi is on and the longest ride
+-- goes past taxifar.FROM_KM. (M. field: the main chunk is at Lua's 200-local limit)
+function M.taxiFarTick(p)
+  if S.mode ~= 'taxi' or S.job or not p then return end
+  local taxifar = require('cargoEarth/taxifar')
+  local range = M.jobOptions('taxi')
+  if not taxifar.wanted(range) then S.taxiFar = nil return end
+  if not S.cities then
+    local ok, data = pcall(jsonReadFile, DATA_DIR .. 'cities.json')
+    S.cities = require('cargoEarth/longhaul').cities(ok and data or nil)
+  end
+  S.taxiFar = S.taxiFar or {}
+  taxifar.tick(S.taxiFar, S.clock, p, range, S.cities, helper.ask)
+  -- new far stations: offer again (the offline list keeps its offers until offeredAt is cleared, as long hauls)
+  local ready = taxifar.status(S.taxiFar).ready
+  if ready ~= S.taxiFarReady then S.taxiFarReady, S.offeredAt = ready, nil end
+end
+
+-- A long job's destination: once a job whose destination is over PREFETCH_KM away is taken, the helper builds the
+-- areas around it in the background (Jan, 2026-12-04), so work there is ready on arrival. An older helper answers
+-- 404 and nothing happens. (M. field: the main chunk is at Lua's 200-local limit)
+M.PREFETCH_KM = 25
+function M.prefetchTick(p)
+  local j = S.job
+  local g = j and j.to and j.to.g
+  if not (p and g and type(g[1]) == 'number' and type(g[2]) == 'number') or j.prefetchAsked then return end
+  j.prefetchAsked = true
+  if jobs.km(p.lat, p.lon, g[1], g[2]) <= M.PREFETCH_KM then return end
+  helper.ask(string.format('/v1/prefetch?lat=%.5f&lon=%.5f', g[1], g[2]), function(data, err)
+    if type(data) == 'table' then
+      log('I', 'cargoEarth', string.format('destination areas: %s ready, %s queued', tostring(data.ready), tostring(data.queued)))
+    elseif not tostring(err):find('HTTP 404', 1, true) then
+      log('W', 'cargoEarth', 'destination areas not queued: ' .. tostring(err))
+    end
+  end)
 end
 
 -- The coach rides for the phone (the Bus page's Coaches list).
@@ -4019,6 +4062,8 @@ local function helperTick(p)
   local wantCameras = camerasOn() and onHelperCameras or nil
   M.busFetch(p)
   M.coachTick(p)
+  M.taxiFarTick(p)
+  M.prefetchTick(p)
   M.longHaulTick(p)
   radioAlive()
   askUpdate()
@@ -7017,9 +7062,13 @@ function M.settingsState()
   local bounds = M.jobSettings.bounds(id)
   local out = { mode = S.mode, jobType = id, jobTypes = M.jobSettings.types, careerEpoch = S.careerEpoch or 0,
     canSwitch = S.job == nil and not S.career.employment, canPause = S.career.savedAt ~= nil and S.career.garage.started == true, window = S.window,
+    canSwitchFree = (S.career.play == 'free' and not S.career.garage.started and not S.pendingCareer) or nil,
+    switchMsg = S.switchMsg,   -- (shown once)
     savingDamage = S.pauseSaving ~= nil, reviewingParts = S.parts ~= nil, paused = S.pendingCareer ~= nil, dark = M.uiPrefs().dark or false,
     text = M.uiPrefs().text or 'normal', look = M.lookPrefs(), items = {},
-    canRestart = S.pendingCareer ~= nil or S.career.garage.started == true or nil, restartWord = M.RESTART_WORD }
+    canRestart = S.pendingCareer ~= nil or S.career.garage.started == true or nil, restartWord = M.RESTART_WORD,
+    shape = M.phoneShape(), shapeError = S.shapeError }
+  S.switchMsg = nil
   local labels = M.jobSettings.labels(id)
   for _, key in ipairs({'nearKm', 'minKm', 'maxKm'}) do
     if bounds[key] then
@@ -7035,11 +7084,12 @@ function M.settingsState()
     or profile.company and 'Per delivery, one way.'
     or id:find('tow_', 1, true) == 1 and 'Loaded distance.'
     or id == 'parcels' and 'Whole round.'
-    or id == 'coach' and 'Road km to towns of 30,000+.'
+    or id == 'coach' and 'Road km to towns of 2,000+.'
     or 'New offers only.'
   if id ~= 'bus' and id ~= 'coach' then
     out.jobHint = out.jobHint .. ((profile.tier and id ~= 'parcels')
       and ' Over 120 km: real towns.'
+      or id == 'taxi' and ' Over 25 km: far towns.'
       or ' Only loaded areas.')
   end
   out.dash = dash.state(M.G.vehicle and M.G.vehicle() or nil)
@@ -7061,7 +7111,8 @@ end
 
 -- name: mode (a = courier | trucking | taxi | bus), step (a = key, b = +1 | -1), autoReach (a = true | false), reset, window,
 -- dark (a = true | false), text (a = small | normal | large), bright / dashBright (a = up | down | percent),
--- mute / still / clock12 / quiet (a = true | false: phone sounds off, no moving effects, 12-hour clock, no speeding chime), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
+-- mute / still / clock12 / quiet (a = true | false: phone sounds off, no moving effects, 12-hour clock, no speeding chime),
+-- shape (a = tall | land: the floating phone's box in the UI layout), restart (a = the confirm word, see restartCareer), dash (a = on | off | middle | wheel | tall | land | x+ | x- | y+ | y- | z+ | z- | reset | measure: the phone on the dashboard, see dashDo)
 function M.settingsDo(name, a, b)
   -- the dash phone is the player's own choice, outside the career: it works on the resume screen too
   if name == 'dash' then
@@ -7087,6 +7138,13 @@ function M.settingsDo(name, a, b)
     M.setUiSwitch(name, a == true)
     return M.settingsState()
   end
+  -- the floating phone tall or wide (its box in the UI layout on screen)
+  if name == 'shape' then
+    local ok, why = uiLayout.setPhoneShape(uiLayout.gameApi(), a)
+    S.shapeError = not ok and why or nil
+    S.shapeAt = nil
+    return M.settingsState()
+  end
   -- restart (a = the word the player typed): works on the resume screen too, where it drops the saved career
   if name == 'restart' then
     local ok, why = M.restartCareer(a)
@@ -7100,6 +7158,22 @@ function M.settingsDo(name, a, b)
   if S.parts then return M.settingsState() end
   if name == 'pause' then
     pauseCareer()
+    return M.settingsState()
+  end
+  -- Settings' one Switch save button: a career is saved and paused (the save list); free play goes back to the
+  -- start screen with the same list, once offline and between orders
+  if name == 'switchSave' then
+    S.switchMsg = nil
+    if S.career.garage.started then
+      pauseCareer()
+    elseif S.career.play == 'free' then
+      if S.job then S.switchMsg = 'Finish your order first.'
+      elseif S.career.employment then S.switchMsg = 'End company work first.'
+      else
+        S.phone.online, S.phone.incoming = false, nil
+        S.career.play = nil
+      end
+    end
     return M.settingsState()
   end
   if name == 'jobType' then
@@ -7721,6 +7795,16 @@ function M.setBright(which, a)
   M.writeUi(u)
   return u[which] or 100
 end
+-- Settings › Phone shape: 'tall', 'land' or nil (no phone in the UI layout on screen). Read from the layout file, so
+-- kept a few seconds (the Settings page asks every second)
+function M.phoneShape()
+  local now = os.time()
+  if not S.shapeAt or now - S.shapeAt >= 3 then
+    local ok, shape = pcall(uiLayout.phoneShape, uiLayout.gameApi())
+    S.shape, S.shapeAt = ok and shape or nil, now
+  end
+  return S.shape
+end
 -- The on / off ease-of-use switches kept beside the look: mute (phone sounds off), still (no moving effects),
 -- clock12 (12-hour clock), quiet (no speeding chime)
 M.UI_SWITCHES = { mute = true, still = true, clock12 = true, quiet = true }
@@ -7901,7 +7985,7 @@ function M.dashPhonePart(vehId)
   local spot = model and dash.spot(model)
   if spot then
     local c, y = dash.placement(spot, dash.nudgeOf(model))
-    place = { centre = c, yaw = y }
+    place = { centre = c, yaw = y, shape = dash.shape() }
   end
   require('cargoEarth/dashlive').started(tonumber(vehId), model and dash.fixOf(model) or nil,
     M.dashSideLabels[tonumber(vehId) or -1], place)
@@ -7939,6 +8023,7 @@ end
 -- A new car (spawned or switched to) gets it a moment later, the same way. Traffic never does.
 local dashClock, dashCheckAt, dashTried, dashReloaded = 0, nil, {}, {}
 local dashMeasureNext = {} -- car id -> true: reloaded to be measured, so measure it once it is back
+M.dashExpect = {} -- car id -> true: respawned with the phone in its parts, so check it came back with it
 local dashPending -- a change from Settings the car was too busy for: { rebuild } (done once the car is free)
 -- M.dashWhereBack: the phone was just moved (middle / wheel): where it stood before, until the car is back with it there
 -- M.dashStale: car id -> true for other cars that still carry the phone where it stood before a move; each is rebuilt
@@ -7973,7 +8058,12 @@ local function dashBusy()
   local g = S.career and S.career.garage
   -- also while the saved damage is going back on: a respawn now would lose it (a restore only scheduled, conditionAt,
   -- is fine: the dash respawn schedules it again after itself)
+  -- (only in that car: the restore waits for the player to get back in it, and other cars must not wait with it)
   local restoring = (g and (g.restoringDamage or (g.car and g.car.restorePending))) and true or false
+  if restoring then
+    local v = G.vehicle and G.vehicle()
+    restoring = (g.started and v and G.isOwned and G.isOwned(v)) and true or false
+  end
   return G.spawning or G.applyingParts or S.parts ~= nil or (G.partsEditorOpen and G.partsEditorOpen()) or restoring
 end
 M.dashBusy = dashBusy
@@ -8025,6 +8115,9 @@ function M.dashFit(on, opts)
   end
   if dashBusy() then return false, 'Car busy. Phone comes soon.', 'busy' end
   if reload then dashReloaded[v.id], dashMeasureNext[v.id] = true, true else dashTried[v.id] = dashClock end
+  M.dashExpect[v.id] = (on and not reload) or nil
+  log('I', 'cargoEarth', string.format('dash phone: %s %s (%s)', reload and 'reloading to measure' or (on and 'fitting' or 'removing'),
+    tostring(v.model), dash.where()))
   local ok, err = pcall(G.respawnPlayer, function(config) if not reload then dash.setTreePhone(config.partsTree, on) end end)
   if not ok then
     log('W', 'cargoEarth', 'dash phone: ' .. tostring(err))
@@ -8070,6 +8163,8 @@ dashDoInner = function(a)
   if a == 'on' or a == 'fit' or a == 'off' or a == 'remove' then
     local on = a == 'on' or a == 'fit'
     dash.setOn(on)
+    -- before Career or Free play the game has no phone slot yet: the car gets it once the choice is made
+    if not dash.isReady() then return true end
     return M.dashFit(on)
   end
   if not dash.isOn() then return false, 'Switch the phone on first.' end
@@ -8078,6 +8173,17 @@ dashDoInner = function(a)
   if a == 'measure' then
     dash.nudge(v.model, 'reset')
     return M.dashFit(true, { measure = true })
+  end
+  -- the phone's shape (portrait / landscape) in every car: the same spot, the car built again with the other phone
+  if a == 'tall' or a == 'land' then
+    local before = dash.shape()
+    if not dash.setShape(a) then return true end
+    for _, id in ipairs(dash.partCarIds()) do
+      if id ~= v.id then M.dashStale[id] = true end
+    end
+    local ok, why, busy = M.dashFit(true, { rebuild = true })
+    if not ok and not busy then dash.setShape(before) end
+    return ok, why, busy
   end
   if a == 'middle' or a == 'wheel' then
     local before = dash.where()
@@ -8145,9 +8251,22 @@ local function dashTick(dt)
   end
   -- switched off: a car that still has the phone loses it
   if not on and not dash.treeHasPhone(tree) then return end
-  if dashBusy() then dashCheckAt = dashClock + 2 return end
+  -- respawned with the phone: did the game keep it? If not, say so (instead of "Putting it on..." for ever)
+  if M.dashExpect[v.id] and not dash.treeHasPhone(tree) and on then
+    M.dashExpect[v.id] = nil
+    S.dashError = 'This car would not take the phone.'
+    problem('W', string.format('dash phone: %s came back without the phone (spot %s, %s)', tostring(v.model),
+      dash.spot(v.model) and 'measured' or 'missing', dash.lookupWhy(v.model)))
+    return
+  end
+  if dash.treeHasPhone(tree) then M.dashExpect[v.id] = nil end
+  if dashBusy() then
+    dashCheckAt = dashClock + 2
+    if on and not dash.treeHasPhone(tree) then S.dashError = 'Car busy. Phone comes soon.' end
+    return
+  end
   local stale = on and M.dashStale[v.id]
-  if on and not stale and dash.treeHasPhone(tree) and dash.spot(v.model) and not dashMeasureNext[v.id] then return end
+  if on and not stale and dash.treeHasPhone(tree) and dash.spot(v.model) and not dashMeasureNext[v.id] then S.dashError = nil return end
   local last = dashTried[v.id]
   if on and not stale and last and dashClock - last < M.DASH_RETRY_S and not dashMeasureNext[v.id] then return end
   local ok, why = M.dashFit(on, { rebuild = stale })
@@ -8446,7 +8565,7 @@ function M.onBeforeVehicleReplaced(id)
   end
 end
 
-function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil require('cargoEarth/dashlive').drop(id) dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil end
+function M.onVehicleDestroyed(id) M.dashSideLabels[id] = nil require('cargoEarth/dashlive').drop(id) dash.dropCar(id) dash.dropLoaded(id) dashTried[id] = nil dashReloaded[id] = nil dashMeasureNext[id] = nil M.dashExpect[id] = nil end
 -- the game is putting a car together: its nodes still carry all their groups (cargoEarth/dash.lua)
 function M.onJbeamLoadingPhase2(_, objID, vehicle) dash.captureLoading(objID, vehicle) end
 function M.onVehicleSwitched() M.dashCheckSoon() end
@@ -8517,6 +8636,9 @@ function M.onPartsTreeConfigChanged(_, respawn)
 end
 
 function M.onClientEndMission()
+  -- back to the main menu (or on to another map): the radio stops in both players (the UI page's player lives on
+  -- with the page, and the helper's would be kept alive by onUpdate)
+  pcall(M.radioDo, 'stop')
   require('cargoEarth/signs').forget()
   dash.forgetLoaded()
   dash.forget()

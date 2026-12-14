@@ -97,12 +97,26 @@ end
 -- The used-car market sorts a config (not yet spawned) by the same kinds, from what the game's vehicle list says: the
 -- model, its "Body Style" and the config's name. A tractor is told by its name here (the fifth wheel is only known once
 -- it has spawned). nil for what the market doesn't sell (buses and the like).
+M.TRUCK_KG = 5500   -- the heaviest stock pickups and vans weigh about 3.5 t
+-- stock styles checked against every 0.40 config (2026-12-05): Box Truck, Flatbed, Flatbed Truck, Chassis Cab, Dump Truck,
+-- Tanker Truck, Mixer Truck, Logging Truck, JATO truck, Haul Truck, Fifth Wheel Truck
+local TRUCK_WORDS = { 'truck', 'lorry', 'camion', 'lkw', 'flatbed', 'chassis cab', 'rollback', 'tipper' }
+local NOT_TRUCK_WORDS = { 'light', 'mini', 'monster', 'kei', 'toy' }
+function M.truckStyle(s)
+  s = type(s) == 'string' and s:lower() or ''
+  for _, w in ipairs(NOT_TRUCK_WORDS) do if s:find(w, 1, true) then return false end end
+  for _, w in ipairs(TRUCK_WORDS) do if s:find(w, 1, true) then return true end end
+  return false
+end
+
 M.KIND_ORDER = { 'car', 'suv', 'van', 'rigid', 'semi' }
 M.KIND_NAMES = { car = 'Car', suv = 'SUV or pickup', van = 'Van', rigid = 'Box truck', semi = 'Tractor' }
 local RIGID_WORDS = { 'box', 'cargo', 'flatbed', 'dump', 'tipper', 'mixer', 'tank', 'plow', 'ramp', 'crane', 'rollback',
-  'utility', 'stake', 'garbage', 'refuse' }
+  'utility', 'stake', 'garbage', 'refuse', 'logging' }
+M.VAN_MIN_KG = 1600   -- a "Van" body lighter than this is a small old car-sized van (Nine hot rods), not a work van
 local NOT_SOLD = { citybus = true, unicycle = true }
-function M.configClass(model, style, name)
+-- weight: the config's empty weight in kg (game info "Weight"), when known
+function M.configClass(model, style, name, weight)
   if type(model) ~= 'string' or NOT_SOLD[model] then return nil end
   local s = type(style) == 'string' and style:lower() or ''
   local n = type(name) == 'string' and name:lower() or ''
@@ -110,11 +124,24 @@ function M.configClass(model, style, name)
   local function any(words)
     for _, w in ipairs(words) do if n:find(w, 1, true) then return true end end
   end
-  if model == 'us_semi' then return any(RIGID_WORDS) and 'rigid' or 'semi' end
-  if s:find('semi', 1, true) or s:find('tractor', 1, true) then return 'semi' end
+  weight = tonumber(weight)
+  local tractor = s:find('semi', 1, true) or s:find('tractor', 1, true) or s:find('fifth wheel', 1, true)
+  if model == 'us_semi' then
+    if s ~= '' then return tractor and 'semi' or 'rigid' end
+    return any(RIGID_WORDS) and 'rigid' or 'semi'
+  end
+  if tractor then return 'semi' end
   if model == 'md_series' or model == 'midtruck' or s:find('box truck', 1, true) then return 'rigid' end
-  if model == 'van' or (s:find('van', 1, true) and not s:find('minivan', 1, true)) then return 'van' end
-  return M.bodyClass(model, style)
+  if s:find('ambulance', 1, true) then return weight and weight >= M.TRUCK_KG and 'rigid' or 'van' end
+  if model == 'van' or (s:find('van', 1, true) and not s:find('minivan', 1, true)
+    and not (weight and weight < M.VAN_MIN_KG)) then return 'van' end
+  -- any other truck body ("Expedition Truck", "Dump Truck", "Fire Truck", a modded "Lorry"...) is a rigid truck; a
+  -- pickup ("Pickup Truck"), a light, mini or monster truck stays a car body
+  local kind = M.bodyClass(model, style)
+  if kind == 'car' and M.truckStyle(s) then return 'rigid' end
+  -- a heavy vehicle the style doesn't name as a truck (a mod with no or an odd Body Style): that heavy empty, no car
+  if weight and weight >= M.TRUCK_KG then return 'rigid' end
+  return kind
 end
 
 -- What kind of vehicle this is: 'semi' (a tractor), 'rigid' (a box truck), 'van', 'suv' (an SUV or a pickup) or
@@ -144,7 +171,8 @@ function M.carrier(vehicle)
   if type(vehicle.model) ~= 'string' or vehicle.model == 'unicycle' then return end
   if vehicle.model == 'us_semi' then return 'rigid' end   -- no fifth wheel: a box, flatbed or dump body
   -- the same rules as the used-car market's listings (configClass), so a listing gets the work it advertises
-  local kind = M.configClass(vehicle.model, vehicle.bodyStyle)
+  local weight = vehicle.weight or type(vehicle.specs) == 'table' and vehicle.specs.weight or nil
+  local kind = M.configClass(vehicle.model, vehicle.bodyStyle, nil, weight)
   if kind == 'semi' then return 'rigid' end
   return kind or M.bodyClass(vehicle.model, vehicle.bodyStyle)
 end
