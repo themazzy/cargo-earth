@@ -71,18 +71,21 @@
 
   // Scrolling: a cockpit trigger can only press, not drag, so the buttons beside the phone scroll the longest part of
   // the screen that can scroll (the car's controller calls scroll(-1) or scroll(1)).
-  function scroller() {
-    var best = null
-    var list = document.querySelectorAll('.cep-scroll')
+  // dir (-1 up, 1 down, or none): the tallest part that can still move that way, so on a landscape phone with both
+  // halves overflowing the second is reached once the first is at its end
+  function scroller(dir) {
+    var best = null, bestMoves = false
+    var list = document.querySelectorAll('.cep-scroll, .cep.land .cep-pane')
     for (var i = 0; i < list.length; i++) {
       var el = list[i]
       if (!el.getClientRects().length || el.scrollHeight <= el.clientHeight + 2) continue
-      if (!best || el.clientHeight > best.clientHeight) best = el
+      var moves = !dir || (dir < 0 ? el.scrollTop > 1 : el.scrollTop + el.clientHeight < el.scrollHeight - 1)
+      if (!best || (moves && !bestMoves) || (moves === bestMoves && el.clientHeight > best.clientHeight)) { best = el; bestMoves = moves }
     }
     return best
   }
   function scroll(dir) {
-    var el = scroller()
+    var el = scroller(dir)
     if (el) el.scrollTop += dir * Math.round(el.clientHeight * 0.7)
   }
   // A press on a button beside the phone (slot l1-l3 / r1-r3). What it does depends on the screen shown, so the phone
