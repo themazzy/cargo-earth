@@ -447,6 +447,8 @@ local function rules(job)
 end
 local function arrivalRadius(job)
   if job and job.kind == 'food' and S.phase == 'toPickup' then return marker.PICKUP_RADIUS end
+  -- a far town's station: its point is the middle of the building or yard, as a coach's
+  if job and job.taxi and job.to and job.to.far and S.phase == 'toDelivery' then return M.RULES.coach.arriveM end
   return rules(job).arriveM
 end
 
@@ -1227,6 +1229,10 @@ function M.generate()
           local d = row.station
           out[#out + 1] = { id = 'sight:' .. d.id, n = d.n, town = d.town, g = d.g }
         end
+        -- long rides: far towns' stations (cargoEarth/taxifar)
+        for _, d in ipairs(S.taxiFar and require('cargoEarth/taxifar').places(S.taxiFar, lat, lon, a, b) or {}) do
+          out[#out + 1] = d
+        end
         return out
       end
       S.offers = require('cargoEarth/taxi').offers(near, sights, p.lat, p.lon, M.random, roadKmFn(p), M.jobOptions('taxi'), state.seats)
@@ -1987,6 +1993,43 @@ function M.coachTick(p)
   local range = M.jobOptions('coach')
   coach.tick(S.coach, S.clock, p, range, S.cities, helper.ask)
   S.coachBoard, S.coachFrom = coach.board(S.coach, p, range)
+end
+
+-- Long taxi rides (cargoEarth/taxifar): far towns' stations from the helper while Taxi is on and the longest ride
+-- goes past taxifar.FROM_KM. (M. field: the main chunk is at Lua's 200-local limit)
+function M.taxiFarTick(p)
+  if S.mode ~= 'taxi' or S.job or not p then return end
+  local taxifar = require('cargoEarth/taxifar')
+  local range = M.jobOptions('taxi')
+  if not taxifar.wanted(range) then S.taxiFar = nil return end
+  if not S.cities then
+    local ok, data = pcall(jsonReadFile, DATA_DIR .. 'cities.json')
+    S.cities = require('cargoEarth/longhaul').cities(ok and data or nil)
+  end
+  S.taxiFar = S.taxiFar or {}
+  taxifar.tick(S.taxiFar, S.clock, p, range, S.cities, helper.ask)
+  -- new far stations: offer again (the offline list keeps its offers until offeredAt is cleared, as long hauls)
+  local ready = taxifar.status(S.taxiFar).ready
+  if ready ~= S.taxiFarReady then S.taxiFarReady, S.offeredAt = ready, nil end
+end
+
+-- A long job's destination: once a job whose destination is over PREFETCH_KM away is taken, the helper builds the
+-- areas around it in the background (Jan, 2026-12-04), so work there is ready on arrival. An older helper answers
+-- 404 and nothing happens. (M. field: the main chunk is at Lua's 200-local limit)
+M.PREFETCH_KM = 25
+function M.prefetchTick(p)
+  local j = S.job
+  local g = j and j.to and j.to.g
+  if not (p and g and type(g[1]) == 'number' and type(g[2]) == 'number') or j.prefetchAsked then return end
+  j.prefetchAsked = true
+  if jobs.km(p.lat, p.lon, g[1], g[2]) <= M.PREFETCH_KM then return end
+  helper.ask(string.format('/v1/prefetch?lat=%.5f&lon=%.5f', g[1], g[2]), function(data, err)
+    if type(data) == 'table' then
+      log('I', 'cargoEarth', string.format('destination areas: %s ready, %s queued', tostring(data.ready), tostring(data.queued)))
+    elseif not tostring(err):find('HTTP 404', 1, true) then
+      log('W', 'cargoEarth', 'destination areas not queued: ' .. tostring(err))
+    end
+  end)
 end
 
 -- The coach rides for the phone (the Bus page's Coaches list).
@@ -4019,6 +4062,8 @@ local function helperTick(p)
   local wantCameras = camerasOn() and onHelperCameras or nil
   M.busFetch(p)
   M.coachTick(p)
+  M.taxiFarTick(p)
+  M.prefetchTick(p)
   M.longHaulTick(p)
   radioAlive()
   askUpdate()
@@ -7017,10 +7062,13 @@ function M.settingsState()
   local bounds = M.jobSettings.bounds(id)
   local out = { mode = S.mode, jobType = id, jobTypes = M.jobSettings.types, careerEpoch = S.careerEpoch or 0,
     canSwitch = S.job == nil and not S.career.employment, canPause = S.career.savedAt ~= nil and S.career.garage.started == true, window = S.window,
+    canSwitchFree = (S.career.play == 'free' and not S.career.garage.started and not S.pendingCareer) or nil,
+    switchMsg = S.switchMsg,   -- (shown once)
     savingDamage = S.pauseSaving ~= nil, reviewingParts = S.parts ~= nil, paused = S.pendingCareer ~= nil, dark = M.uiPrefs().dark or false,
     text = M.uiPrefs().text or 'normal', look = M.lookPrefs(), items = {},
     canRestart = S.pendingCareer ~= nil or S.career.garage.started == true or nil, restartWord = M.RESTART_WORD,
     shape = M.phoneShape(), shapeError = S.shapeError }
+  S.switchMsg = nil
   local labels = M.jobSettings.labels(id)
   for _, key in ipairs({'nearKm', 'minKm', 'maxKm'}) do
     if bounds[key] then
@@ -7036,11 +7084,12 @@ function M.settingsState()
     or profile.company and 'Per delivery, one way.'
     or id:find('tow_', 1, true) == 1 and 'Loaded distance.'
     or id == 'parcels' and 'Whole round.'
-    or id == 'coach' and 'Road km to towns of 30,000+.'
+    or id == 'coach' and 'Road km to towns of 2,000+.'
     or 'New offers only.'
   if id ~= 'bus' and id ~= 'coach' then
     out.jobHint = out.jobHint .. ((profile.tier and id ~= 'parcels')
       and ' Over 120 km: real towns.'
+      or id == 'taxi' and ' Over 25 km: far towns.'
       or ' Only loaded areas.')
   end
   out.dash = dash.state(M.G.vehicle and M.G.vehicle() or nil)
@@ -7109,6 +7158,22 @@ function M.settingsDo(name, a, b)
   if S.parts then return M.settingsState() end
   if name == 'pause' then
     pauseCareer()
+    return M.settingsState()
+  end
+  -- Settings' one Switch save button: a career is saved and paused (the save list); free play goes back to the
+  -- start screen with the same list, once offline and between orders
+  if name == 'switchSave' then
+    S.switchMsg = nil
+    if S.career.garage.started then
+      pauseCareer()
+    elseif S.career.play == 'free' then
+      if S.job then S.switchMsg = 'Finish your order first.'
+      elseif S.career.employment then S.switchMsg = 'End company work first.'
+      else
+        S.phone.online, S.phone.incoming = false, nil
+        S.career.play = nil
+      end
+    end
     return M.settingsState()
   end
   if name == 'jobType' then
@@ -8571,6 +8636,9 @@ function M.onPartsTreeConfigChanged(_, respawn)
 end
 
 function M.onClientEndMission()
+  -- back to the main menu (or on to another map): the radio stops in both players (the UI page's player lives on
+  -- with the page, and the helper's would be kept alive by onUpdate)
+  pcall(M.radioDo, 'stop')
   require('cargoEarth/signs').forget()
   dash.forgetLoaded()
   dash.forget()

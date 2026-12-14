@@ -43,6 +43,8 @@ API (GET, JSON):
   /v1/stations?lat=..&lon=..  coach stations (bus stations, else railway stations) in the same box as /v1/sites, for
                               intercity coach rides: {"state", "key", "stations": [{"id", "n", "g": [lat, lon],
                               "k": "bus" | "rail", "s": 0-2 (how much the name reads as a station), "town"}, ...]}
+  /v1/prefetch?lat=..&lon=..  build the 3 x 3 areas around a far destination in the background, after the player's
+                              own: {"queued": n, "ready": n} (the mod asks once when a long job is accepted)
   /v1/area?key=r_c            one ready area: {"key", "restaurants": [[id, lat, lon, curbLat, curbLon, name, cat, town],
                               ...], "grocers": [rows in the same format],
                               "fuel": [[id, lat, lon, name, "f" (fuel) | "e" (charger), town], ...],
@@ -96,6 +98,7 @@ HOUSES_BELOW = 30          # fewer addresses than this in an area: houses (build
 HOUSE_M2 = (40, 600)       # a house's footprint, m2
 BLOCK = 1 << 16            # range-read block, bytes (cached on disk)
 WORKERS = 2                # areas built at once
+PREFETCH_MAX = 27          # areas kept queued ahead of a far destination (3 destinations of 3 x 3); oldest drop first
 MAX_AREA_BYTES = 8 * 1024 * 1024
 NETWORK = {"requests": 0, "bytes": 0, "range_requests": 0}
 NETWORK_LOCK = threading.Lock()
@@ -881,6 +884,7 @@ class Areas:
         self.queue = []             # keys waiting, nearest to the last request first
         self.last = (0.0, 0.0)
         self.wanted = set()
+        self.prefetched = []        # keys around a far destination, built after the player's own (prefetch)
         self._fail_at = {}
         self.budget = budget or CacheBudget(cache_dir)
         self.cv = threading.Condition()
@@ -893,7 +897,7 @@ class Areas:
         while True:
             time.sleep(30)
             with self.cv:
-                pinned = [self.path(key) for key in self.wanted]
+                pinned = [self.path(key) for key in self.wanted | set(self.prefetched)]
             self.budget.prune(pinned)
 
     def path(self, key):
@@ -912,23 +916,60 @@ class Areas:
                 pass
         return s
 
-    def near(self, lat, lon):
+    @staticmethod
+    def keys_around(lat, lon):
+        """The 3 x 3 area keys around a point, its own first."""
         if not math.isfinite(lat) or not math.isfinite(lon) or not (-90 <= lat <= 90 and -180 <= lon <= 180):
             raise ValueError("coordinates must be finite WGS84 latitude/longitude")
         lon = (lon + 180) % 360 - 180
         lat = max(-89.999999, min(89.999999, lat))
         r0, c0 = int(math.floor(lat / AREA)), int(math.floor(lon / AREA))
-        keys = [f"{r0 + dr}_{(c0 + dc + 1800) % 3600 - 1800}" for dr in (0, -1, 1) for dc in (0, -1, 1)
+        return [f"{r0 + dr}_{(c0 + dc + 1800) % 3600 - 1800}" for dr in (0, -1, 1) for dc in (0, -1, 1)
                 if -900 <= r0 + dr < 900]
+
+    def prefetch(self, lat, lon):
+        """Build the areas around a far destination in the background (a long ride was just accepted), after the
+        areas around the player. Keeps at most PREFETCH_MAX keys; the oldest wanted only by an older prefetch drop."""
+        keys = self.keys_around(lat, lon)
+        out = {"queued": 0, "ready": 0}
+        with self.cv:
+            for k in keys:
+                if k in self.prefetched:
+                    self.prefetched.remove(k)
+                self.prefetched.append(k)
+            while len(self.prefetched) > PREFETCH_MAX:
+                old = self.prefetched.pop(0)
+                if old not in self.wanted and old in self.queue and self.state.get(old) == "queued":
+                    self.queue.remove(old)
+                    self.state.pop(old, None)
+        for k in keys:
+            s = self.status(k)
+            with self.cv:
+                if s == "ready":
+                    out["ready"] += 1
+                    continue
+                if s is None or (s.startswith("failed") and time.time() > self._retry_at(k)):
+                    self.state[k] = "queued"
+                    if k not in self.queue:
+                        self.queue.append(k)
+                    self.cv.notify()
+                out["queued"] += 1
+        return out
+
+    def near(self, lat, lon):
+        keys = self.keys_around(lat, lon)
+        lon = (lon + 180) % 360 - 180
+        lat = max(-89.999999, min(89.999999, lat))
         out = {"ready": [], "loading": 0, "failed": 0, "errors": [], "grocers": True, "depots": True, "fuel": True, "autos": True,
                "release": self.builder.index.release, "areaFormat": AREA_CACHE_VERSION, "cellSize": AREA}
         with self.cv:
             self.last = (lat, lon)
             self.wanted = set(keys)
-            self.queue[:] = [key for key in self.queue if key in self.wanted]
+            ahead = set(self.prefetched)
+            self.queue[:] = [key for key in self.queue if key in self.wanted or key in ahead]
             # A long trip must not leave an ever-growing queue or in-memory status history.
             for key in list(self.state):
-                if key not in self.wanted and self.state[key] != "loading":
+                if key not in self.wanted and key not in ahead and self.state[key] != "loading":
                     self.state.pop(key, None)
                     self._fail_at.pop(key, None)
             for k in keys:
@@ -958,7 +999,8 @@ class Areas:
             r, c = map(int, k.split("_"))
             east = (((c + 0.5) * AREA - lon + 180) % 360 - 180) * math.cos(math.radians(lat))
             return ((r + 0.5) * AREA - lat) ** 2 + east ** 2
-        self.queue.sort(key=d)
+        # the player's own areas first, then the ones ahead of a far destination
+        self.queue.sort(key=lambda k: (k not in self.wanted, d(k)))
         return self.queue.pop(0)
 
     def _work(self):
@@ -982,7 +1024,7 @@ class Areas:
                 os.replace(tmp, self.path(k))
                 with self.cv:
                     self.state[k] = "ready"
-                    pinned = [self.path(key) for key in self.wanted]
+                    pinned = [self.path(key) for key in self.wanted | set(self.prefetched)]
                 self.budget.prune(pinned)
             except Exception as e:  # noqa: BLE001 - reported to the mod, retried later
                 log(f"area {k} failed:", repr(e))
@@ -2592,6 +2634,8 @@ def serve(areas, release, port, host="127.0.0.1", cameras=None, radio=None, play
                     return self._send(200, radio.click(q.get("id", "")))
                 if u.path == "/v1/near":
                     return self._send(200, areas.near(float(q["lat"]), float(q["lon"])))
+                if u.path == "/v1/prefetch":
+                    return self._send(200, areas.prefetch(float(q["lat"]), float(q["lon"])))
                 if u.path == "/v1/sites" and sites:
                     return self._send(200, sites.get(float(q["lat"]), float(q["lon"])))
                 if u.path == "/v1/stations" and stations:
